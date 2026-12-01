@@ -1,0 +1,6 @@
+{
+  "name": "MaisObra",
+  "description": "Plataforma SaaS MaisObra para gestão de obras com cronograma editável, diário de obra, relatórios fotográficos automatizados, assinatura digital, estoque, compras, perdas e controle financeiro.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

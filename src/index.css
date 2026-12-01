@@ -1,0 +1,197 @@
+@import "tailwindcss";
+
+@theme {
+  --font-display: "Plus Jakarta Sans", system-ui, -apple-system, sans-serif;
+  --font-sans: "DM Sans", system-ui, -apple-system, sans-serif;
+  --font-mono: "JetBrains Mono", ui-monospace, SFMono-Regular, monospace;
+}
+
+@layer base {
+  body {
+    font-family: var(--font-sans);
+  }
+  h1, h2, h3, h4, .font-display {
+    font-family: var(--font-display);
+  }
+  .tabular-nums {
+    font-variant-numeric: tabular-nums;
+  }
+}
+
+/* Font Options */
+.maisobra-shell[data-font="jakarta"] {
+  --font-sans: "DM Sans", "Plus Jakarta Sans", system-ui, sans-serif;
+  --font-display: "Plus Jakarta Sans", system-ui, sans-serif;
+}
+.maisobra-shell[data-font="inter"] {
+  --font-sans: "Inter", system-ui, sans-serif;
+  --font-display: "Inter", system-ui, sans-serif;
+}
+.maisobra-shell[data-font="outfit"] {
+  --font-sans: "Outfit", system-ui, sans-serif;
+  --font-display: "Outfit", system-ui, sans-serif;
+}
+.maisobra-shell[data-font="space"] {
+  --font-sans: "Space Grotesk", system-ui, sans-serif;
+  --font-display: "Space Grotesk", system-ui, sans-serif;
+}
+.maisobra-shell[data-font="lora"] {
+  --font-sans: "Lora", Georgia, serif;
+  --font-display: "Lora", Georgia, serif;
+}
+
+.maisobra-shell {
+  font-family: var(--font-sans);
+  --accent-primary: #1d4ed8;
+  --accent-hover: #1e40af;
+  --accent-soft: #eff6ff;
+  --accent-soft-border: #bfdbfe;
+  --accent-text: #1d4ed8;
+  --accent-text-dark: #1e40af;
+}
+
+/* 5 Accent Color Options */
+.maisobra-shell[data-accent="blue"] {
+  --accent-primary: #1d4ed8;
+  --accent-hover: #1e40af;
+  --accent-soft: #eff6ff;
+  --accent-soft-border: #bfdbfe;
+  --accent-text: #1d4ed8;
+  --accent-text-dark: #1e40af;
+}
+.maisobra-shell[data-accent="emerald"] {
+  --accent-primary: #059669;
+  --accent-hover: #047857;
+  --accent-soft: #ecfdf5;
+  --accent-soft-border: #a7f3d0;
+  --accent-text: #059669;
+  --accent-text-dark: #065f46;
+}
+.maisobra-shell[data-accent="amber"] {
+  --accent-primary: #d97706;
+  --accent-hover: #b45309;
+  --accent-soft: #fffbeb;
+  --accent-soft-border: #fde68a;
+  --accent-text: #b45309;
+  --accent-text-dark: #92400e;
+}
+.maisobra-shell[data-accent="violet"] {
+  --accent-primary: #6d28d9;
+  --accent-hover: #5b21b6;
+  --accent-soft: #f5f3ff;
+  --accent-soft-border: #ddd6fe;
+  --accent-text: #6d28d9;
+  --accent-text-dark: #5b21b6;
+}
+.maisobra-shell[data-accent="rose"] {
+  --accent-primary: #be123c;
+  --accent-hover: #9f1239;
+  --accent-soft: #fff1f2;
+  --accent-soft-border: #fecdd3;
+  --accent-text: #be123c;
+  --accent-text-dark: #9f1239;
+}
+
+/* Dynamic Accent Color Mapping across existing components */
+.maisobra-shell .bg-blue-700 {
+  background-color: var(--accent-primary) !important;
+}
+.maisobra-shell .hover\:bg-blue-800:hover {
+  background-color: var(--accent-hover) !important;
+}
+.maisobra-shell .text-blue-700 {
+  color: var(--accent-text) !important;
+}
+.maisobra-shell .text-blue-800 {
+  color: var(--accent-text-dark) !important;
+}
+.maisobra-shell .border-blue-700 {
+  border-color: var(--accent-primary) !important;
+}
+.maisobra-shell .border-blue-200 {
+  border-color: var(--accent-soft-border) !important;
+}
+.maisobra-shell .bg-blue-50 {
+  background-color: var(--accent-soft) !important;
+}
+.maisobra-shell .ring-blue-700 {
+  --tw-ring-color: var(--accent-primary) !important;
+}
+
+/* Dark Theme Template */
+.maisobra-shell[data-theme="dark"] {
+  background-color: #0b1120 !important;
+  color: #f1f5f9 !important;
+}
+.maisobra-shell[data-theme="dark"] .bg-slate-50 {
+  background-color: #0f172a !important;
+}
+.maisobra-shell[data-theme="dark"] .bg-slate-100 {
+  background-color: #1e293b !important;
+}
+.maisobra-shell[data-theme="dark"] .bg-white {
+  background-color: #162033 !important;
+}
+.maisobra-shell[data-theme="dark"] .bg-white\/95 {
+  background-color: rgba(22, 32, 51, 0.95) !important;
+}
+.maisobra-shell[data-theme="dark"] .border-slate-200,
+.maisobra-shell[data-theme="dark"] .border-slate-100 {
+  border-color: #293548 !important;
+}
+.maisobra-shell[data-theme="dark"] .divide-slate-100 > :not(:last-child),
+.maisobra-shell[data-theme="dark"] .divide-slate-200 > :not(:last-child) {
+  border-color: #293548 !important;
+}
+.maisobra-shell[data-theme="dark"] .text-slate-900,
+.maisobra-shell[data-theme="dark"] .text-slate-800 {
+  color: #f1f5f9 !important;
+}
+.maisobra-shell[data-theme="dark"] .text-slate-700 {
+  color: #cbd5e1 !important;
+}
+.maisobra-shell[data-theme="dark"] .text-slate-600,
+.maisobra-shell[data-theme="dark"] .text-slate-500 {
+  color: #94a3b8 !important;
+}
+.maisobra-shell[data-theme="dark"] .hover\:bg-slate-50:hover,
+.maisobra-shell[data-theme="dark"] .hover\:bg-slate-100:hover {
+  background-color: #1e293b !important;
+}
+.maisobra-shell[data-theme="dark"] input,
+.maisobra-shell[data-theme="dark"] select,
+.maisobra-shell[data-theme="dark"] textarea {
+  background-color: #0f172a !important;
+  color: #f1f5f9 !important;
+  border-color: #334155 !important;
+}
+.maisobra-shell[data-theme="dark"] .bg-blue-50,
+.maisobra-shell[data-theme="dark"] .bg-blue-50\/60 {
+  background-color: rgba(30, 41, 59, 0.85) !important;
+}
+.maisobra-shell[data-theme="dark"] .bg-emerald-50 {
+  background-color: rgba(6, 78, 59, 0.35) !important;
+}
+.maisobra-shell[data-theme="dark"] .text-emerald-800 {
+  color: #6ee7b7 !important;
+}
+.maisobra-shell[data-theme="dark"] .bg-amber-50 {
+  background-color: rgba(120, 53, 15, 0.35) !important;
+}
+.maisobra-shell[data-theme="dark"] .text-amber-900,
+.maisobra-shell[data-theme="dark"] .text-amber-800 {
+  color: #fcd34d !important;
+}
+
+@media print {
+  .no-print {
+    display: none !important;
+  }
+  .print-only {
+    display: block !important;
+  }
+  body {
+    background: #ffffff !important;
+    color: #0f172a !important;
+  }
+}

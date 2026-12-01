@@ -1,0 +1,1467 @@
+import React, { useEffect, useState } from 'react';
+import {
+  Archive,
+  ArchiveRestore,
+  Building2,
+  Camera,
+  Check,
+  Copy,
+  Eye,
+  EyeOff,
+  Globe,
+  KeyRound,
+  Layout,
+  MessageCircle,
+  Moon,
+  Palette,
+  RefreshCw,
+  RotateCcw,
+  Sun,
+  Trash2,
+  Type,
+  User,
+  UserCheck,
+} from 'lucide-react';
+import {
+  AccentColor,
+  AppLanguage,
+  AppSettings,
+  AuthAccount,
+  FontOption,
+  LayoutMode,
+  ObraProject,
+  UserProfile,
+  UserRole,
+} from '../types';
+import { ROLE_LABELS_I18N, UI_COPY } from '../utils/i18n';
+import { formatCurrency, formatNumber } from '../utils/format';
+
+interface ConfiguracoesViewProps {
+  project: ObraProject;
+  projects: ObraProject[];
+  activeRole: UserRole;
+  loggedInRole: UserRole;
+  userProfile: UserProfile;
+  activeAuthAccount: AuthAccount;
+  gestorAccount: AuthAccount;
+  appSettings: AppSettings;
+  onUpdateUserProfile: (patch: Partial<UserProfile>) => void;
+  onChangeOwnPassword: (currentPassword: string, newPassword: string) => { ok: boolean; error?: string };
+  onUpdateGestorAccount: (patch: Partial<AuthAccount>) => void;
+  onUpdateProjectAuthAccount: (
+    role: 'construtor' | 'cliente' | 'visitante',
+    patch: Partial<AuthAccount>
+  ) => void;
+  onUpdateProjectRoleProfile: (
+    role: 'construtor' | 'cliente' | 'visitante',
+    patch: Partial<UserProfile>
+  ) => void;
+  onUpdateProjectDetails: (patch: Partial<ObraProject>) => void;
+  onToggleArchiveProject: (id: string) => void;
+  onDeleteProject: (id: string) => void;
+  onSelectProject: (id: string) => void;
+  onUpdateAppSettings: (patch: Partial<AppSettings>) => void;
+  onResetAppSettings: () => void;
+  onOpenFullProjectEdit: () => void;
+  onOpenWhatsApp: (message: string, phone?: string, label?: string) => void;
+}
+
+const LANGUAGE_OPTIONS: { id: AppLanguage; label: string; native: string }[] = [
+  { id: 'pt', label: 'Português (Brasil)', native: 'PT-BR' },
+  { id: 'en', label: 'English', native: 'EN-US' },
+  { id: 'es', label: 'Español', native: 'ES' },
+];
+
+const COLOR_OPTIONS: { id: AccentColor; label: string; hex: string }[] = [
+  { id: 'blue', label: 'Azul Engenharia', hex: '#1d4ed8' },
+  { id: 'emerald', label: 'Verde Esmeralda', hex: '#059669' },
+  { id: 'amber', label: 'Âmbar Canteiro', hex: '#d97706' },
+  { id: 'violet', label: 'Violeta Executivo', hex: '#6d28d9' },
+  { id: 'rose', label: 'Carmim Técnico', hex: '#be123c' },
+];
+
+const FONT_OPTIONS: { id: FontOption; label: string; sample: string; familyCss: string }[] = [
+  {
+    id: 'jakarta',
+    label: 'Plus Jakarta Sans',
+    sample: 'Padrão SaaS · Engenharia moderna',
+    familyCss: '"Plus Jakarta Sans", "DM Sans", sans-serif',
+  },
+  {
+    id: 'inter',
+    label: 'Inter',
+    sample: 'Corporativo · Leitura precisa',
+    familyCss: '"Inter", sans-serif',
+  },
+  {
+    id: 'outfit',
+    label: 'Outfit',
+    sample: 'Arquitetura · Alto padrão',
+    familyCss: '"Outfit", sans-serif',
+  },
+  {
+    id: 'space',
+    label: 'Space Grotesk',
+    sample: 'Técnico · Linhas geométricas',
+    familyCss: '"Space Grotesk", sans-serif',
+  },
+  {
+    id: 'lora',
+    label: 'Lora Serif',
+    sample: 'Editorial · Clássico refinado',
+    familyCss: '"Lora", Georgia, serif',
+  },
+];
+
+const LAYOUT_OPTIONS: { id: LayoutMode; label: string; desc: string }[] = [
+  {
+    id: 'sidebar',
+    label: 'Barra Lateral Completa',
+    desc: 'Menu lateral esquerdo com nomes completos e acesso rápido aos portais',
+  },
+  {
+    id: 'compact',
+    label: 'Barra Lateral Compacta',
+    desc: 'Menu lateral estreito em ícones para ampliar a área útil de cronogramas e tabelas',
+  },
+  {
+    id: 'topbar',
+    label: 'Navegação Superior',
+    desc: 'Barra horizontal no topo sem menu lateral, aproveitando 100% da largura da tela',
+  },
+];
+
+export const ConfiguracoesView: React.FC<ConfiguracoesViewProps> = ({
+  project,
+  projects,
+  activeRole,
+  loggedInRole,
+  userProfile,
+  activeAuthAccount,
+  gestorAccount,
+  appSettings,
+  onUpdateUserProfile,
+  onChangeOwnPassword,
+  onUpdateGestorAccount,
+  onUpdateProjectAuthAccount,
+  onUpdateProjectRoleProfile,
+  onUpdateProjectDetails,
+  onToggleArchiveProject,
+  onDeleteProject,
+  onSelectProject,
+  onUpdateAppSettings,
+  onResetAppSettings,
+  onOpenFullProjectEdit,
+  onOpenWhatsApp,
+}) => {
+  const lang = appSettings.language;
+  const copy = UI_COPY[lang];
+  const [confirmDeleteTarget, setConfirmDeleteTarget] = useState<ObraProject | null>(null);
+  const archivedProjects = projects.filter((p) => p.arquivada);
+  const isGestor = loggedInRole === 'gestor';
+  const canEditProjectSummary = isGestor || loggedInRole === 'construtor';
+
+  // Self password change state (for all logged-in portals)
+  const [currPass, setCurrPass] = useState('');
+  const [newPass, setNewPass] = useState('');
+  const [confirmPass, setConfirmPass] = useState('');
+  const [showOwnPassFields, setShowOwnPassFields] = useState(false);
+  const [ownPassError, setOwnPassError] = useState('');
+  const [ownPassSuccess, setOwnPassSuccess] = useState(false);
+
+  const handleOwnPasswordSubmit = (e: React.FormEvent) => {
+    e.preventDefault();
+    setOwnPassError('');
+    setOwnPassSuccess(false);
+
+    if (newPass.trim() !== confirmPass.trim()) {
+      setOwnPassError('A nova senha e a confirmação não coincidem.');
+      return;
+    }
+    const res = onChangeOwnPassword(currPass, newPass);
+    if (!res.ok) {
+      setOwnPassError(res.error || 'Não foi possível alterar a senha.');
+      return;
+    }
+    setCurrPass('');
+    setNewPass('');
+    setConfirmPass('');
+    setOwnPassSuccess(true);
+    setTimeout(() => setOwnPassSuccess(false), 3000);
+  };
+
+  // Visitor account state for active Obra (configurable by Gestor)
+  const visitorAccount = project.projectAccounts.visitante;
+  const visitorProfile = project.projectProfiles.visitante;
+  const [vUsername, setVUsername] = useState(visitorAccount.username);
+  const [vPassword, setVPassword] = useState(visitorAccount.password);
+  const [vDisplayName, setVDisplayName] = useState(visitorProfile.nome || 'Visitante');
+  const [vAtivo, setVAtivo] = useState(visitorAccount.ativo);
+  const [vExpiraEm, setVExpiraEm] = useState(visitorAccount.expiraEm || '');
+  const [vObs, setVObs] = useState(visitorAccount.observacoes || '');
+  const [showVisitorPass, setShowVisitorPass] = useState(false);
+  const [visitorSaved, setVisitorSaved] = useState(false);
+  const [copiedInvite, setCopiedInvite] = useState(false);
+  const [showRolePasswords, setShowRolePasswords] = useState<Record<UserRole, boolean>>({
+    gestor: false,
+    construtor: false,
+    cliente: false,
+    visitante: false,
+  });
+
+  useEffect(() => {
+    setVUsername(project.projectAccounts.visitante.username);
+    setVPassword(project.projectAccounts.visitante.password);
+    setVAtivo(project.projectAccounts.visitante.ativo);
+    setVExpiraEm(project.projectAccounts.visitante.expiraEm || '');
+    setVObs(project.projectAccounts.visitante.observacoes || '');
+    setVDisplayName(project.projectProfiles.visitante.nome || 'Visitante');
+  }, [project.id, project.projectAccounts.visitante, project.projectProfiles.visitante]);
+
+  const handleSaveVisitorConfig = (e: React.FormEvent) => {
+    e.preventDefault();
+    onUpdateProjectAuthAccount('visitante', {
+      username: vUsername.trim() || 'visitante',
+      password: vPassword.trim() || '123',
+      ativo: vAtivo,
+      expiraEm: vExpiraEm,
+      observacoes: vObs.trim(),
+    });
+    onUpdateProjectRoleProfile('visitante', {
+      nome: vDisplayName.trim() || 'Visitante',
+    });
+    setVisitorSaved(true);
+    setTimeout(() => setVisitorSaved(false), 2500);
+  };
+
+  const handleGenerateVisitorPassword = () => {
+    const chars = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
+    let code = '';
+    for (let i = 0; i < 6; i++) {
+      code += chars[Math.floor(Math.random() * chars.length)];
+    }
+    setVPassword(code);
+    setShowVisitorPass(true);
+  };
+
+  const visitorInviteText = `Acesso ao Portal do Visitante — *MaisObra* (${project.nome}):\nUsuário: ${vUsername.trim() || 'visitante'}\nSenha: ${vPassword.trim() || '123'}${
+    vExpiraEm ? `\nVálido até: ${vExpiraEm.split('-').reverse().join('/')}` : ''
+  }`;
+
+  const handleCopyVisitorInvite = () => {
+    if (typeof navigator !== 'undefined' && navigator.clipboard) {
+      navigator.clipboard.writeText(visitorInviteText).catch(() => {});
+      setCopiedInvite(true);
+      setTimeout(() => setCopiedInvite(false), 2000);
+    }
+  };
+
+  // Editable user profile state synced when role changes
+  const [uNome, setUNome] = useState(userProfile.nome);
+  const [uEmail, setUEmail] = useState(userProfile.email);
+  const [uTelefone, setUTelefone] = useState(userProfile.telefone);
+  const [uCargo, setUCargo] = useState(userProfile.cargo);
+  const [uDoc, setUDoc] = useState(userProfile.documentoProfissional);
+  const [uEmpresa, setUEmpresa] = useState(userProfile.empresa);
+  const [uAvatar, setUAvatar] = useState(userProfile.avatarUrl || '');
+  const [userSaved, setUserSaved] = useState(false);
+
+  // Editable summarized project parameters state synced with active project
+  const [pNome, setPNome] = useState(project.nome);
+  const [pEndereco, setPEndereco] = useState(project.endereco);
+  const [pResp, setPResp] = useState(project.responsavelTecnico);
+  const [pCliente, setPCliente] = useState(project.clienteNome);
+  const [pArea, setPArea] = useState(project.areaTotalPrevista ? String(project.areaTotalPrevista) : '');
+  const [pOrcamento, setPOrcamento] = useState(
+    project.orcamentoTotalPrevisto ? String(project.orcamentoTotalPrevisto) : ''
+  );
+  const [pInicio, setPInicio] = useState(project.dataInicio);
+  const [pFim, setPFim] = useState(project.dataPrevisaoFim);
+  const [projSaved, setProjSaved] = useState(false);
+
+  useEffect(() => {
+    setUNome(userProfile.nome);
+    setUEmail(userProfile.email);
+    setUTelefone(userProfile.telefone);
+    setUCargo(userProfile.cargo);
+    setUDoc(userProfile.documentoProfissional);
+    setUEmpresa(userProfile.empresa);
+    setUAvatar(userProfile.avatarUrl || '');
+  }, [activeRole, userProfile]);
+
+  useEffect(() => {
+    setPNome(project.nome);
+    setPEndereco(project.endereco);
+    setPResp(project.responsavelTecnico);
+    setPCliente(project.clienteNome);
+    setPArea(project.areaTotalPrevista ? String(project.areaTotalPrevista) : '');
+    setPOrcamento(
+      project.orcamentoTotalPrevisto ? String(project.orcamentoTotalPrevisto) : ''
+    );
+    setPInicio(project.dataInicio);
+    setPFim(project.dataPrevisaoFim);
+  }, [project]);
+
+  const handleAvatarUpload = (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    if (!file) return;
+    const reader = new FileReader();
+    reader.onload = () => {
+      if (typeof reader.result === 'string') {
+        setUAvatar(reader.result);
+        onUpdateUserProfile({ avatarUrl: reader.result });
+      }
+    };
+    reader.readAsDataURL(file);
+  };
+
+  const handleSaveUser = (e: React.FormEvent) => {
+    e.preventDefault();
+    onUpdateUserProfile({
+      nome: uNome.trim(),
+      email: uEmail.trim(),
+      telefone: uTelefone.trim(),
+      cargo: uCargo.trim(),
+      documentoProfissional: uDoc.trim(),
+      empresa: uEmpresa.trim(),
+      avatarUrl: uAvatar,
+    });
+    setUserSaved(true);
+    setTimeout(() => setUserSaved(false), 2500);
+  };
+
+  const handleSaveProjectSummary = (e: React.FormEvent) => {
+    e.preventDefault();
+    onUpdateProjectDetails({
+      nome: pNome.trim() || project.nome,
+      endereco: pEndereco.trim(),
+      responsavelTecnico: pResp.trim(),
+      clienteNome: pCliente.trim(),
+      areaTotalPrevista: Math.max(0, Number(pArea) || 0),
+      orcamentoTotalPrevisto: Math.max(0, Number(pOrcamento) || 0),
+      dataInicio: pInicio,
+      dataPrevisaoFim: pFim,
+    });
+    setProjSaved(true);
+    setTimeout(() => setProjSaved(false), 2500);
+  };
+
+  return (
+    <div className="space-y-6">
+      <div className="flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
+        <div>
+          <h1 className="text-xl font-bold text-slate-900">{copy.settingsTitle}</h1>
+          <p className="text-xs text-slate-500">{copy.settingsSubtitle}</p>
+        </div>
+        <button
+          type="button"
+          onClick={onResetAppSettings}
+          className="inline-flex items-center gap-1.5 rounded-lg border border-slate-200 bg-white px-3.5 py-2 text-xs font-medium text-slate-700 hover:bg-slate-50 whitespace-nowrap shrink-0"
+        >
+          <RotateCcw className="h-3.5 w-3.5" />
+          {copy.resetDefaults}
+        </button>
+      </div>
+
+      {/* Top Grid: Editable User Data + Summarized Project Parameters */}
+      <div className="grid grid-cols-1 gap-6 xl:grid-cols-12">
+        {/* Dados do Usuário Editáveis */}
+        <section
+          className={`rounded-xl border border-slate-200 bg-white p-6 ${
+            canEditProjectSummary ? 'xl:col-span-6' : 'xl:col-span-12'
+          }`}
+        >
+          <div className="flex items-center justify-between border-b border-slate-100 pb-4">
+            <div className="flex items-center gap-2.5">
+              <User className="h-5 w-5 text-blue-700" />
+              <div>
+                <h2 className="text-sm font-semibold text-slate-900">{copy.userProfileTitle}</h2>
+                <p className="text-xs text-slate-500">
+                  {copy.userProfileSubtitle} ({ROLE_LABELS_I18N[lang][activeRole]})
+                </p>
+              </div>
+            </div>
+          </div>
+
+          <form onSubmit={handleSaveUser} className="mt-4 space-y-4">
+            <div className="flex items-center gap-4">
+              <div className="h-14 w-14 shrink-0 overflow-hidden rounded-xl border border-slate-200 bg-slate-100 flex items-center justify-center">
+                {uAvatar ? (
+                  <img src={uAvatar} alt={uNome || 'Perfil'} className="h-full w-full object-cover" />
+                ) : (
+                  <User className="h-6 w-6 text-slate-400" />
+                )}
+              </div>
+              <div className="space-y-1">
+                <p className="text-xs font-medium text-slate-700">{copy.userPhoto}</p>
+                <label className="inline-flex cursor-pointer items-center gap-1.5 rounded-lg border border-slate-200 bg-white px-3 py-1.5 text-xs font-medium text-slate-700 hover:bg-slate-50">
+                  <Camera className="h-3.5 w-3.5" />
+                  {copy.changePhoto}
+                  <input
+                    type="file"
+                    accept="image/*"
+                    className="sr-only"
+                    onChange={handleAvatarUpload}
+                  />
+                </label>
+              </div>
+            </div>
+
+            <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+              <div>
+                <label className="mb-1 block text-xs font-medium text-slate-700">
+                  {copy.userName}
+                </label>
+                <input
+                  type="text"
+                  value={uNome}
+                  onChange={(e) => setUNome(e.target.value)}
+                  placeholder="Ex: Eng. Ricardo Almeida"
+                  className="w-full rounded-lg border border-slate-200 px-3 py-2 text-sm focus:border-blue-600 focus:outline-none"
+                />
+              </div>
+              <div>
+                <label className="mb-1 block text-xs font-medium text-slate-700">
+                  {copy.userRoleTitle}
+                </label>
+                <input
+                  type="text"
+                  value={uCargo}
+                  onChange={(e) => setUCargo(e.target.value)}
+                  className="w-full rounded-lg border border-slate-200 px-3 py-2 text-sm focus:border-blue-600 focus:outline-none"
+                />
+              </div>
+            </div>
+
+            <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+              <div>
+                <label className="mb-1 block text-xs font-medium text-slate-700">
+                  {copy.userEmail}
+                </label>
+                <input
+                  type="email"
+                  value={uEmail}
+                  onChange={(e) => setUEmail(e.target.value)}
+                  placeholder="nome@empresa.com.br"
+                  className="w-full rounded-lg border border-slate-200 px-3 py-2 text-sm focus:border-blue-600 focus:outline-none"
+                />
+              </div>
+              <div>
+                <label className="mb-1 block text-xs font-medium text-slate-700">
+                  {copy.userPhone}
+                </label>
+                <input
+                  type="tel"
+                  value={uTelefone}
+                  onChange={(e) => setUTelefone(e.target.value)}
+                  placeholder="(00) 00000-0000"
+                  className="w-full rounded-lg border border-slate-200 px-3 py-2 text-sm tabular-nums focus:border-blue-600 focus:outline-none"
+                />
+              </div>
+            </div>
+
+            <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+              <div>
+                <label className="mb-1 block text-xs font-medium text-slate-700">
+                  {activeRole === 'visitante' ? 'CNPJ / CPF' : copy.userDoc}
+                </label>
+                <input
+                  type="text"
+                  value={uDoc}
+                  onChange={(e) => setUDoc(e.target.value)}
+                  placeholder={activeRole === 'visitante' ? 'CNPJ / CPF' : 'CREA / CAU / CPF'}
+                  className="w-full rounded-lg border border-slate-200 px-3 py-2 text-sm tabular-nums focus:border-blue-600 focus:outline-none"
+                />
+              </div>
+              <div>
+                <label className="mb-1 block text-xs font-medium text-slate-700">
+                  {copy.userCompany}
+                </label>
+                <input
+                  type="text"
+                  value={uEmpresa}
+                  onChange={(e) => setUEmpresa(e.target.value)}
+                  placeholder="Construtora / Escritório"
+                  className="w-full rounded-lg border border-slate-200 px-3 py-2 text-sm focus:border-blue-600 focus:outline-none"
+                />
+              </div>
+            </div>
+
+            <div className="flex items-center justify-between pt-2">
+              {userSaved ? (
+                <span className="inline-flex items-center gap-1 text-xs font-medium text-emerald-700">
+                  <Check className="h-3.5 w-3.5" /> {copy.savedFeedback}
+                </span>
+              ) : (
+                <span />
+              )}
+              <button
+                type="submit"
+                className="rounded-lg bg-blue-700 px-4 py-2 text-xs font-semibold text-white hover:bg-blue-800 whitespace-nowrap"
+              >
+                {copy.saveUserBtn}
+              </button>
+            </div>
+          </form>
+        </section>
+
+        {/* Parâmetros da Obra (Resumido - somente Gestor ou Construtor) */}
+        {canEditProjectSummary && (
+          <section className="rounded-xl border border-slate-200 bg-white p-6 xl:col-span-6">
+          <div className="flex items-center justify-between border-b border-slate-100 pb-4">
+            <div className="flex items-center gap-2.5">
+              <Building2 className="h-5 w-5 text-blue-700" />
+              <div>
+                <h2 className="text-sm font-semibold text-slate-900">
+                  {copy.projectSummaryTitle}
+                </h2>
+                <p className="text-xs text-slate-500">{copy.projectSummarySubtitle}</p>
+              </div>
+            </div>
+            <button
+              type="button"
+              onClick={onOpenFullProjectEdit}
+              className="rounded-lg border border-slate-200 bg-white px-3 py-1.5 text-xs font-medium text-slate-700 hover:bg-slate-50 whitespace-nowrap shrink-0"
+            >
+              {copy.openFullProjectEdit}
+            </button>
+          </div>
+
+          {/* Quick Project Metrics Strip */}
+          <div className="mt-4 grid grid-cols-5 gap-2 rounded-lg border border-slate-200 bg-slate-50 p-3 text-center">
+            <div>
+              <span className="block font-mono text-sm font-bold text-slate-900 tabular-nums">
+                {project.etapas.length}
+              </span>
+              <span className="text-[10px] text-slate-500">{copy.stagesCount}</span>
+            </div>
+            <div>
+              <span className="block font-mono text-sm font-bold text-slate-900 tabular-nums">
+                {project.compras.length}
+              </span>
+              <span className="text-[10px] text-slate-500">{copy.purchasesCount}</span>
+            </div>
+            <div>
+              <span className="block font-mono text-sm font-bold text-slate-900 tabular-nums">
+                {project.diarios.length}
+              </span>
+              <span className="text-[10px] text-slate-500">{copy.diariesCount}</span>
+            </div>
+            <div>
+              <span className="block font-mono text-sm font-bold text-slate-900 tabular-nums">
+                {project.fotos.length + (project.galeriaFotos?.length || 0)}
+              </span>
+              <span className="text-[10px] text-slate-500">{copy.photosCount}</span>
+            </div>
+            <div>
+              <span className="block font-mono text-sm font-bold text-slate-900 tabular-nums">
+                {project.estoque.length}
+              </span>
+              <span className="text-[10px] text-slate-500">{copy.stockCount}</span>
+            </div>
+          </div>
+
+          <form onSubmit={handleSaveProjectSummary} className="mt-4 space-y-3">
+            <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+              <div>
+                <label className="mb-1 block text-xs font-medium text-slate-700">
+                  {copy.projectName}
+                </label>
+                <input
+                  type="text"
+                  required
+                  value={pNome}
+                  onChange={(e) => setPNome(e.target.value)}
+                  className="w-full rounded-lg border border-slate-200 px-3 py-2 text-sm focus:border-blue-600 focus:outline-none"
+                />
+              </div>
+              <div>
+                <label className="mb-1 block text-xs font-medium text-slate-700">
+                  {copy.projectAddress}
+                </label>
+                <input
+                  type="text"
+                  value={pEndereco}
+                  onChange={(e) => setPEndereco(e.target.value)}
+                  className="w-full rounded-lg border border-slate-200 px-3 py-2 text-sm focus:border-blue-600 focus:outline-none"
+                />
+              </div>
+            </div>
+
+            <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+              <div>
+                <label className="mb-1 block text-xs font-medium text-slate-700">
+                  {copy.projectTechLead}
+                </label>
+                <input
+                  type="text"
+                  value={pResp}
+                  onChange={(e) => setPResp(e.target.value)}
+                  className="w-full rounded-lg border border-slate-200 px-3 py-2 text-sm focus:border-blue-600 focus:outline-none"
+                />
+              </div>
+              <div>
+                <label className="mb-1 block text-xs font-medium text-slate-700">
+                  {copy.projectClient}
+                </label>
+                <input
+                  type="text"
+                  value={pCliente}
+                  onChange={(e) => setPCliente(e.target.value)}
+                  className="w-full rounded-lg border border-slate-200 px-3 py-2 text-sm focus:border-blue-600 focus:outline-none"
+                />
+              </div>
+            </div>
+
+            <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">
+              <div>
+                <label className="mb-1 block text-xs font-medium text-slate-700">
+                  {copy.projectArea}
+                </label>
+                <input
+                  type="number"
+                  step="0.01"
+                  min="0"
+                  value={pArea}
+                  onChange={(e) => setPArea(e.target.value)}
+                  placeholder="0"
+                  className="w-full rounded-lg border border-slate-200 px-3 py-2 text-sm tabular-nums focus:border-blue-600 focus:outline-none"
+                />
+              </div>
+              <div>
+                <label className="mb-1 block text-xs font-medium text-slate-700">
+                  {copy.projectBudget}
+                </label>
+                <input
+                  type="number"
+                  step="0.01"
+                  min="0"
+                  value={pOrcamento}
+                  onChange={(e) => setPOrcamento(e.target.value)}
+                  placeholder="0,00"
+                  className="w-full rounded-lg border border-slate-200 px-3 py-2 text-sm tabular-nums focus:border-blue-600 focus:outline-none"
+                />
+              </div>
+              <div>
+                <label className="mb-1 block text-xs font-medium text-slate-700">
+                  {copy.projectStart}
+                </label>
+                <input
+                  type="date"
+                  value={pInicio}
+                  onChange={(e) => setPInicio(e.target.value)}
+                  className="w-full rounded-lg border border-slate-200 px-2.5 py-2 text-xs tabular-nums focus:border-blue-600 focus:outline-none"
+                />
+              </div>
+              <div>
+                <label className="mb-1 block text-xs font-medium text-slate-700">
+                  {copy.projectEnd}
+                </label>
+                <input
+                  type="date"
+                  value={pFim}
+                  onChange={(e) => setPFim(e.target.value)}
+                  className="w-full rounded-lg border border-slate-200 px-2.5 py-2 text-xs tabular-nums focus:border-blue-600 focus:outline-none"
+                />
+              </div>
+            </div>
+
+            <div className="flex items-center justify-between pt-2">
+              <div className="text-[11px] font-mono text-slate-500 tabular-nums">
+                {project.areaTotalPrevista > 0 && `${formatNumber(project.areaTotalPrevista)} m²`}
+                {project.areaTotalPrevista > 0 && project.orcamentoTotalPrevisto > 0 && ' · '}
+                {project.orcamentoTotalPrevisto > 0 && formatCurrency(project.orcamentoTotalPrevisto)}
+                {projSaved && (
+                  <span className="ml-2 font-sans font-medium text-emerald-700">
+                    · {copy.savedFeedback}
+                  </span>
+                )}
+              </div>
+              <button
+                type="submit"
+                className="rounded-lg bg-blue-700 px-4 py-2 text-xs font-semibold text-white hover:bg-blue-800 whitespace-nowrap"
+              >
+                {copy.saveProjectSummary}
+              </button>
+            </div>
+          </form>
+        </section>
+        )}
+      </div>
+
+      {/* Alterar Minha Senha (Disponível para Gestor, Construtor e Cliente; Visitante não altera senha) */}
+      {loggedInRole !== 'visitante' && (
+      <section className="rounded-xl border border-slate-200 bg-white p-6 space-y-4">
+        <div className="flex flex-col gap-2 border-b border-slate-100 pb-4 sm:flex-row sm:items-center sm:justify-between">
+          <div className="flex items-center gap-2.5">
+            <KeyRound className="h-5 w-5 text-blue-700 shrink-0" />
+            <div>
+              <h2 className="text-sm font-semibold text-slate-900">
+                Alterar Minha Senha
+              </h2>
+              <p className="text-xs text-slate-500">
+                Login atual:{' '}
+                <span className="font-mono font-semibold text-slate-700">
+                  {activeAuthAccount.username}
+                </span>{' '}
+                · {ROLE_LABELS_I18N[lang][loggedInRole]}
+                {loggedInRole !== 'gestor' ? ` · Obra: ${project.nome}` : ''}
+              </p>
+            </div>
+          </div>
+
+          <button
+            type="button"
+            onClick={() => setShowOwnPassFields((v) => !v)}
+            className="inline-flex items-center gap-1.5 rounded-lg border border-slate-200 bg-white px-3 py-1.5 text-xs font-medium text-slate-700 hover:bg-slate-50 self-start sm:self-auto"
+          >
+            {showOwnPassFields ? <EyeOff className="h-3.5 w-3.5" /> : <Eye className="h-3.5 w-3.5" />}
+            {showOwnPassFields ? 'Ocultar senhas' : 'Mostrar senhas'}
+          </button>
+        </div>
+
+        <form onSubmit={handleOwnPasswordSubmit} className="space-y-3">
+          <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
+            <div>
+              <label className="mb-1 block text-xs font-medium text-slate-700">
+                Senha Atual *
+              </label>
+              <input
+                type={showOwnPassFields ? 'text' : 'password'}
+                required
+                value={currPass}
+                onChange={(e) => setCurrPass(e.target.value)}
+                placeholder="Digite sua senha atual"
+                className="w-full rounded-lg border border-slate-200 px-3 py-2 text-sm tabular-nums focus:border-blue-600 focus:outline-none"
+              />
+            </div>
+            <div>
+              <label className="mb-1 block text-xs font-medium text-slate-700">
+                Nova Senha *
+              </label>
+              <input
+                type={showOwnPassFields ? 'text' : 'password'}
+                required
+                minLength={3}
+                value={newPass}
+                onChange={(e) => setNewPass(e.target.value)}
+                placeholder="Mínimo 3 caracteres"
+                className="w-full rounded-lg border border-slate-200 px-3 py-2 text-sm tabular-nums focus:border-blue-600 focus:outline-none"
+              />
+            </div>
+            <div>
+              <label className="mb-1 block text-xs font-medium text-slate-700">
+                Confirmar Nova Senha *
+              </label>
+              <input
+                type={showOwnPassFields ? 'text' : 'password'}
+                required
+                minLength={3}
+                value={confirmPass}
+                onChange={(e) => setConfirmPass(e.target.value)}
+                placeholder="Repita a nova senha"
+                className="w-full rounded-lg border border-slate-200 px-3 py-2 text-sm tabular-nums focus:border-blue-600 focus:outline-none"
+              />
+            </div>
+          </div>
+
+          <div className="flex flex-wrap items-center justify-between gap-2 pt-1">
+            <div>
+              {ownPassError && (
+                <span className="text-xs font-medium text-red-600">{ownPassError}</span>
+              )}
+              {ownPassSuccess && (
+                <span className="inline-flex items-center gap-1 text-xs font-medium text-emerald-700">
+                  <Check className="h-3.5 w-3.5" /> Senha alterada com sucesso!
+                </span>
+              )}
+            </div>
+            <button
+              type="submit"
+              className="rounded-lg bg-blue-700 px-4 py-2 text-xs font-semibold text-white hover:bg-blue-800 whitespace-nowrap"
+            >
+              Atualizar Minha Senha
+            </button>
+          </div>
+        </form>
+      </section>
+      )}
+
+      {/* Idioma + Template Claro / Escuro */}
+      <div className="grid grid-cols-1 gap-6 lg:grid-cols-2">
+        {/* Idioma */}
+        <section className="rounded-xl border border-slate-200 bg-white p-6 space-y-4">
+          <div className="flex items-center gap-2.5">
+            <Globe className="h-5 w-5 text-blue-700" />
+            <div>
+              <h2 className="text-sm font-semibold text-slate-900">{copy.languageTitle}</h2>
+              <p className="text-xs text-slate-500">{copy.languageSubtitle}</p>
+            </div>
+          </div>
+
+          <div className="grid grid-cols-3 gap-3">
+            {LANGUAGE_OPTIONS.map((opt) => {
+              const active = appSettings.language === opt.id;
+              return (
+                <button
+                  key={opt.id}
+                  type="button"
+                  onClick={() => onUpdateAppSettings({ language: opt.id })}
+                  className={`rounded-xl border p-3.5 text-left transition-all ${
+                    active
+                      ? 'border-blue-700 bg-blue-50/60 ring-1 ring-blue-700'
+                      : 'border-slate-200 bg-white hover:border-slate-300'
+                  }`}
+                >
+                  <div className="flex items-center justify-between">
+                    <span className="font-mono text-[11px] font-bold text-slate-500">
+                      {opt.native}
+                    </span>
+                    {active && <Check className="h-3.5 w-3.5 text-blue-700" />}
+                  </div>
+                  <p className="mt-1.5 text-xs font-semibold text-slate-900">{opt.label}</p>
+                </button>
+              );
+            })}
+          </div>
+        </section>
+
+        {/* Template Claro ou Escuro */}
+        <section className="rounded-xl border border-slate-200 bg-white p-6 space-y-4">
+          <div className="flex items-center gap-2.5">
+            {appSettings.themeMode === 'dark' ? (
+              <Moon className="h-5 w-5 text-blue-700" />
+            ) : (
+              <Sun className="h-5 w-5 text-blue-700" />
+            )}
+            <div>
+              <h2 className="text-sm font-semibold text-slate-900">{copy.themeTitle}</h2>
+              <p className="text-xs text-slate-500">{copy.themeSubtitle}</p>
+            </div>
+          </div>
+
+          <div className="grid grid-cols-2 gap-3">
+            <button
+              type="button"
+              onClick={() => onUpdateAppSettings({ themeMode: 'light' })}
+              className={`rounded-xl border p-4 text-left transition-all ${
+                appSettings.themeMode === 'light'
+                  ? 'border-blue-700 bg-blue-50/60 ring-1 ring-blue-700'
+                  : 'border-slate-200 bg-white hover:border-slate-300'
+              }`}
+            >
+              <div className="flex items-center justify-between">
+                <span className="inline-flex items-center gap-1.5 text-xs font-semibold text-slate-900">
+                  <Sun className="h-4 w-4 text-amber-500" />
+                  {copy.themeLight}
+                </span>
+                {appSettings.themeMode === 'light' && <Check className="h-4 w-4 text-blue-700" />}
+              </div>
+              <p className="mt-1.5 text-[11px] text-slate-500">{copy.themeLightDesc}</p>
+            </button>
+
+            <button
+              type="button"
+              onClick={() => onUpdateAppSettings({ themeMode: 'dark' })}
+              className={`rounded-xl border p-4 text-left transition-all ${
+                appSettings.themeMode === 'dark'
+                  ? 'border-blue-700 bg-blue-50/60 ring-1 ring-blue-700'
+                  : 'border-slate-200 bg-white hover:border-slate-300'
+              }`}
+            >
+              <div className="flex items-center justify-between">
+                <span className="inline-flex items-center gap-1.5 text-xs font-semibold text-slate-900">
+                  <Moon className="h-4 w-4 text-indigo-400" />
+                  {copy.themeDark}
+                </span>
+                {appSettings.themeMode === 'dark' && <Check className="h-4 w-4 text-blue-700" />}
+              </div>
+              <p className="mt-1.5 text-[11px] text-slate-500">{copy.themeDarkDesc}</p>
+            </button>
+          </div>
+        </section>
+      </div>
+
+      {/* 5 Opções de Cor */}
+      <section className="rounded-xl border border-slate-200 bg-white p-6 space-y-4">
+        <div className="flex items-center gap-2.5">
+          <Palette className="h-5 w-5 text-blue-700" />
+          <div>
+            <h2 className="text-sm font-semibold text-slate-900">{copy.colorTitle}</h2>
+            <p className="text-xs text-slate-500">{copy.colorSubtitle}</p>
+          </div>
+        </div>
+
+        <div className="grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-5">
+          {COLOR_OPTIONS.map((color) => {
+            const active = appSettings.accentColor === color.id;
+            return (
+              <button
+                key={color.id}
+                type="button"
+                onClick={() => onUpdateAppSettings({ accentColor: color.id })}
+                className={`flex items-center gap-3 rounded-xl border p-3.5 text-left transition-all ${
+                  active
+                    ? 'border-blue-700 bg-blue-50/60 ring-1 ring-blue-700'
+                    : 'border-slate-200 bg-white hover:border-slate-300'
+                }`}
+              >
+                <span
+                  className="h-7 w-7 shrink-0 rounded-lg border border-black/10 flex items-center justify-center text-white"
+                  style={{ backgroundColor: color.hex }}
+                >
+                  {active && <Check className="h-4 w-4" />}
+                </span>
+                <div className="min-w-0">
+                  <p className="truncate text-xs font-semibold text-slate-900">{color.label}</p>
+                  <p className="font-mono text-[10px] text-slate-500 uppercase">{color.hex}</p>
+                </div>
+              </button>
+            );
+          })}
+        </div>
+      </section>
+
+      {/* 5 Opções de Fonte */}
+      <section className="rounded-xl border border-slate-200 bg-white p-6 space-y-4">
+        <div className="flex items-center gap-2.5">
+          <Type className="h-5 w-5 text-blue-700" />
+          <div>
+            <h2 className="text-sm font-semibold text-slate-900">{copy.fontTitle}</h2>
+            <p className="text-xs text-slate-500">{copy.fontSubtitle}</p>
+          </div>
+        </div>
+
+        <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-5">
+          {FONT_OPTIONS.map((font) => {
+            const active = appSettings.fontFamily === font.id;
+            return (
+              <button
+                key={font.id}
+                type="button"
+                onClick={() => onUpdateAppSettings({ fontFamily: font.id })}
+                className={`rounded-xl border p-4 text-left transition-all ${
+                  active
+                    ? 'border-blue-700 bg-blue-50/60 ring-1 ring-blue-700'
+                    : 'border-slate-200 bg-white hover:border-slate-300'
+                }`}
+              >
+                <div className="flex items-center justify-between">
+                  <span
+                    className="text-sm font-bold text-slate-900"
+                    style={{ fontFamily: font.familyCss }}
+                  >
+                    {font.label}
+                  </span>
+                  {active && <Check className="h-4 w-4 text-blue-700 shrink-0" />}
+                </div>
+                <p
+                  className="mt-1.5 text-xs text-slate-500"
+                  style={{ fontFamily: font.familyCss }}
+                >
+                  {font.sample}
+                </p>
+              </button>
+            );
+          })}
+        </div>
+      </section>
+
+      {/* 3 Opções de Layout */}
+      <section className="rounded-xl border border-slate-200 bg-white p-6 space-y-4">
+        <div className="flex items-center gap-2.5">
+          <Layout className="h-5 w-5 text-blue-700" />
+          <div>
+            <h2 className="text-sm font-semibold text-slate-900">{copy.layoutTitle}</h2>
+            <p className="text-xs text-slate-500">{copy.layoutSubtitle}</p>
+          </div>
+        </div>
+
+        <div className="grid grid-cols-1 gap-4 md:grid-cols-3">
+          {LAYOUT_OPTIONS.map((layout) => {
+            const active = appSettings.layoutMode === layout.id;
+            return (
+              <button
+                key={layout.id}
+                type="button"
+                onClick={() => onUpdateAppSettings({ layoutMode: layout.id })}
+                className={`rounded-xl border p-4 text-left transition-all space-y-3 ${
+                  active
+                    ? 'border-blue-700 bg-blue-50/60 ring-1 ring-blue-700'
+                    : 'border-slate-200 bg-white hover:border-slate-300'
+                }`}
+              >
+                {/* Mini Wireframe Preview */}
+                <div className="h-16 w-full rounded-lg border border-slate-200 bg-slate-50 p-1.5 flex gap-1.5 overflow-hidden">
+                  {layout.id === 'sidebar' && (
+                    <>
+                      <div className="w-1/4 rounded bg-slate-300/80 h-full" />
+                      <div className="flex-1 flex flex-col gap-1">
+                        <div className="h-2.5 w-full rounded bg-slate-200" />
+                        <div className="flex-1 rounded bg-white border border-slate-200" />
+                      </div>
+                    </>
+                  )}
+                  {layout.id === 'compact' && (
+                    <>
+                      <div className="w-4 rounded bg-slate-300/80 h-full" />
+                      <div className="flex-1 flex flex-col gap-1">
+                        <div className="h-2.5 w-full rounded bg-slate-200" />
+                        <div className="flex-1 rounded bg-white border border-slate-200" />
+                      </div>
+                    </>
+                  )}
+                  {layout.id === 'topbar' && (
+                    <div className="flex-1 flex flex-col gap-1">
+                      <div className="h-3.5 w-full rounded bg-slate-300/80" />
+                      <div className="flex-1 rounded bg-white border border-slate-200" />
+                    </div>
+                  )}
+                </div>
+
+                <div>
+                  <div className="flex items-center justify-between">
+                    <span className="text-xs font-semibold text-slate-900">{layout.label}</span>
+                    {active && <Check className="h-4 w-4 text-blue-700 shrink-0" />}
+                  </div>
+                  <p className="mt-1 text-[11px] text-slate-500">{layout.desc}</p>
+                </div>
+              </button>
+            );
+          })}
+        </div>
+      </section>
+
+      {/* Credenciais & Login do Visitante e Equipe da Obra (Configurável pelo Gestor) */}
+      {isGestor && (
+        <section className="rounded-xl border border-slate-200 bg-white p-6 space-y-6">
+          <div className="flex flex-col gap-3 border-b border-slate-100 pb-4 sm:flex-row sm:items-center sm:justify-between">
+            <div className="flex items-start gap-2.5">
+              <UserCheck className="mt-0.5 h-5 w-5 text-blue-700 shrink-0" />
+              <div>
+                <h2 className="text-sm font-semibold text-slate-900">
+                  {copy.visitorAccessTitle} · Obra: {project.nome}
+                </h2>
+                <p className="text-xs text-slate-500">
+                  Habilite e defina login e senha do Visitante exclusivamente para esta obra. O visitante vê a metragem e o andamento panorâmico e pode cadastrar CNPJ e enviar propostas, orçamentos e fotos.
+                </p>
+              </div>
+            </div>
+
+            <label className="inline-flex items-center gap-2 rounded-lg border border-slate-200 bg-slate-50 px-3 py-1.5 text-xs font-semibold text-slate-800 cursor-pointer shrink-0">
+              <input
+                type="checkbox"
+                checked={vAtivo}
+                onChange={(e) => {
+                  const next = e.target.checked;
+                  setVAtivo(next);
+                  onUpdateProjectAuthAccount('visitante', { ativo: next });
+                }}
+                className="h-4 w-4 rounded border-slate-300 text-blue-700 focus:ring-blue-600"
+              />
+              {vAtivo ? 'Portal Visitante Habilitado' : 'Portal Visitante Desabilitado'}
+            </label>
+          </div>
+
+          <form onSubmit={handleSaveVisitorConfig} className="space-y-4">
+            <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-4">
+              <div>
+                <label className="mb-1 block text-xs font-medium text-slate-700">
+                  Login / Usuário do Visitante *
+                </label>
+                <input
+                  type="text"
+                  required
+                  value={vUsername}
+                  onChange={(e) => setVUsername(e.target.value)}
+                  placeholder="Ex: visita.obra1"
+                  className="w-full rounded-lg border border-slate-200 px-3 py-2 text-sm focus:border-blue-600 focus:outline-none"
+                />
+              </div>
+
+              <div>
+                <label className="mb-1 block text-xs font-medium text-slate-700">
+                  Senha do Visitante *
+                </label>
+                <div className="relative">
+                  <input
+                    type={showVisitorPass ? 'text' : 'password'}
+                    required
+                    value={vPassword}
+                    onChange={(e) => setVPassword(e.target.value)}
+                    placeholder="Defina a senha"
+                    className="w-full rounded-lg border border-slate-200 pl-3 pr-16 py-2 text-sm tabular-nums focus:border-blue-600 focus:outline-none"
+                  />
+                  <div className="absolute right-1.5 top-1/2 -translate-y-1/2 flex items-center gap-0.5">
+                    <button
+                      type="button"
+                      onClick={() => setShowVisitorPass((s) => !s)}
+                      className="rounded p-1 text-slate-400 hover:text-slate-700"
+                      title="Mostrar ou ocultar senha"
+                    >
+                      {showVisitorPass ? <EyeOff className="h-3.5 w-3.5" /> : <Eye className="h-3.5 w-3.5" />}
+                    </button>
+                    <button
+                      type="button"
+                      onClick={handleGenerateVisitorPassword}
+                      className="rounded p-1 text-blue-700 hover:bg-blue-50"
+                      title="Gerar senha aleatória"
+                    >
+                      <RefreshCw className="h-3.5 w-3.5" />
+                    </button>
+                  </div>
+                </div>
+              </div>
+
+              <div>
+                <label className="mb-1 block text-xs font-medium text-slate-700">
+                  Nome de Exibição
+                </label>
+                <input
+                  type="text"
+                  value={vDisplayName}
+                  onChange={(e) => setVDisplayName(e.target.value)}
+                  placeholder="Ex: Fornecedor / Parceiro"
+                  className="w-full rounded-lg border border-slate-200 px-3 py-2 text-sm focus:border-blue-600 focus:outline-none"
+                />
+              </div>
+
+              <div>
+                <label className="mb-1 block text-xs font-medium text-slate-700">
+                  Validade do Acesso (opcional)
+                </label>
+                <input
+                  type="date"
+                  value={vExpiraEm}
+                  onChange={(e) => setVExpiraEm(e.target.value)}
+                  className="w-full rounded-lg border border-slate-200 px-3 py-2 text-sm tabular-nums focus:border-blue-600 focus:outline-none"
+                />
+              </div>
+            </div>
+
+            <div>
+              <label className="mb-1 block text-xs font-medium text-slate-700">
+                Observações do Acesso Visitante
+              </label>
+              <input
+                type="text"
+                value={vObs}
+                onChange={(e) => setVObs(e.target.value)}
+                placeholder="Ex: Acesso liberado para envio de propostas de esquadrias e marmoraria"
+                className="w-full rounded-lg border border-slate-200 px-3 py-2 text-sm focus:border-blue-600 focus:outline-none"
+              />
+            </div>
+
+            <div className="flex flex-wrap items-center justify-between gap-3 pt-1">
+              <div className="flex flex-wrap items-center gap-2">
+                <button
+                  type="button"
+                  onClick={handleCopyVisitorInvite}
+                  className="inline-flex items-center gap-1.5 rounded-lg border border-slate-200 bg-white px-3 py-1.5 text-xs font-medium text-slate-700 hover:bg-slate-50"
+                >
+                  {copiedInvite ? <Check className="h-3.5 w-3.5 text-emerald-600" /> : <Copy className="h-3.5 w-3.5" />}
+                  {copiedInvite ? 'Convite Copiado' : 'Copiar Login e Senha'}
+                </button>
+                <button
+                  type="button"
+                  onClick={() => onOpenWhatsApp(visitorInviteText, '', vDisplayName || 'Visitante')}
+                  className="inline-flex items-center gap-1.5 rounded-lg border border-emerald-200 bg-emerald-50 px-3 py-1.5 text-xs font-semibold text-emerald-800 hover:bg-emerald-100"
+                >
+                  <MessageCircle className="h-3.5 w-3.5" />
+                  Enviar Convite via WhatsApp
+                </button>
+                {visitorSaved && (
+                  <span className="inline-flex items-center gap-1 text-xs font-medium text-emerald-700">
+                    <Check className="h-3.5 w-3.5" /> {copy.savedFeedback}
+                  </span>
+                )}
+              </div>
+
+              <button
+                type="submit"
+                className="rounded-lg bg-blue-700 px-4 py-2 text-xs font-semibold text-white hover:bg-blue-800 whitespace-nowrap"
+              >
+                Salvar Login do Visitante
+              </button>
+            </div>
+          </form>
+
+          {/* Logins Interligados a esta Obra (Construtor & Cliente) + Conta Gestor */}
+          <div className="border-t border-slate-100 pt-5 space-y-3">
+            <div>
+              <div className="flex items-center gap-2">
+                <KeyRound className="h-4 w-4 text-slate-600" />
+                <h3 className="text-xs font-semibold text-slate-900">
+                  Acessos Interligados a Esta Obra ({project.nome}) & Conta do Gestor
+                </h3>
+              </div>
+              <p className="mt-0.5 text-[11px] text-slate-500">
+                Cada obra possui seus próprios logins separados para Construtor, Cliente e Visitante. Ao criar novas obras, novos acessos independentes são gerados automaticamente.
+              </p>
+            </div>
+
+            <div className="grid grid-cols-1 gap-3 md:grid-cols-3">
+              {/* Gestor Root Account */}
+              <div className="rounded-lg border border-slate-200 bg-slate-50 p-3.5 space-y-2.5">
+                <div className="flex items-center justify-between">
+                  <span className="text-xs font-semibold text-slate-900">
+                    {ROLE_LABELS_I18N[lang].gestor} (Todas as obras)
+                  </span>
+                </div>
+                <div>
+                  <label className="mb-0.5 block text-[11px] text-slate-500">Usuário</label>
+                  <input
+                    type="text"
+                    value={gestorAccount.username}
+                    onChange={(e) => onUpdateGestorAccount({ username: e.target.value })}
+                    className="w-full rounded-md border border-slate-200 bg-white px-2.5 py-1.5 text-xs focus:border-blue-600 focus:outline-none"
+                  />
+                </div>
+                <div>
+                  <label className="mb-0.5 block text-[11px] text-slate-500">Senha</label>
+                  <div className="relative">
+                    <input
+                      type={showRolePasswords.gestor ? 'text' : 'password'}
+                      value={gestorAccount.password}
+                      onChange={(e) => onUpdateGestorAccount({ password: e.target.value })}
+                      className="w-full rounded-md border border-slate-200 bg-white pl-2.5 pr-8 py-1.5 text-xs tabular-nums focus:border-blue-600 focus:outline-none"
+                    />
+                    <button
+                      type="button"
+                      onClick={() =>
+                        setShowRolePasswords((prev) => ({ ...prev, gestor: !prev.gestor }))
+                      }
+                      className="absolute right-1.5 top-1/2 -translate-y-1/2 rounded p-1 text-slate-400 hover:text-slate-700"
+                    >
+                      {showRolePasswords.gestor ? (
+                        <EyeOff className="h-3 w-3" />
+                      ) : (
+                        <Eye className="h-3 w-3" />
+                      )}
+                    </button>
+                  </div>
+                </div>
+              </div>
+
+              {/* Project-linked Construtor & Cliente */}
+              {(['construtor', 'cliente'] as const).map((role) => {
+                const acc = project.projectAccounts[role];
+                const isPassVisible = showRolePasswords[role];
+                return (
+                  <div
+                    key={role}
+                    className="rounded-lg border border-slate-200 bg-slate-50 p-3.5 space-y-2.5"
+                  >
+                    <div className="flex items-center justify-between">
+                      <span className="text-xs font-semibold text-slate-900">
+                        {ROLE_LABELS_I18N[lang][role]} desta obra
+                      </span>
+                      <label className="inline-flex items-center gap-1.5 text-[11px] text-slate-600 cursor-pointer">
+                        <input
+                          type="checkbox"
+                          checked={acc.ativo}
+                          onChange={(e) =>
+                            onUpdateProjectAuthAccount(role, { ativo: e.target.checked })
+                          }
+                          className="h-3.5 w-3.5 rounded border-slate-300 text-blue-700"
+                        />
+                        Ativo
+                      </label>
+                    </div>
+                    <div>
+                      <label className="mb-0.5 block text-[11px] text-slate-500">Usuário</label>
+                      <input
+                        type="text"
+                        value={acc.username}
+                        onChange={(e) =>
+                          onUpdateProjectAuthAccount(role, { username: e.target.value })
+                        }
+                        className="w-full rounded-md border border-slate-200 bg-white px-2.5 py-1.5 text-xs focus:border-blue-600 focus:outline-none"
+                      />
+                    </div>
+                    <div>
+                      <label className="mb-0.5 block text-[11px] text-slate-500">Senha</label>
+                      <div className="relative">
+                        <input
+                          type={isPassVisible ? 'text' : 'password'}
+                          value={acc.password}
+                          onChange={(e) =>
+                            onUpdateProjectAuthAccount(role, { password: e.target.value })
+                          }
+                          className="w-full rounded-md border border-slate-200 bg-white pl-2.5 pr-8 py-1.5 text-xs tabular-nums focus:border-blue-600 focus:outline-none"
+                        />
+                        <button
+                          type="button"
+                          onClick={() =>
+                            setShowRolePasswords((prev) => ({
+                              ...prev,
+                              [role]: !prev[role],
+                            }))
+                          }
+                          className="absolute right-1.5 top-1/2 -translate-y-1/2 rounded p-1 text-slate-400 hover:text-slate-700"
+                        >
+                          {isPassVisible ? (
+                            <EyeOff className="h-3 w-3" />
+                          ) : (
+                            <Eye className="h-3 w-3" />
+                          )}
+                        </button>
+                      </div>
+                    </div>
+                  </div>
+                );
+              })}
+            </div>
+          </div>
+        </section>
+      )}
+
+      {/* Arquivar ou Excluir Obra (Somente Gestor) */}
+      {isGestor && (
+      <section className="rounded-xl border border-slate-200 bg-white p-6 space-y-5">
+        <div className="flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
+          <div className="flex items-start gap-3">
+            <Archive className="mt-0.5 h-5 w-5 text-amber-600 shrink-0" />
+            <div>
+              <div className="flex flex-wrap items-center gap-2">
+                <h2 className="text-sm font-semibold text-slate-900">
+                  {copy.projectLifecycleTitle}
+                </h2>
+                {project.arquivada && (
+                  <span className="text-xs font-semibold text-amber-700">
+                    · {copy.archivedBadge}
+                  </span>
+                )}
+              </div>
+              <p className="text-xs text-slate-500">{copy.projectLifecycleSubtitle}</p>
+            </div>
+          </div>
+
+          <div className="flex flex-wrap items-center gap-2 shrink-0">
+            <button
+              type="button"
+              onClick={() => onToggleArchiveProject(project.id)}
+              className="inline-flex items-center gap-1.5 rounded-lg border border-amber-200 bg-amber-50 px-3.5 py-2 text-xs font-semibold text-amber-900 hover:bg-amber-100 whitespace-nowrap"
+            >
+              {project.arquivada ? (
+                <>
+                  <ArchiveRestore className="h-3.5 w-3.5" />
+                  {copy.unarchiveProjectBtn}
+                </>
+              ) : (
+                <>
+                  <Archive className="h-3.5 w-3.5" />
+                  {copy.archiveProjectBtn}
+                </>
+              )}
+            </button>
+
+            <button
+              type="button"
+              onClick={() => setConfirmDeleteTarget(project)}
+              className="inline-flex items-center gap-1.5 rounded-lg border border-red-200 bg-red-50 px-3.5 py-2 text-xs font-semibold text-red-700 hover:bg-red-100 whitespace-nowrap"
+            >
+              <Trash2 className="h-3.5 w-3.5" />
+              {copy.deleteProjectBtn}
+            </button>
+          </div>
+        </div>
+
+        {archivedProjects.length > 0 && (
+          <div className="border-t border-slate-100 pt-4 space-y-2.5">
+            <h3 className="text-xs font-semibold text-slate-700">
+              {copy.archivedListTitle} ({archivedProjects.length})
+            </h3>
+            <div className="divide-y divide-slate-100 rounded-lg border border-slate-200">
+              {archivedProjects.map((arch) => (
+                <div
+                  key={arch.id}
+                  className="flex flex-col gap-2 px-4 py-3 sm:flex-row sm:items-center sm:justify-between"
+                >
+                  <div className="min-w-0">
+                    <p className="truncate text-xs font-semibold text-slate-900">{arch.nome}</p>
+                    <p className="text-[11px] text-slate-500 truncate">
+                      {arch.endereco || arch.clienteNome || copy.archivedBadge}
+                    </p>
+                  </div>
+                  <div className="flex items-center gap-2 shrink-0">
+                    <button
+                      type="button"
+                      onClick={() => onSelectProject(arch.id)}
+                      className="rounded-lg border border-slate-200 bg-white px-2.5 py-1 text-[11px] font-medium text-slate-700 hover:bg-slate-50"
+                    >
+                      {copy.openProjectBtn}
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => onToggleArchiveProject(arch.id)}
+                      className="inline-flex items-center gap-1 rounded-lg border border-slate-200 bg-white px-2.5 py-1 text-[11px] font-medium text-slate-700 hover:bg-slate-50"
+                    >
+                      <ArchiveRestore className="h-3 w-3" />
+                      {copy.unarchiveProjectBtn}
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setConfirmDeleteTarget(arch)}
+                      className="inline-flex items-center gap-1 rounded-lg border border-red-200 bg-red-50 px-2.5 py-1 text-[11px] font-medium text-red-700 hover:bg-red-100"
+                    >
+                      <Trash2 className="h-3 w-3" />
+                      {copy.deleteProjectBtn}
+                    </button>
+                  </div>
+                </div>
+              ))}
+            </div>
+          </div>
+        )}
+      </section>
+      )}
+
+      {/* Modal de Confirmação de Exclusão da Obra */}
+      {confirmDeleteTarget && (
+        <div
+          className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/50 p-4"
+          role="dialog"
+          aria-modal="true"
+        >
+          <div className="w-full max-w-md rounded-xl border border-slate-200 bg-white p-6 shadow-xl space-y-4">
+            <div className="flex items-start gap-3">
+              <div className="rounded-lg bg-red-50 p-2 text-red-600 shrink-0">
+                <Trash2 className="h-5 w-5" />
+              </div>
+              <div>
+                <h3 className="text-sm font-semibold text-slate-900">
+                  {copy.deleteConfirmTitle}
+                </h3>
+                <p className="mt-1 text-xs font-medium text-slate-800">
+                  {confirmDeleteTarget.nome}
+                </p>
+                <p className="mt-1 text-xs text-slate-500">{copy.deleteConfirmDesc}</p>
+              </div>
+            </div>
+
+            <div className="flex items-center justify-end gap-2 border-t border-slate-100 pt-4">
+              <button
+                type="button"
+                onClick={() => setConfirmDeleteTarget(null)}
+                className="rounded-lg px-4 py-2 text-xs font-medium text-slate-600 hover:bg-slate-100"
+              >
+                {copy.cancelBtn}
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  onDeleteProject(confirmDeleteTarget.id);
+                  setConfirmDeleteTarget(null);
+                }}
+                className="rounded-lg bg-red-600 px-4 py-2 text-xs font-semibold text-white hover:bg-red-700"
+              >
+                {copy.deleteConfirmBtn}
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+    </div>
+  );
+};

@@ -1,0 +1,355 @@
+export type UserRole = 'gestor' | 'construtor' | 'cliente' | 'visitante';
+
+export type PermissionKey =
+  | 'verDashboard'
+  | 'verCronograma'
+  | 'editarEtapas'
+  | 'verFinanceiro'
+  | 'lancarFinanceiro'
+  | 'verCompras'
+  | 'gerenciarFornecedores'
+  | 'gerenciarEstoque'
+  | 'registrarDiario'
+  | 'registrarPerdas'
+  | 'verFotos'
+  | 'enviarRelatorios'
+  | 'assinarDocumentos'
+  | 'gerenciarPermissoes';
+
+export type RolePermissions = Record<UserRole, Record<PermissionKey, boolean>>;
+
+export type TabId =
+  | 'dashboard'
+  | 'cronograma'
+  | 'diario'
+  | 'fotos'
+  | 'assinaturas'
+  | 'financeiro'
+  | 'compras'
+  | 'estoque'
+  | 'perdas'
+  | 'permissoes'
+  | 'visitante_portal'
+  | 'configuracoes';
+
+export type AppLanguage = 'pt' | 'en' | 'es';
+export type ThemeMode = 'light' | 'dark';
+export type AccentColor = 'blue' | 'emerald' | 'amber' | 'violet' | 'rose';
+export type FontOption = 'jakarta' | 'inter' | 'outfit' | 'space' | 'lora';
+export type LayoutMode = 'sidebar' | 'compact' | 'topbar';
+
+export interface UserProfile {
+  nome: string;
+  email: string;
+  telefone: string;
+  cargo: string;
+  documentoProfissional: string;
+  empresa: string;
+  avatarUrl?: string;
+}
+
+export interface AuthAccount {
+  role: UserRole;
+  username: string;
+  password: string;
+  ativo: boolean;
+  expiraEm?: string;
+  observacoes?: string;
+}
+
+export interface ProjectAccounts {
+  construtor: AuthAccount;
+  cliente: AuthAccount;
+  visitante: AuthAccount;
+}
+
+export interface ProjectProfiles {
+  construtor: UserProfile;
+  cliente: UserProfile;
+  visitante: UserProfile;
+}
+
+export interface VisitanteEmpresaCadastro {
+  razaoSocial: string;
+  cnpj: string;
+  responsavel: string;
+  telefone: string;
+  email: string;
+  especialidade: string;
+  cidade: string;
+  observacoes: string;
+  atualizadoEm?: string;
+}
+
+export type VisitanteEnvioTipo =
+  | 'proposta'
+  | 'orcamento'
+  | 'foto_produto'
+  | 'foto_servico_acabado';
+
+export interface VisitanteEnvioItem {
+  id: string;
+  tipo: VisitanteEnvioTipo;
+  titulo: string;
+  descricao: string;
+  etapaId?: string;
+  valorProposto?: number;
+  prazoEntrega?: string;
+  condicoesPagamento?: string;
+  arquivoNome?: string;
+  arquivoDataUrl?: string;
+  fotosUrls?: string[];
+  empresaSnapshot: VisitanteEmpresaCadastro;
+  criadoEm: string;
+}
+
+export interface AppSettings {
+  language: AppLanguage;
+  themeMode: ThemeMode;
+  accentColor: AccentColor;
+  fontFamily: FontOption;
+  layoutMode: LayoutMode;
+}
+
+export type UnitMeasure = 'm²' | 'm³' | 'm' | 'un' | 'vb' | 'kg' | 'sc' | 'L';
+
+export type StageStatus = 'nao_iniciada' | 'em_andamento' | 'concluida' | 'atrasada';
+
+export interface Etapa {
+  id: string;
+  nome: string;
+  unidade: UnitMeasure;
+  metragemPrevista: number;
+  metragemExecutada: number;
+  valorOrcado: number;
+  dataInicio: string;
+  dataFim: string;
+  responsavel: string;
+  status: StageStatus;
+}
+
+export type FinanceCategory =
+  | 'Materiais'
+  | 'Mão de Obra'
+  | 'Equipamentos'
+  | 'Serviços Terceiros'
+  | 'Projetos e Taxas'
+  | 'Outros';
+
+export type FinanceType = 'despesa' | 'medicao' | 'aporte';
+
+export interface LancamentoFinanceiro {
+  id: string;
+  data: string;
+  tipo: FinanceType;
+  categoria: FinanceCategory;
+  etapaId: string;
+  descricao: string;
+  valor: number;
+  status: 'pago' | 'previsto' | 'atrasado';
+}
+
+export interface Fornecedor {
+  id: string;
+  nome: string;
+  documento: string;
+  categoria: string;
+  whatsapp: string;
+  email: string;
+  cidade: string;
+  observacoes: string;
+}
+
+export type DocumentoCompraTipo = 'nota_fiscal' | 'recibo' | 'romaneio';
+
+export interface DocumentoCompraAnexo {
+  id: string;
+  tipo: DocumentoCompraTipo;
+  numero: string;
+  descricao: string;
+  compraId?: string;
+  fornecedorId?: string;
+  arquivoNome?: string;
+  arquivoDataUrl?: string;
+  dataEmissao: string;
+  adicionadoPorPerfil: UserRole;
+  adicionadoEm: string;
+}
+
+export interface CompraItem {
+  id: string;
+  data: string;
+  fornecedorId: string;
+  etapaId: string;
+  material: string;
+  unidade: UnitMeasure;
+  quantidade: number;
+  valorUnitario: number;
+  valorTotal: number;
+  notaFiscal: string;
+  tipoComprovante?: DocumentoCompraTipo;
+  status: 'cotacao' | 'aprovado' | 'entregue' | 'pago';
+  estoqueItemId?: string;
+  alimentarEstoque?: boolean;
+  estoqueAlimentado?: boolean;
+}
+
+export interface DiarioEntry {
+  id: string;
+  data: string;
+  etapaId: string;
+  climaManha: 'Ensolarado' | 'Nublado' | 'Chuvoso';
+  climaTarde: 'Ensolarado' | 'Nublado' | 'Chuvoso';
+  efetivoProprio: number;
+  efetivoTerceiro: number;
+  metragemDia: number;
+  unidadeDia: UnitMeasure;
+  atividades: string;
+  ocorrencias: string;
+  responsavel: string;
+  fotoIds: string[];
+}
+
+export interface FotoRelatorio {
+  id: string;
+  dataHora: string;
+  etapaId: string;
+  titulo: string;
+  descricao: string;
+  metragemApontada: number;
+  unidade: UnitMeasure;
+  imageUrl: string;
+  autor: string;
+}
+
+export interface GaleriaFotoItem {
+  id: string;
+  dataHora: string;
+  titulo: string;
+  descricao: string;
+  imageUrl: string;
+}
+
+export interface EstoqueMovimento {
+  id: string;
+  data: string;
+  tipo: 'entrada' | 'saida';
+  quantidade: number;
+  etapaId: string;
+  observacao: string;
+}
+
+export interface EstoqueItem {
+  id: string;
+  material: string;
+  unidade: UnitMeasure;
+  quantidadeAtual: number;
+  estoqueMinimo: number;
+  custoUnitario: number;
+  movimentos: EstoqueMovimento[];
+}
+
+export type PerdaTipo = 'perda_material' | 'retrabalho';
+
+export type CausaRaiz =
+  | 'Erro de execução'
+  | 'Material defeituoso'
+  | 'Falha de projeto'
+  | 'Armazenamento inadequado'
+  | 'Intempérie climática'
+  | 'Outro';
+
+export interface PerdaRetrabalho {
+  id: string;
+  data: string;
+  tipo: PerdaTipo;
+  etapaId: string;
+  descricao: string;
+  quantidade: number;
+  unidade: UnitMeasure;
+  custoEstimado: number;
+  causaRaiz: CausaRaiz;
+  acaoCorretiva: string;
+  status: 'aberta' | 'resolvida';
+}
+
+export interface DocumentoAssinatura {
+  id: string;
+  titulo: string;
+  tipo: 'Relatório Fotográfico' | 'Boletim de Medição' | 'Diário de Obra' | 'Termo de Entrega';
+  criadoEm: string;
+  etapaId: string;
+  resumo: string;
+  valorReferencia: number;
+  metragemReferencia: number;
+  unidadeReferencia: UnitMeasure;
+  provedor: 'Assinatura Nativa MaisObra' | 'ICP-Brasil / Gov.br' | 'Clicksign' | 'DocuSign';
+  status: 'pendente' | 'assinado';
+  assinanteNome?: string;
+  assinanteDocumento?: string;
+  assinantePerfil?: UserRole;
+  assinadoEm?: string;
+  assinaturaDataUrl?: string;
+  hashVerificacao?: string;
+}
+
+export interface AutoReportConfig {
+  ativo: boolean;
+  frequencia: 'semanal' | 'quinzenal' | 'mensal' | 'por_etapa';
+  diaEnvio: string;
+  enviarWhatsApp: boolean;
+  enviarPortalCliente: boolean;
+  exigirAssinaturaDigital: boolean;
+}
+
+export interface PushPreferences {
+  browserEnabled: boolean;
+  alertaEtapaAtrasada: boolean;
+  alertaEstoqueMinimo: boolean;
+  alertaDesvioFinanceiro: boolean;
+  alertaPerdaRetrabalho: boolean;
+  alertaAssinaturaPendente: boolean;
+}
+
+export interface CriticalAlert {
+  id: string;
+  titulo: string;
+  mensagem: string;
+  severidade: 'critico' | 'atencao' | 'info';
+  modulo: TabId;
+  timestamp: string;
+  lida: boolean;
+}
+
+export interface ObraProject {
+  id: string;
+  nome: string;
+  endereco: string;
+  clienteNome: string;
+  clienteWhatsapp: string;
+  mestreWhatsapp: string;
+  responsavelTecnico: string;
+  areaTotalPrevista: number;
+  orcamentoTotalPrevisto: number;
+  dataInicio: string;
+  dataPrevisaoFim: string;
+  capaUrl: string;
+  etapas: Etapa[];
+  financeiro: LancamentoFinanceiro[];
+  compras: CompraItem[];
+  documentosCompra: DocumentoCompraAnexo[];
+  diarios: DiarioEntry[];
+  fotos: FotoRelatorio[];
+  galeriaFotos: GaleriaFotoItem[];
+  estoque: EstoqueItem[];
+  perdas: PerdaRetrabalho[];
+  assinaturas: DocumentoAssinatura[];
+  autoReportConfig: AutoReportConfig;
+  pushPreferences: PushPreferences;
+  projectAccounts: ProjectAccounts;
+  projectProfiles: ProjectProfiles;
+  visitanteEmpresa: VisitanteEmpresaCadastro;
+  visitanteEnvios: VisitanteEnvioItem[];
+  arquivada?: boolean;
+  arquivadaEm?: string;
+}
