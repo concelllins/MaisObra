@@ -190,9 +190,9 @@ Atualizado em ${formatDateBR(new Date().toISOString())}`;
     return (
       <div className="space-y-6">
         {/* Panoramic Banner for Visitor */}
-        <section className="overflow-hidden rounded-xl border border-slate-200 bg-white">
+        <section className="overflow-hidden rounded-2xl border border-slate-200 bg-white">
           <div className="grid grid-cols-1 lg:grid-cols-12 items-stretch">
-            <div className="relative min-h-[200px] lg:col-span-4 bg-slate-100">
+            <div className="relative min-h-[220px] lg:col-span-4 bg-slate-900">
               {!imgError && project.capaUrl ? (
                 <img
                   src={project.capaUrl}
@@ -207,9 +207,9 @@ Atualizado em ${formatDateBR(new Date().toISOString())}`;
                   <span className="text-xs font-medium text-slate-500">{project.nome}</span>
                 </div>
               )}
-              <div className="absolute inset-0 bg-gradient-to-t from-slate-900/85 via-slate-900/30 to-transparent" />
-              <div className="absolute bottom-3 left-4 right-4 text-white">
-                <p className="text-xs font-medium text-slate-200">
+              <div className="absolute inset-0 bg-gradient-to-t from-slate-950/90 via-slate-950/35 to-transparent" />
+              <div className="absolute bottom-4 left-4 right-4 text-white">
+                <p className="text-[11px] font-medium text-slate-300">
                   Portal do Visitante · Visão Panorâmica
                 </p>
                 <p className="text-sm font-semibold truncate">{project.nome}</p>
@@ -219,7 +219,7 @@ Atualizado em ${formatDateBR(new Date().toISOString())}`;
             <div className="flex flex-col justify-between p-6 lg:col-span-8 space-y-5">
               <div className="flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between">
                 <div className="space-y-1">
-                  <h1 className="text-xl font-bold tracking-tight text-slate-900">
+                  <h1 className="font-display text-xl sm:text-2xl font-bold tracking-tight text-slate-900 text-balance">
                     {project.nome}
                   </h1>
                   <div className="flex flex-wrap items-center gap-x-2 gap-y-1 text-xs text-slate-500">
@@ -409,9 +409,9 @@ Atualizado em ${formatDateBR(new Date().toISOString())}`;
   return (
     <div className="space-y-6">
       {/* Project Header Banner */}
-      <section className="overflow-hidden rounded-xl border border-slate-200 bg-white">
+      <section className="overflow-hidden rounded-2xl border border-slate-200 bg-white">
         <div className="grid grid-cols-1 lg:grid-cols-12 items-stretch">
-          <div className="relative min-h-[210px] lg:h-auto lg:col-span-4 bg-slate-100">
+          <div className="relative min-h-[236px] lg:h-auto lg:col-span-4 bg-slate-900">
             <input
               ref={coverInputRef}
               type="file"
@@ -434,10 +434,10 @@ Atualizado em ${formatDateBR(new Date().toISOString())}`;
                 <span className="text-xs font-medium text-slate-500">{project.nome}</span>
               </div>
             )}
-            <div className="absolute inset-0 bg-gradient-to-t from-slate-900/85 via-slate-900/35 to-transparent" />
-            <div className="absolute bottom-3 left-4 right-4 text-white space-y-2.5">
+            <div className="absolute inset-0 bg-gradient-to-t from-slate-950/90 via-slate-950/40 to-transparent" />
+            <div className="absolute bottom-4 left-4 right-4 text-white space-y-2.5">
               <div>
-                <p className="text-xs font-medium text-slate-200">
+                <p className="text-[11px] font-medium text-slate-300">
                   {activeRole === 'gestor'
                     ? 'Portal do Gestor'
                     : activeRole === 'construtor'
@@ -461,7 +461,7 @@ Atualizado em ${formatDateBR(new Date().toISOString())}`;
                 <button
                   type="button"
                   onClick={onOpenGallery}
-                  className="inline-flex items-center gap-1.5 rounded-lg border border-white/30 bg-slate-900/75 px-3 py-1.5 text-xs font-semibold text-white backdrop-blur-sm transition-colors hover:bg-slate-900 whitespace-nowrap shrink-0"
+                  className="inline-flex items-center gap-1.5 rounded-lg border border-white/30 bg-slate-950/75 px-3 py-1.5 text-xs font-semibold text-white backdrop-blur-sm transition-colors hover:bg-slate-950 whitespace-nowrap shrink-0"
                 >
                   <Images className="h-3.5 w-3.5" />
                   Galeria de fotos ({(project.galeriaFotos || []).length})
@@ -473,7 +473,7 @@ Atualizado em ${formatDateBR(new Date().toISOString())}`;
           <div className="flex flex-col justify-between p-6 lg:col-span-8">
             <div className="flex flex-col gap-4 sm:flex-row sm:items-start sm:justify-between">
               <div className="space-y-1">
-                <h1 className="text-xl font-bold tracking-tight text-slate-900 text-balance">
+                <h1 className="font-display text-xl sm:text-2xl font-bold tracking-tight text-slate-900 text-balance">
                   {project.nome}
                 </h1>
                 <div className="flex flex-wrap items-center gap-x-2 gap-y-1 text-xs text-slate-500">
@@ -570,12 +570,12 @@ Atualizado em ${formatDateBR(new Date().toISOString())}`;
 
       {/* 4-Column KPI Strip */}
       <section className="grid grid-cols-1 gap-4 sm:grid-cols-2 xl:grid-cols-4">
-        <div className="rounded-xl border border-slate-200 bg-white p-5">
+        <div className="rounded-2xl border border-slate-200 bg-white p-5">
           <div className="flex items-center justify-between text-xs text-slate-500">
-            <span>Avanço Físico Total</span>
+            <span className="font-medium">Avanço Físico Total</span>
             <TrendingUp className="h-4 w-4 text-blue-700" />
           </div>
-          <p className="mt-2 font-mono text-2xl font-semibold text-slate-900 tabular-nums">
+          <p className="mt-2.5 font-mono text-2xl sm:text-[26px] font-semibold tracking-tight text-slate-900 tabular-nums">
             {formatNumber(metrics.avancoFisico, 1)}%
           </p>
           <div className="mt-3 h-1.5 w-full overflow-hidden rounded-full bg-slate-100">
@@ -584,17 +584,17 @@ Atualizado em ${formatDateBR(new Date().toISOString())}`;
               style={{ width: `${Math.min(100, metrics.avancoFisico)}%` }}
             />
           </div>
-          <p className="mt-2 text-xs text-slate-500 tabular-nums">
+          <p className="mt-2.5 text-xs text-slate-500 tabular-nums">
             {project.etapas.filter((e) => e.status === 'concluida').length} de {project.etapas.length} etapas concluídas
           </p>
         </div>
 
-        <div className="rounded-xl border border-slate-200 bg-white p-5">
+        <div className="rounded-2xl border border-slate-200 bg-white p-5">
           <div className="flex items-center justify-between text-xs text-slate-500">
-            <span>Metragem Executada (m²)</span>
+            <span className="font-medium">Metragem Executada (m²)</span>
             <Ruler className="h-4 w-4 text-slate-600" />
           </div>
-          <p className="mt-2 font-mono text-2xl font-semibold text-slate-900 tabular-nums">
+          <p className="mt-2.5 font-mono text-2xl sm:text-[26px] font-semibold tracking-tight text-slate-900 tabular-nums">
             {formatNumber(metrics.metragensM2Exec)} m²
           </p>
           <p className="mt-3 text-xs text-slate-500 tabular-nums">
@@ -610,9 +610,9 @@ Atualizado em ${formatDateBR(new Date().toISOString())}`;
         </div>
 
         {canSeeFinance ? (
-          <div className="rounded-xl border border-slate-200 bg-white p-5">
+          <div className="rounded-2xl border border-slate-200 bg-white p-5">
             <div className="flex items-center justify-between text-xs text-slate-500">
-              <span>Executado Financeiro</span>
+              <span className="font-medium">Executado Financeiro</span>
               <span
                 className={`text-xs font-medium tabular-nums ${
                   metrics.avancoFinanceiro > 100 ? 'text-red-600' : 'text-emerald-700'
@@ -621,7 +621,7 @@ Atualizado em ${formatDateBR(new Date().toISOString())}`;
                 {formatNumber(metrics.avancoFinanceiro, 1)}% do previsto
               </span>
             </div>
-            <p className="mt-2 font-mono text-2xl font-semibold text-slate-900 tabular-nums">
+            <p className="mt-2.5 font-mono text-2xl sm:text-[26px] font-semibold tracking-tight text-slate-900 tabular-nums">
               {formatCurrency(metrics.totalGasto)}
             </p>
             <p className="mt-3 text-xs text-slate-500 tabular-nums">
@@ -636,12 +636,12 @@ Atualizado em ${formatDateBR(new Date().toISOString())}`;
             </button>
           </div>
         ) : (
-          <div className="rounded-xl border border-slate-200 bg-white p-5">
+          <div className="rounded-2xl border border-slate-200 bg-white p-5">
             <div className="flex items-center justify-between text-xs text-slate-500">
-              <span>Registros no Diário (RDO)</span>
+              <span className="font-medium">Registros no Diário (RDO)</span>
               <ClipboardList className="h-4 w-4 text-slate-600" />
             </div>
-            <p className="mt-2 font-mono text-2xl font-semibold text-slate-900 tabular-nums">
+            <p className="mt-2.5 font-mono text-2xl sm:text-[26px] font-semibold tracking-tight text-slate-900 tabular-nums">
               {project.diarios.length} dias
             </p>
             <p className="mt-3 text-xs text-slate-500">
@@ -657,12 +657,12 @@ Atualizado em ${formatDateBR(new Date().toISOString())}`;
           </div>
         )}
 
-        <div className="rounded-xl border border-slate-200 bg-white p-5">
+        <div className="rounded-2xl border border-slate-200 bg-white p-5">
           <div className="flex items-center justify-between text-xs text-slate-500">
-            <span>Perdas & Estoque</span>
+            <span className="font-medium">Perdas & Estoque</span>
             <Package className="h-4 w-4 text-amber-600" />
           </div>
-          <p className="mt-2 font-mono text-2xl font-semibold text-slate-900 tabular-nums">
+          <p className="mt-2.5 font-mono text-2xl sm:text-[26px] font-semibold tracking-tight text-slate-900 tabular-nums">
             {formatCurrency(metrics.totalPerdas)}
           </p>
           <p className="mt-3 text-xs text-slate-500 tabular-nums">

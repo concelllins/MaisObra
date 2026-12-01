@@ -7,6 +7,12 @@
 }
 
 @layer base {
+  html,
+  body {
+    max-width: 100%;
+    overflow-x: hidden;
+    -webkit-tap-highlight-color: transparent;
+  }
   body {
     font-family: var(--font-sans);
   }
@@ -16,6 +22,29 @@
   .tabular-nums {
     font-variant-numeric: tabular-nums;
   }
+}
+
+.min-h-dvh {
+  min-height: 100vh;
+  min-height: 100dvh;
+}
+
+.safe-pb {
+  padding-bottom: max(0.5rem, env(safe-area-inset-bottom));
+}
+
+.safe-pt {
+  padding-top: env(safe-area-inset-top);
+}
+
+.maisobra-shell[data-device="mobile"] input:not([type="checkbox"]):not([type="radio"]):not([type="file"]),
+.maisobra-shell[data-device="mobile"] select,
+.maisobra-shell[data-device="mobile"] textarea {
+  font-size: 16px;
+}
+
+.maisobra-shell .overflow-x-auto {
+  -webkit-overflow-scrolling: touch;
 }
 
 /* Font Options */
@@ -105,7 +134,9 @@
 .maisobra-shell .text-blue-800 {
   color: var(--accent-text-dark) !important;
 }
-.maisobra-shell .border-blue-700 {
+.maisobra-shell .border-blue-700,
+.maisobra-shell .focus\:border-blue-700:focus,
+.maisobra-shell .focus\:border-blue-600:focus {
   border-color: var(--accent-primary) !important;
 }
 .maisobra-shell .border-blue-200 {
@@ -123,7 +154,9 @@
   background-color: #0b1120 !important;
   color: #f1f5f9 !important;
 }
-.maisobra-shell[data-theme="dark"] .bg-slate-50 {
+.maisobra-shell[data-theme="dark"] .bg-slate-50,
+.maisobra-shell[data-theme="dark"] .bg-slate-50\/70,
+.maisobra-shell[data-theme="dark"] .bg-slate-50\/50 {
   background-color: #0f172a !important;
 }
 .maisobra-shell[data-theme="dark"] .bg-slate-100 {
@@ -136,6 +169,7 @@
   background-color: rgba(22, 32, 51, 0.95) !important;
 }
 .maisobra-shell[data-theme="dark"] .border-slate-200,
+.maisobra-shell[data-theme="dark"] .border-slate-200\/80,
 .maisobra-shell[data-theme="dark"] .border-slate-100 {
   border-color: #293548 !important;
 }
@@ -166,7 +200,8 @@
   border-color: #334155 !important;
 }
 .maisobra-shell[data-theme="dark"] .bg-blue-50,
-.maisobra-shell[data-theme="dark"] .bg-blue-50\/60 {
+.maisobra-shell[data-theme="dark"] .bg-blue-50\/60,
+.maisobra-shell[data-theme="dark"] .bg-blue-50\/70 {
   background-color: rgba(30, 41, 59, 0.85) !important;
 }
 .maisobra-shell[data-theme="dark"] .bg-emerald-50 {

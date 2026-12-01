@@ -1,19 +1,135 @@
 import React, { useState } from 'react';
-import { Eye, EyeOff, Globe, Lock, ShieldCheck, User } from 'lucide-react';
-import { AppLanguage, AuthAccount, ObraProject, UserRole } from '../types';
+import {
+  ArrowRight,
+  Building2,
+  Eye,
+  EyeOff,
+  FileSpreadsheet,
+  Globe,
+  Lock,
+  Moon,
+  Ruler,
+  ShieldCheck,
+  Sun,
+  User,
+} from 'lucide-react';
+import { AppLanguage, AuthAccount, DeviceType, ObraProject, ThemeMode, UserRole } from '../types';
 import { COVER_IMAGE_URL } from '../store/useObraStore';
 import { ROLE_LABELS_I18N, UI_COPY } from '../utils/i18n';
+import { BrandMark } from './BrandMark';
+
+const HERO_ARCHITECTURE_IMAGE = '/src/assets/images/hero_login_architecture_1796146627711.jpg';
+
+const LOGIN_HERO_COPY: Record<
+  AppLanguage,
+  {
+    eyebrow: string;
+    headline: string;
+    subtext: string;
+    portalContext: string;
+    pillars: { title: string; desc: string }[];
+    hintsToggleHide: string;
+    hintsToggleShow: string;
+    footerLine: string;
+    userPlaceholder: string;
+  }
+> = {
+  pt: {
+    eyebrow: 'Gestão Executiva de Canteiro · Portais Isolados',
+    headline: 'Engenharia, custos e acompanhamento em um único padrão visual.',
+    subtext:
+      'Cada obra opera com credenciais independentes para Gestor, Construtor, Cliente e Visitante autorizado.',
+    portalContext: 'Acesso Restrito por Obra',
+    pillars: [
+      {
+        title: 'Cronograma & Metragem',
+        desc: 'Medições físicas por etapa e histórico diário de campo.',
+      },
+      {
+        title: 'Compras, NFs & Propostas',
+        desc: 'Notas fiscais, recibos, romaneios e orçamentos por categoria.',
+      },
+      {
+        title: 'Portal do Visitante',
+        desc: 'Visão panorâmica e envio de propostas com CNPJ.',
+      },
+    ],
+    hintsToggleHide: 'Ocultar credenciais iniciais',
+    hintsToggleShow: 'Acessos iniciais padrão (altere em Configurações)',
+    footerLine: 'MaisObra · Controle Isolado por Empreendimento',
+    userPlaceholder: 'Digite seu usuário ou e-mail',
+  },
+  en: {
+    eyebrow: 'Executive Site Management · Isolated Portals',
+    headline: 'Engineering, costs, and field tracking in one cohesive standard.',
+    subtext:
+      'Every project operates with dedicated credentials for Manager, Builder, Client, and authorized Visitors.',
+    portalContext: 'Project-Isolated Access',
+    pillars: [
+      {
+        title: 'Schedule & Measurements',
+        desc: 'Stage-level physical progress and daily site logs.',
+      },
+      {
+        title: 'Purchases, Invoices & Quotes',
+        desc: 'Invoices, receipts, packing slips, and categorized proposals.',
+      },
+      {
+        title: 'Visitor Portal',
+        desc: 'Panoramic project view and commercial proposals with company ID.',
+      },
+    ],
+    hintsToggleHide: 'Hide initial credentials',
+    hintsToggleShow: 'Default initial credentials (update in Settings)',
+    footerLine: 'MaisObra · Project-Isolated Portals',
+    userPlaceholder: 'Enter your username or email',
+  },
+  es: {
+    eyebrow: 'Gestión Ejecutiva de Obra · Portales Aislados',
+    headline: 'Ingeniería, costos y seguimiento de campo en un solo estándar.',
+    subtext:
+      'Cada obra opera con credenciales independientes para Gestor, Constructor, Cliente y Visitante autorizado.',
+    portalContext: 'Acceso Aislado por Obra',
+    pillars: [
+      {
+        title: 'Cronograma y Metraje',
+        desc: 'Avance físico por etapa y diario de obra en tiempo real.',
+      },
+      {
+        title: 'Compras, Facturas y Propuestas',
+        desc: 'Facturas, recibos, remitos y presupuestos por categoría.',
+      },
+      {
+        title: 'Portal del Visitante',
+        desc: 'Vista panorámica y envío de propuestas con datos fiscales.',
+      },
+    ],
+    hintsToggleHide: 'Ocultar credenciales iniciales',
+    hintsToggleShow: 'Accesos iniciales estándar (cambiar en Configuración)',
+    footerLine: 'MaisObra · Control Aislado por Obra',
+    userPlaceholder: 'Ingrese su usuario o correo',
+  },
+};
 
 interface LoginViewProps {
   projectName: string;
   projects: ObraProject[];
   gestorAccount: AuthAccount;
   language: AppLanguage;
+  themeMode?: ThemeMode;
+  deviceType?: DeviceType;
+  orientation?: 'portrait' | 'landscape';
+  onToggleTheme?: () => void;
   onChangeLanguage: (lang: AppLanguage) => void;
   onLogin: (
     identifier: string,
     password: string
-  ) => { ok: boolean; error?: string; role?: UserRole; projectId?: string };
+  ) => Promise<{ ok: boolean; error?: string; role?: UserRole; projectId?: string }>;
+  onRegister?: (
+    fullName: string,
+    email: string,
+    password: string
+  ) => Promise<{ ok: boolean; needsEmailConfirm?: boolean; error?: string }>;
 }
 
 export const LoginView: React.FC<LoginViewProps> = ({
@@ -21,30 +137,57 @@ export const LoginView: React.FC<LoginViewProps> = ({
   projects,
   gestorAccount,
   language,
+  themeMode = 'light',
+  deviceType = 'desktop',
+  orientation = 'landscape',
+  onToggleTheme,
   onChangeLanguage,
   onLogin,
+  onRegister,
 }) => {
   const copy = UI_COPY[language];
+  const heroCopy = LOGIN_HERO_COPY[language];
   const roleLabels = ROLE_LABELS_I18N[language];
 
+  const [mode, setMode] = useState<'login' | 'register'>('login');
+  const [fullName, setFullName] = useState('');
   const [identifier, setIdentifier] = useState('');
   const [password, setPassword] = useState('');
   const [showPass, setShowPass] = useState(false);
+  const [loading, setLoading] = useState(false);
   const [errorMsg, setErrorMsg] = useState('');
+  const [successMsg, setSuccessMsg] = useState('');
   const [showInitialHints, setShowInitialHints] = useState(false);
+  const [heroSrc, setHeroSrc] = useState(HERO_ARCHITECTURE_IMAGE);
 
-  const handleSubmit = (e: React.FormEvent) => {
+  const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
-    const res = onLogin(identifier, password);
-    if (!res.ok) {
-      setErrorMsg(res.error || 'Falha ao entrar.');
-    } else {
-      setErrorMsg('');
+    setLoading(true);
+    setErrorMsg('');
+    setSuccessMsg('');
+    try {
+      if (mode === 'register' && onRegister) {
+        const res = await onRegister(fullName, identifier, password);
+        if (!res.ok) {
+          setErrorMsg(res.error || 'Não foi possível criar a conta.');
+        } else if (res.needsEmailConfirm) {
+          setSuccessMsg(
+            'Conta criada! Verifique seu e-mail para confirmar o cadastro antes de entrar.'
+          );
+          setMode('login');
+        }
+      } else {
+        const res = await onLogin(identifier, password);
+        if (!res.ok) {
+          setErrorMsg(res.error || 'Falha ao entrar.');
+        }
+      }
+    } finally {
+      setLoading(false);
     }
   };
 
-  // Show only initial factory-default accounts (password === '123' & active)
-  // for onboarding. Once a password is changed or configured by the Gestor, it stays private.
+  // Show only factory-default onboarding credentials (password === '123' & active)
   const firstProject = projects[0];
   const defaultHints: { role: UserRole; label: string; username: string; password: string }[] = [];
   if (gestorAccount.ativo && gestorAccount.password === '123') {
@@ -69,84 +212,235 @@ export const LoginView: React.FC<LoginViewProps> = ({
     });
   }
 
+  const pillarIcons = [Ruler, FileSpreadsheet, Building2];
+  const useSplitLayout =
+    deviceType === 'desktop' || (deviceType === 'tablet' && orientation === 'landscape');
+
   return (
-    <div className="min-h-screen bg-slate-50 flex flex-col justify-between p-4 sm:p-6">
-      {/* Top Bar */}
-      <div className="mx-auto flex w-full max-w-5xl items-center justify-between">
-        <div className="flex items-center gap-2">
-          <span className="font-display text-xl font-bold tracking-tight text-slate-900">
-            MaisObra
-          </span>
-          <span className="text-slate-300" aria-hidden="true">
-            ·
-          </span>
-          <span className="text-xs font-medium text-slate-500 truncate max-w-[220px]">
-            {projectName}
-          </span>
+    <div
+      className={`min-h-dvh bg-white ${
+        useSplitLayout ? 'grid grid-cols-12' : 'flex flex-col'
+      }`}
+    >
+      {/* Left Architectural Showcase (Desktop & Landscape Tablet) */}
+      <section
+        className={`relative flex-col justify-between overflow-hidden bg-slate-950 p-8 xl:p-14 ${
+          useSplitLayout ? 'flex col-span-6 xl:col-span-7' : 'hidden'
+        }`}
+      >
+        <img
+          src={heroSrc}
+          alt={`Arquitetura e obra ${projectName}`}
+          referrerPolicy="no-referrer"
+          onError={() => {
+            if (heroSrc !== COVER_IMAGE_URL) setHeroSrc(COVER_IMAGE_URL);
+          }}
+          className="absolute inset-0 h-full w-full object-cover object-center opacity-90"
+        />
+        <div
+          className="absolute inset-0 bg-gradient-to-t from-slate-950 via-slate-950/55 to-slate-950/35"
+          aria-hidden="true"
+        />
+        <div
+          className="absolute inset-0 bg-gradient-to-r from-slate-950/60 via-transparent to-transparent"
+          aria-hidden="true"
+        />
+
+        {/* Top Brand Lockup */}
+        <header className="relative z-10 flex items-center justify-between gap-4">
+          <div className="flex items-center gap-3">
+            <BrandMark className="h-9 w-9 shrink-0" inverted />
+            <div className="flex items-center gap-2.5 min-w-0">
+              <span className="font-display text-xl font-bold tracking-tight text-white">
+                MaisObra
+              </span>
+              <span className="text-white/35" aria-hidden="true">
+                ·
+              </span>
+              <span className="text-xs font-medium text-slate-200/90 truncate max-w-[260px]">
+                {projectName}
+              </span>
+            </div>
+          </div>
+        </header>
+
+        {/* Bottom Editorial Story & 3 Pillars */}
+        <div className="relative z-10 max-w-2xl space-y-6">
+          <div className="space-y-3">
+            <p className="text-xs font-medium tracking-wide text-slate-300">
+              {heroCopy.eyebrow}
+            </p>
+            <h2 className="font-display text-2xl xl:text-[38px] font-bold tracking-tight text-white leading-[1.14] text-balance">
+              {heroCopy.headline}
+            </h2>
+            <p className="text-sm text-slate-200/90 max-w-xl leading-relaxed">
+              {heroCopy.subtext}
+            </p>
+          </div>
+
+          <div className="grid grid-cols-1 xl:grid-cols-3 gap-5 border-t border-white/15 pt-6">
+            {heroCopy.pillars.map((pillar, idx) => {
+              const Icon = pillarIcons[idx];
+              return (
+                <div key={pillar.title} className="space-y-1.5">
+                  <div className="flex items-center gap-2 text-white">
+                    <Icon className="h-4 w-4 text-slate-300 shrink-0" />
+                    <span className="text-xs font-semibold tracking-tight">{pillar.title}</span>
+                  </div>
+                  <p className="text-xs leading-relaxed text-slate-300/85">{pillar.desc}</p>
+                </div>
+              );
+            })}
+          </div>
+        </div>
+      </section>
+
+      {/* Right / Single-Column Access Surface */}
+      <section
+        className={`flex min-h-dvh flex-col justify-between bg-white safe-pt safe-pb ${
+          useSplitLayout
+            ? 'col-span-6 xl:col-span-5 px-8 py-8 xl:px-14'
+            : deviceType === 'tablet'
+              ? 'flex-1 px-8 py-6'
+              : 'flex-1 px-4 py-4 sm:px-6'
+        }`}
+      >
+        {/* Top Utility Bar */}
+        <div className="flex items-center justify-between gap-3">
+          <div className={`flex items-center gap-2.5 ${useSplitLayout ? 'hidden' : 'flex'}`}>
+            <BrandMark className="h-7 w-7 shrink-0" />
+            <span className="font-display text-lg font-bold tracking-tight text-slate-900">
+              MaisObra
+            </span>
+          </div>
+
+          <div
+            className={`items-center gap-2 text-xs font-medium text-slate-500 ${
+              useSplitLayout ? 'inline-flex' : 'hidden'
+            }`}
+          >
+            <ShieldCheck className="h-4 w-4 text-blue-700 shrink-0" />
+            <span>{heroCopy.portalContext}</span>
+          </div>
+
+          <div className="flex items-center gap-2">
+            {onToggleTheme && (
+              <button
+                type="button"
+                onClick={onToggleTheme}
+                aria-label={themeMode === 'dark' ? 'Ativar modo claro' : 'Ativar modo escuro'}
+                title={themeMode === 'dark' ? 'Modo Claro' : 'Modo Escuro'}
+                className="inline-flex h-8 w-8 items-center justify-center rounded-lg border border-slate-200 bg-white text-slate-600 transition-colors hover:bg-slate-50 hover:text-slate-900"
+              >
+                {themeMode === 'dark' ? (
+                  <Sun className="h-3.5 w-3.5" />
+                ) : (
+                  <Moon className="h-3.5 w-3.5" />
+                )}
+              </button>
+            )}
+
+            <div className="inline-flex items-center gap-0.5 rounded-lg border border-slate-200 bg-slate-50 p-0.5">
+              <Globe className="ml-1.5 mr-1 h-3.5 w-3.5 text-slate-400" />
+              {(['pt', 'en', 'es'] as AppLanguage[]).map((l) => (
+                <button
+                  key={l}
+                  type="button"
+                  onClick={() => onChangeLanguage(l)}
+                  className={`rounded-md px-2 py-1 text-[11px] font-semibold uppercase transition-colors ${
+                    language === l
+                      ? 'bg-blue-700 text-white'
+                      : 'text-slate-600 hover:bg-white hover:text-slate-900'
+                  }`}
+                >
+                  {l}
+                </button>
+              ))}
+            </div>
+          </div>
         </div>
 
-        <div className="inline-flex items-center gap-1 rounded-lg border border-slate-200 bg-white p-1">
-          <Globe className="ml-1.5 h-3.5 w-3.5 text-slate-400" />
-          {(['pt', 'en', 'es'] as AppLanguage[]).map((l) => (
-            <button
-              key={l}
-              type="button"
-              onClick={() => onChangeLanguage(l)}
-              className={`rounded-md px-2 py-1 text-[11px] font-semibold uppercase transition-colors ${
-                language === l
-                  ? 'bg-blue-700 text-white'
-                  : 'text-slate-600 hover:bg-slate-100'
+        {/* Center Sign-In Form */}
+        <div
+          className={`mx-auto my-auto w-full py-6 ${
+            useSplitLayout
+              ? 'max-w-[390px]'
+              : deviceType === 'tablet'
+                ? 'max-w-lg'
+                : 'max-w-md'
+          }`}
+        >
+          {/* Architectural Preview on Mobile & Portrait Tablet */}
+          {!useSplitLayout && (
+            <div
+              className={`relative mb-6 overflow-hidden rounded-2xl border border-slate-200 bg-slate-900 ${
+                deviceType === 'tablet' ? 'h-52' : 'h-36'
               }`}
             >
-              {l}
-            </button>
-          ))}
-        </div>
-      </div>
+              <img
+                src={heroSrc}
+                alt={projectName}
+                referrerPolicy="no-referrer"
+                onError={() => {
+                  if (heroSrc !== COVER_IMAGE_URL) setHeroSrc(COVER_IMAGE_URL);
+                }}
+                className="h-full w-full object-cover opacity-90"
+              />
+              <div className="absolute inset-0 bg-gradient-to-t from-slate-950/90 via-slate-950/35 to-transparent" />
+              <div className="absolute bottom-3.5 left-4 right-4 text-white">
+                <p className="text-[11px] text-slate-300">{heroCopy.portalContext}</p>
+                <p className="text-sm sm:text-base font-semibold truncate">{projectName}</p>
+              </div>
+            </div>
+          )}
 
-      {/* Main Login Card */}
-      <div className="mx-auto my-8 grid w-full max-w-5xl overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-xl lg:grid-cols-12">
-        {/* Left Architectural Visual */}
-        <div className="relative hidden lg:block lg:col-span-6 bg-slate-900">
-          <img
-            src={COVER_IMAGE_URL}
-            alt="MaisObra Gestão de Obras"
-            className="h-full w-full object-cover opacity-85"
-          />
-          <div className="absolute inset-0 bg-gradient-to-t from-slate-950/90 via-slate-900/45 to-slate-900/20" />
-          <div className="absolute bottom-8 left-8 right-8 text-white space-y-2">
-            <p className="font-mono text-[11px] uppercase tracking-wider text-blue-300">
-              MaisObra SaaS
-            </p>
-            <h2 className="font-display text-2xl font-bold leading-snug">
-              Acessos individuais por obra para Gestor, Construtor, Cliente e Visitante.
-            </h2>
-            <p className="text-xs text-slate-300">
-              Entre com seu usuário e senha vinculados à sua obra ou portal autorizado.
+          <div className="space-y-1.5">
+            <h1 className="font-display text-2xl sm:text-[28px] font-bold tracking-tight text-slate-900 text-balance">
+              {mode === 'register' ? 'Criar Conta de Gestor' : copy.loginTitle}
+            </h1>
+            <p className="text-sm text-slate-500 leading-relaxed">
+              {mode === 'register'
+                ? 'Cadastre seu e-mail e senha para gerenciar suas obras com sincronização na nuvem'
+                : copy.loginSubtitle}
             </p>
           </div>
-        </div>
 
-        {/* Right Login Form */}
-        <div className="p-6 sm:p-10 lg:col-span-6 flex flex-col justify-center space-y-6">
-          <div>
-            <h1 className="font-display text-2xl font-bold text-slate-900">{copy.loginTitle}</h1>
-            <p className="mt-1 text-xs text-slate-500">{copy.loginSubtitle}</p>
-          </div>
+          <form onSubmit={handleSubmit} className="mt-7 space-y-5">
+            {mode === 'register' && (
+              <div>
+                <label
+                  htmlFor="login-fullname"
+                  className="mb-1.5 block text-xs font-semibold text-slate-700"
+                >
+                  Nome Completo
+                </label>
+                <div className="relative">
+                  <User className="pointer-events-none absolute left-3.5 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-400" />
+                  <input
+                    id="login-fullname"
+                    type="text"
+                    required
+                    value={fullName}
+                    onChange={(e) => setFullName(e.target.value)}
+                    placeholder="Seu nome completo"
+                    className="w-full rounded-xl border border-slate-200 bg-slate-50/70 pl-10 pr-4 py-3 text-sm text-slate-900 placeholder:text-slate-400 transition-colors focus:bg-white focus:border-blue-700 focus:outline-none"
+                  />
+                </div>
+              </div>
+            )}
 
-          <form onSubmit={handleSubmit} className="space-y-4">
             <div>
               <label
                 htmlFor="login-user"
-                className="mb-1.5 block text-xs font-medium text-slate-700"
+                className="mb-1.5 block text-xs font-semibold text-slate-700"
               >
-                {copy.loginUserLabel}
+                {mode === 'register' ? 'E-mail' : copy.loginUserLabel}
               </label>
               <div className="relative">
-                <User className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-400" />
+                <User className="pointer-events-none absolute left-3.5 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-400" />
                 <input
                   id="login-user"
-                  type="text"
+                  type={mode === 'register' ? 'email' : 'text'}
                   required
                   autoComplete="username"
                   value={identifier}
@@ -154,8 +448,8 @@ export const LoginView: React.FC<LoginViewProps> = ({
                     setIdentifier(e.target.value);
                     if (errorMsg) setErrorMsg('');
                   }}
-                  placeholder="Digite seu usuário ou e-mail"
-                  className="w-full rounded-lg border border-slate-200 pl-9 pr-3 py-2.5 text-sm focus:border-blue-600 focus:outline-none"
+                  placeholder={mode === 'register' ? 'nome@empresa.com.br' : heroCopy.userPlaceholder}
+                  className="w-full rounded-xl border border-slate-200 bg-slate-50/70 pl-10 pr-4 py-3 text-sm text-slate-900 placeholder:text-slate-400 transition-colors focus:bg-white focus:border-blue-700 focus:outline-none"
                 />
               </div>
             </div>
@@ -163,29 +457,30 @@ export const LoginView: React.FC<LoginViewProps> = ({
             <div>
               <label
                 htmlFor="login-pass"
-                className="mb-1.5 block text-xs font-medium text-slate-700"
+                className="mb-1.5 block text-xs font-semibold text-slate-700"
               >
                 {copy.loginPassLabel}
               </label>
               <div className="relative">
-                <Lock className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-400" />
+                <Lock className="pointer-events-none absolute left-3.5 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-400" />
                 <input
                   id="login-pass"
                   type={showPass ? 'text' : 'password'}
                   required
-                  autoComplete="current-password"
+                  minLength={mode === 'register' ? 6 : undefined}
+                  autoComplete={mode === 'register' ? 'new-password' : 'current-password'}
                   value={password}
                   onChange={(e) => {
                     setPassword(e.target.value);
                     if (errorMsg) setErrorMsg('');
                   }}
                   placeholder="••••••••"
-                  className="w-full rounded-lg border border-slate-200 pl-9 pr-10 py-2.5 text-sm focus:border-blue-600 focus:outline-none"
+                  className="w-full rounded-xl border border-slate-200 bg-slate-50/70 pl-10 pr-11 py-3 text-sm text-slate-900 placeholder:text-slate-400 transition-colors focus:bg-white focus:border-blue-700 focus:outline-none"
                 />
                 <button
                   type="button"
                   onClick={() => setShowPass((v) => !v)}
-                  className="absolute right-2.5 top-1/2 -translate-y-1/2 rounded p-1 text-slate-400 hover:text-slate-700"
+                  className="absolute right-3 top-1/2 -translate-y-1/2 rounded-md p-1 text-slate-400 transition-colors hover:text-slate-700"
                   aria-label="Mostrar ou ocultar senha"
                 >
                   {showPass ? <EyeOff className="h-4 w-4" /> : <Eye className="h-4 w-4" />}
@@ -194,34 +489,64 @@ export const LoginView: React.FC<LoginViewProps> = ({
             </div>
 
             {errorMsg && (
-              <div className="rounded-lg border border-red-200 bg-red-50 px-3.5 py-2.5 text-xs font-medium text-red-700">
+              <div className="rounded-xl border border-red-200 bg-red-50 px-4 py-3 text-xs font-medium text-red-700">
                 {errorMsg}
+              </div>
+            )}
+
+            {successMsg && (
+              <div className="rounded-xl border border-emerald-200 bg-emerald-50 px-4 py-3 text-xs font-medium text-emerald-800">
+                {successMsg}
               </div>
             )}
 
             <button
               type="submit"
-              className="w-full rounded-lg bg-blue-700 px-4 py-2.5 text-sm font-semibold text-white hover:bg-blue-800 transition-colors"
+              disabled={loading}
+              className="inline-flex w-full items-center justify-center gap-2 rounded-xl bg-blue-700 px-5 py-3 text-sm font-semibold text-white transition-colors hover:bg-blue-800 disabled:opacity-60 whitespace-nowrap"
             >
-              {copy.loginSubmitBtn}
+              <span>
+                {loading
+                  ? 'Aguarde...'
+                  : mode === 'register'
+                    ? 'Criar Conta e Acessar'
+                    : copy.loginSubmitBtn}
+              </span>
+              <ArrowRight className="h-4 w-4" />
             </button>
+
+            {onRegister && (
+              <div className="text-center">
+                <button
+                  type="button"
+                  onClick={() => {
+                    setMode((m) => (m === 'login' ? 'register' : 'login'));
+                    setErrorMsg('');
+                    setSuccessMsg('');
+                  }}
+                  className="text-xs font-medium text-blue-700 hover:text-blue-800"
+                >
+                  {mode === 'login'
+                    ? 'Primeiro acesso? Criar conta de Gestor'
+                    : 'Já possui conta? Entrar no portal'}
+                </button>
+              </div>
+            )}
           </form>
 
           {defaultHints.length > 0 && (
-            <div className="border-t border-slate-100 pt-4 space-y-2.5">
+            <div className="mt-7 border-t border-slate-100 pt-5 space-y-3">
               <button
                 type="button"
                 onClick={() => setShowInitialHints((s) => !s)}
-                className="inline-flex items-center gap-1.5 text-xs font-medium text-slate-500 hover:text-slate-800"
+                className="inline-flex items-center gap-1.5 text-xs font-medium text-slate-500 transition-colors hover:text-slate-900"
               >
-                <ShieldCheck className="h-3.5 w-3.5 text-blue-700" />
-                {showInitialHints
-                  ? 'Ocultar acessos iniciais'
-                  : 'Ver acessos iniciais padrão (altere em Configurações)'}
+                <ShieldCheck className="h-3.5 w-3.5 text-blue-700 shrink-0" />
+                {showInitialHints ? heroCopy.hintsToggleHide : heroCopy.hintsToggleShow}
               </button>
 
               {showInitialHints && (
-                <div className="grid grid-cols-1 gap-2 sm:grid-cols-3">
+                <div className="divide-y divide-slate-100 rounded-xl border border-slate-200 bg-slate-50/70 overflow-hidden">
                   {defaultHints.map((hint) => (
                     <button
                       key={`${hint.role}_${hint.username}`}
@@ -231,12 +556,14 @@ export const LoginView: React.FC<LoginViewProps> = ({
                         setPassword(hint.password);
                         setErrorMsg('');
                       }}
-                      className="rounded-lg border border-slate-200 bg-slate-50 px-3 py-2 text-left hover:bg-slate-100 transition-colors"
+                      className="flex w-full items-center justify-between gap-3 px-3.5 py-2.5 text-left transition-colors hover:bg-white"
                     >
-                      <p className="text-xs font-semibold text-slate-900 truncate">{hint.label}</p>
-                      <p className="font-mono text-[11px] text-slate-500">
-                        {hint.username} / {hint.password}
-                      </p>
+                      <span className="text-xs font-semibold text-slate-900 truncate">
+                        {hint.label}
+                      </span>
+                      <span className="font-mono text-[11px] text-slate-500 shrink-0 tabular-nums">
+                        {hint.username} · {hint.password}
+                      </span>
                     </button>
                   ))}
                 </div>
@@ -244,11 +571,15 @@ export const LoginView: React.FC<LoginViewProps> = ({
             </div>
           )}
         </div>
-      </div>
 
-      <p className="text-center text-[11px] text-slate-400">
-        MaisObra · Portais Isolados por Obra
-      </p>
+        {/* Quiet Footer */}
+        <footer className="flex items-center justify-between gap-3 border-t border-slate-100 pt-4 text-[11px] text-slate-400">
+          <span>{heroCopy.footerLine}</span>
+          <span className="hidden sm:inline truncate max-w-[180px] text-slate-500">
+            {projectName}
+          </span>
+        </footer>
+      </section>
     </div>
   );
 };

@@ -37,7 +37,8 @@ export type AppLanguage = 'pt' | 'en' | 'es';
 export type ThemeMode = 'light' | 'dark';
 export type AccentColor = 'blue' | 'emerald' | 'amber' | 'violet' | 'rose';
 export type FontOption = 'jakarta' | 'inter' | 'outfit' | 'space' | 'lora';
-export type LayoutMode = 'sidebar' | 'compact' | 'topbar';
+export type DeviceType = 'mobile' | 'tablet' | 'desktop';
+export type LayoutMode = 'auto' | 'sidebar' | 'compact' | 'topbar';
 
 export interface UserProfile {
   nome: string;

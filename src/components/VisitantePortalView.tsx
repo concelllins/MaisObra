@@ -515,7 +515,7 @@ export const VisitantePortalView: React.FC<VisitantePortalViewProps> = ({
             </div>
 
             {fotosUrls.length > 0 && (
-              <div className="grid grid-cols-4 gap-2 sm:grid-cols-6">
+              <div className="grid grid-cols-3 gap-2 sm:grid-cols-6">
                 {fotosUrls.map((url, idx) => (
                   <div
                     key={idx}

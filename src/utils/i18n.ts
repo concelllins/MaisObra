@@ -187,8 +187,8 @@ export const UI_COPY: Record<
     colorSubtitle: 'Aplica a cor de destaque em botões, menus ativos e indicadores',
     fontTitle: 'Fonte de Letras (5 Opções)',
     fontSubtitle: 'Escolha a família tipográfica de todo o aplicativo',
-    layoutTitle: 'Layout de Navegação (3 Opções)',
-    layoutSubtitle: 'Organize a barra de navegação conforme seu fluxo de trabalho',
+    layoutTitle: 'Enquadramento & Layout (PC, Tablet e Celular)',
+    layoutSubtitle: 'Detecção automática por dispositivo ou escolha manual da barra de navegação',
     projectLifecycleTitle: 'Arquivar ou Excluir Obra',
     projectLifecycleSubtitle:
       'Arquive obras concluídas para mantê-las no histórico ou exclua permanentemente uma obra cadastrada',
@@ -267,8 +267,8 @@ export const UI_COPY: Record<
     colorSubtitle: 'Applies the accent color to buttons, active navigation, and highlights',
     fontTitle: 'Typography / Fonts (5 Options)',
     fontSubtitle: 'Select the font family used across the entire platform',
-    layoutTitle: 'Navigation Layout (3 Options)',
-    layoutSubtitle: 'Organize the workspace navigation to match your workflow',
+    layoutTitle: 'Device Framing & Layout (PC, Tablet & Mobile)',
+    layoutSubtitle: 'Automatic device adaptation or manual navigation bar layout',
     projectLifecycleTitle: 'Archive or Delete Project',
     projectLifecycleSubtitle:
       'Archive completed projects for safekeeping or permanently delete a project',
@@ -347,8 +347,8 @@ export const UI_COPY: Record<
     colorSubtitle: 'Aplica el color de acento en botones, menús activos e indicadores',
     fontTitle: 'Fuente de Letras (5 Opciones)',
     fontSubtitle: 'Elija la familia tipográfica de toda la aplicación',
-    layoutTitle: 'Diseño de Navegación (3 Opciones)',
-    layoutSubtitle: 'Organice la barra de navegación según su flujo de trabajo',
+    layoutTitle: 'Diseño y Ajuste por Dispositivo (PC, Tablet y Celular)',
+    layoutSubtitle: 'Detección automática del dispositivo o selección manual de navegación',
     projectLifecycleTitle: 'Archivar o Eliminar Obra',
     projectLifecycleSubtitle:
       'Archive obras finalizadas para conservar su historial o elimine permanentemente una obra registrada',

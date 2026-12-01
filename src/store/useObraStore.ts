@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState, useCallback } from 'react';
+import { useEffect, useMemo, useState, useCallback, useRef } from 'react';
 import {
   AppSettings,
   AuthAccount,
@@ -27,6 +27,17 @@ import {
   VisitanteEnvioItem,
 } from '../types';
 import { todayISO } from '../utils/format';
+import { isSupabaseConfigured, supabase } from '../lib/supabase';
+import {
+  deleteObraFromSupabase,
+  fetchWorkspaceFromSupabase,
+  RemoteWorkspaceSnapshot,
+  signInSupabaseEmail,
+  signOutSupabase,
+  signUpSupabaseEmail,
+  syncWorkspaceToSupabase,
+  updateSupabaseUserPassword,
+} from '../lib/supabaseRepository';
 
 export const COVER_IMAGE_URL = '/src/assets/images/construction_site_cover_1796128864883.jpg';
 export const FIELD_PHOTO_PRESETS = [
@@ -288,7 +299,7 @@ export const DEFAULT_APP_SETTINGS: AppSettings = {
   themeMode: 'light',
   accentColor: 'blue',
   fontFamily: 'jakarta',
-  layoutMode: 'sidebar',
+  layoutMode: 'auto',
 };
 
 export const DEFAULT_GESTOR_PROFILE: UserProfile = {
@@ -450,8 +461,85 @@ function loadInitialState(): PersistedState {
   };
 }
 
+function mergeRemoteSnapshot(
+  prev: PersistedState,
+  remote: RemoteWorkspaceSnapshot,
+  userEmail?: string,
+  userName?: string
+): PersistedState {
+  const projects =
+    remote.projects.length > 0
+      ? remote.projects.map((proj, idx) => {
+          const suffix = idx === 0 ? '' : String(idx + 1);
+          const defAcc = createDefaultProjectAccounts(suffix);
+          const defProf = createDefaultProjectProfiles();
+          return {
+            ...proj,
+            documentosCompra: Array.isArray(proj.documentosCompra) ? proj.documentosCompra : [],
+            galeriaFotos: Array.isArray(proj.galeriaFotos) ? proj.galeriaFotos : [],
+            visitanteEmpresa: {
+              ...createEmptyVisitanteEmpresa(),
+              ...(proj.visitanteEmpresa || {}),
+            },
+            visitanteEnvios: Array.isArray(proj.visitanteEnvios) ? proj.visitanteEnvios : [],
+            projectAccounts: {
+              construtor: { ...defAcc.construtor, ...(proj.projectAccounts?.construtor || {}), role: 'construtor' as const },
+              cliente: { ...defAcc.cliente, ...(proj.projectAccounts?.cliente || {}), role: 'cliente' as const },
+              visitante: { ...defAcc.visitante, ...(proj.projectAccounts?.visitante || {}), role: 'visitante' as const },
+            },
+            projectProfiles: {
+              construtor: { ...defProf.construtor, ...(proj.projectProfiles?.construtor || {}) },
+              cliente: { ...defProf.cliente, ...(proj.projectProfiles?.cliente || {}) },
+              visitante: { ...defProf.visitante, ...(proj.projectProfiles?.visitante || {}) },
+            },
+          };
+        })
+      : prev.projects;
+
+  const activeProjectId =
+    remote.activeProjectId && projects.some((p) => p.id === remote.activeProjectId)
+      ? remote.activeProjectId
+      : projects[0]?.id ?? prev.activeProjectId;
+
+  return {
+    ...prev,
+    projects,
+    activeProjectId,
+    permissions: remote.permissions
+      ? {
+          gestor: { ...DEFAULT_PERMISSIONS.gestor, ...remote.permissions.gestor, gerenciarPermissoes: true },
+          construtor: { ...DEFAULT_PERMISSIONS.construtor, ...remote.permissions.construtor },
+          cliente: { ...DEFAULT_PERMISSIONS.cliente, ...remote.permissions.cliente },
+          visitante: { ...DEFAULT_PERMISSIONS.visitante, ...remote.permissions.visitante },
+        }
+      : prev.permissions,
+    fornecedores: remote.fornecedores.length > 0 ? remote.fornecedores : prev.fornecedores,
+    readAlertIds: remote.readAlertIds.length > 0 ? remote.readAlertIds : prev.readAlertIds,
+    gestorProfile: {
+      ...DEFAULT_GESTOR_PROFILE,
+      ...(prev.gestorProfile || {}),
+      ...(remote.gestorProfile || {}),
+      email: remote.gestorProfile?.email || userEmail || prev.gestorProfile?.email || '',
+      nome: remote.gestorProfile?.nome || userName || prev.gestorProfile?.nome || '',
+    },
+    gestorAccount: {
+      ...DEFAULT_GESTOR_ACCOUNT,
+      ...(prev.gestorAccount || {}),
+      ...(remote.gestorAccount || {}),
+      role: 'gestor',
+    },
+    appSettings: {
+      ...DEFAULT_APP_SETTINGS,
+      ...(prev.appSettings || {}),
+      ...(remote.appSettings || {}),
+    },
+  };
+}
+
 export function useObraStore() {
   const [state, setState] = useState<PersistedState>(loadInitialState);
+  const [supabaseUserId, setSupabaseUserId] = useState<string | null>(null);
+  const remoteHydratedRef = useRef<boolean>(false);
 
   useEffect(() => {
     try {
@@ -460,6 +548,83 @@ export function useObraStore() {
       // Ignore storage quota errors cleanly
     }
   }, [state]);
+
+  // Hydrate existing Supabase Auth session and workspace on mount
+  useEffect(() => {
+    const client = supabase;
+    if (!isSupabaseConfigured || !client) return;
+    let active = true;
+
+    const hydrateSession = async () => {
+      const { data } = await client.auth.getSession();
+      const user = data.session?.user;
+      if (!active || !user) {
+        remoteHydratedRef.current = true;
+        return;
+      }
+
+      setSupabaseUserId(user.id);
+      const remote = await fetchWorkspaceFromSupabase(user.id);
+      if (!active) return;
+
+      const metaName = typeof user.user_metadata?.full_name === 'string' ? user.user_metadata.full_name : '';
+      setState((prev) => {
+        const merged = remote ? mergeRemoteSnapshot(prev, remote, user.email, metaName) : prev;
+        return {
+          ...merged,
+          loggedInRole: prev.loggedInRole ?? 'gestor',
+          activeRole: prev.loggedInRole ?? 'gestor',
+        };
+      });
+      remoteHydratedRef.current = true;
+    };
+
+    void hydrateSession();
+
+    const { data: subscription } = client.auth.onAuthStateChange((event, session) => {
+      if (!active) return;
+      if (event === 'SIGNED_OUT' || !session?.user) {
+        setSupabaseUserId(null);
+      } else if (session?.user) {
+        setSupabaseUserId(session.user.id);
+      }
+    });
+
+    return () => {
+      active = false;
+      subscription.subscription.unsubscribe();
+    };
+  }, []);
+
+  // Sync state changes to Supabase PostgreSQL when authenticated via Supabase
+  useEffect(() => {
+    if (!isSupabaseConfigured || !supabaseUserId || !remoteHydratedRef.current) return;
+
+    const timer = window.setTimeout(() => {
+      void syncWorkspaceToSupabase(supabaseUserId, {
+        projects: state.projects,
+        activeProjectId: state.activeProjectId,
+        permissions: state.permissions,
+        fornecedores: state.fornecedores,
+        readAlertIds: state.readAlertIds,
+        gestorProfile: state.gestorProfile ?? DEFAULT_GESTOR_PROFILE,
+        gestorAccount: state.gestorAccount ?? DEFAULT_GESTOR_ACCOUNT,
+        appSettings: state.appSettings ?? DEFAULT_APP_SETTINGS,
+      });
+    }, 500);
+
+    return () => window.clearTimeout(timer);
+  }, [
+    supabaseUserId,
+    state.projects,
+    state.activeProjectId,
+    state.permissions,
+    state.fornecedores,
+    state.readAlertIds,
+    state.gestorProfile,
+    state.gestorAccount,
+    state.appSettings,
+  ]);
 
   const loggedInRole = state.loggedInRole ?? null;
   const loggedInProjectId = state.loggedInProjectId ?? null;
@@ -574,28 +739,34 @@ export function useObraStore() {
     });
   }, []);
 
-  const deleteProject = useCallback((id: string) => {
-    setState((prev) => {
-      const remaining = prev.projects.filter((p) => p.id !== id);
-      if (remaining.length === 0) {
-        const fresh = createEmptyProject();
+  const deleteProject = useCallback(
+    (id: string) => {
+      if (supabaseUserId) {
+        void deleteObraFromSupabase(supabaseUserId, id);
+      }
+      setState((prev) => {
+        const remaining = prev.projects.filter((p) => p.id !== id);
+        if (remaining.length === 0) {
+          const fresh = createEmptyProject();
+          return {
+            ...prev,
+            projects: [fresh],
+            activeProjectId: fresh.id,
+          };
+        }
+        const nextActive =
+          prev.activeProjectId === id
+            ? remaining.find((p) => !p.arquivada) ?? remaining[0]
+            : remaining.find((p) => p.id === prev.activeProjectId) ?? remaining[0];
         return {
           ...prev,
-          projects: [fresh],
-          activeProjectId: fresh.id,
+          projects: remaining,
+          activeProjectId: nextActive.id,
         };
-      }
-      const nextActive =
-        prev.activeProjectId === id
-          ? remaining.find((p) => !p.arquivada) ?? remaining[0]
-          : remaining.find((p) => p.id === prev.activeProjectId) ?? remaining[0];
-      return {
-        ...prev,
-        projects: remaining,
-        activeProjectId: nextActive.id,
-      };
-    });
-  }, []);
+      });
+    },
+    [supabaseUserId]
+  );
 
   const togglePermission = useCallback((role: UserRole, perm: PermissionKey) => {
     if (role === 'gestor' && perm === 'gerenciarPermissoes') return;
@@ -630,13 +801,55 @@ export function useObraStore() {
   const appSettings = state.appSettings ?? DEFAULT_APP_SETTINGS;
 
   const login = useCallback(
-    (
+    async (
       identifier: string,
       password: string
-    ): { ok: boolean; error?: string; role?: UserRole; projectId?: string } => {
+    ): Promise<{ ok: boolean; error?: string; role?: UserRole; projectId?: string }> => {
       const normalized = identifier.trim().toLowerCase();
       if (!normalized || !password) {
         return { ok: false, error: 'Informe usuário/e-mail e senha.' };
+      }
+
+      // 0. If Supabase is configured and identifier is an email, try Supabase Auth first
+      if (isSupabaseConfigured && normalized.includes('@')) {
+        const sbRes = await signInSupabaseEmail(identifier, password);
+        if (sbRes.user) {
+          const user = sbRes.user;
+          setSupabaseUserId(user.id);
+          const remote = await fetchWorkspaceFromSupabase(user.id);
+          const metaName =
+            typeof user.user_metadata?.full_name === 'string' ? user.user_metadata.full_name : '';
+
+          setState((prev) => {
+            const merged = remote ? mergeRemoteSnapshot(prev, remote, user.email, metaName) : prev;
+            const nextState: PersistedState = {
+              ...merged,
+              gestorProfile: {
+                ...(merged.gestorProfile ?? DEFAULT_GESTOR_PROFILE),
+                email: merged.gestorProfile?.email || user.email || identifier.trim(),
+                nome: merged.gestorProfile?.nome || metaName,
+              },
+              loggedInRole: 'gestor',
+              loggedInProjectId: null,
+              activeRole: 'gestor',
+            };
+            if (!remote) {
+              void syncWorkspaceToSupabase(user.id, {
+                projects: nextState.projects,
+                activeProjectId: nextState.activeProjectId,
+                permissions: nextState.permissions,
+                fornecedores: nextState.fornecedores,
+                readAlertIds: nextState.readAlertIds,
+                gestorProfile: nextState.gestorProfile ?? DEFAULT_GESTOR_PROFILE,
+                gestorAccount: nextState.gestorAccount ?? DEFAULT_GESTOR_ACCOUNT,
+                appSettings: nextState.appSettings ?? DEFAULT_APP_SETTINGS,
+              });
+            }
+            return nextState;
+          });
+          remoteHydratedRef.current = true;
+          return { ok: true, role: 'gestor' };
+        }
       }
 
       // 1. Check Gestor login
@@ -712,7 +925,68 @@ export function useObraStore() {
     [state.gestorAccount, state.gestorProfile, state.projects]
   );
 
+  const registerSupabaseAccount = useCallback(
+    async (
+      fullName: string,
+      email: string,
+      password: string
+    ): Promise<{ ok: boolean; needsEmailConfirm?: boolean; error?: string }> => {
+      if (!isSupabaseConfigured) {
+        return {
+          ok: false,
+          error: 'Configure VITE_SUPABASE_URL e VITE_SUPABASE_ANON_KEY no arquivo .env para criar contas.',
+        };
+      }
+      if (!email.trim() || password.length < 6) {
+        return {
+          ok: false,
+          error: 'Informe um e-mail válido e senha com pelo menos 6 caracteres.',
+        };
+      }
+      const res = await signUpSupabaseEmail(email, password, fullName);
+      if (res.error) {
+        return { ok: false, error: res.error };
+      }
+      if (res.needsEmailConfirm) {
+        return { ok: true, needsEmailConfirm: true };
+      }
+      if (res.user) {
+        const user = res.user;
+        setSupabaseUserId(user.id);
+        setState((prev) => {
+          const nextState: PersistedState = {
+            ...prev,
+            gestorProfile: {
+              ...(prev.gestorProfile ?? DEFAULT_GESTOR_PROFILE),
+              nome: fullName.trim() || prev.gestorProfile?.nome || '',
+              email: email.trim(),
+            },
+            loggedInRole: 'gestor',
+            loggedInProjectId: null,
+            activeRole: 'gestor',
+          };
+          void syncWorkspaceToSupabase(user.id, {
+            projects: nextState.projects,
+            activeProjectId: nextState.activeProjectId,
+            permissions: nextState.permissions,
+            fornecedores: nextState.fornecedores,
+            readAlertIds: nextState.readAlertIds,
+            gestorProfile: nextState.gestorProfile ?? DEFAULT_GESTOR_PROFILE,
+            gestorAccount: nextState.gestorAccount ?? DEFAULT_GESTOR_ACCOUNT,
+            appSettings: nextState.appSettings ?? DEFAULT_APP_SETTINGS,
+          });
+          return nextState;
+        });
+        remoteHydratedRef.current = true;
+      }
+      return { ok: true };
+    },
+    []
+  );
+
   const logout = useCallback(() => {
+    setSupabaseUserId(null);
+    void signOutSupabase();
     setState((prev) => ({
       ...prev,
       loggedInRole: null,
@@ -734,8 +1008,11 @@ export function useObraStore() {
 
       if (role === 'gestor') {
         const gAcc = state.gestorAccount ?? DEFAULT_GESTOR_ACCOUNT;
-        if (gAcc.password !== currentPassword) {
+        if (!supabaseUserId && gAcc.password !== currentPassword) {
           return { ok: false, error: 'Senha atual incorreta.' };
+        }
+        if (supabaseUserId) {
+          void updateSupabaseUserPassword(newPassword.trim());
         }
         setState((prev) => ({
           ...prev,
@@ -769,7 +1046,7 @@ export function useObraStore() {
       }));
       return { ok: true };
     },
-    [state.loggedInRole, state.loggedInProjectId, state.activeProjectId, state.gestorAccount, state.projects]
+    [state.loggedInRole, state.loggedInProjectId, state.activeProjectId, state.gestorAccount, state.projects, supabaseUserId]
   );
 
   const updateProjectAuthAccount = useCallback(
@@ -1621,6 +1898,7 @@ export function useObraStore() {
     criticalAlerts,
     hasPermission,
     login,
+    registerSupabaseAccount,
     logout,
     changeOwnPassword,
     setActiveProjectId,

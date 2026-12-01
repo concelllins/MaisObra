@@ -12,11 +12,14 @@ import {
   KeyRound,
   Layout,
   MessageCircle,
+  Monitor,
   Moon,
   Palette,
   RefreshCw,
   RotateCcw,
+  Smartphone,
   Sun,
+  Tablet,
   Trash2,
   Type,
   User,
@@ -35,6 +38,7 @@ import {
 } from '../types';
 import { ROLE_LABELS_I18N, UI_COPY } from '../utils/i18n';
 import { formatCurrency, formatNumber } from '../utils/format';
+import { DeviceProfile, getDeviceLabel } from '../hooks/useDeviceProfile';
 
 interface ConfiguracoesViewProps {
   project: ObraProject;
@@ -45,6 +49,7 @@ interface ConfiguracoesViewProps {
   activeAuthAccount: AuthAccount;
   gestorAccount: AuthAccount;
   appSettings: AppSettings;
+  deviceProfile: DeviceProfile;
   onUpdateUserProfile: (patch: Partial<UserProfile>) => void;
   onChangeOwnPassword: (currentPassword: string, newPassword: string) => { ok: boolean; error?: string };
   onUpdateGestorAccount: (patch: Partial<AuthAccount>) => void;
@@ -115,6 +120,11 @@ const FONT_OPTIONS: { id: FontOption; label: string; sample: string; familyCss: 
 
 const LAYOUT_OPTIONS: { id: LayoutMode; label: string; desc: string }[] = [
   {
+    id: 'auto',
+    label: 'Automático (PC, Tablet e Celular)',
+    desc: 'Identifica o dispositivo e adapta menu, barra e largura para 100% de aproveitamento',
+  },
+  {
     id: 'sidebar',
     label: 'Barra Lateral Completa',
     desc: 'Menu lateral esquerdo com nomes completos e acesso rápido aos portais',
@@ -140,6 +150,7 @@ export const ConfiguracoesView: React.FC<ConfiguracoesViewProps> = ({
   activeAuthAccount,
   gestorAccount,
   appSettings,
+  deviceProfile,
   onUpdateUserProfile,
   onChangeOwnPassword,
   onUpdateGestorAccount,
@@ -528,7 +539,7 @@ export const ConfiguracoesView: React.FC<ConfiguracoesViewProps> = ({
           </div>
 
           {/* Quick Project Metrics Strip */}
-          <div className="mt-4 grid grid-cols-5 gap-2 rounded-lg border border-slate-200 bg-slate-50 p-3 text-center">
+          <div className="mt-4 grid grid-cols-3 gap-2 rounded-lg border border-slate-200 bg-slate-50 p-3 text-center sm:grid-cols-5">
             <div>
               <span className="block font-mono text-sm font-bold text-slate-900 tabular-nums">
                 {project.etapas.length}
@@ -799,7 +810,7 @@ export const ConfiguracoesView: React.FC<ConfiguracoesViewProps> = ({
             </div>
           </div>
 
-          <div className="grid grid-cols-3 gap-3">
+          <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
             {LANGUAGE_OPTIONS.map((opt) => {
               const active = appSettings.language === opt.id;
               return (
@@ -967,17 +978,35 @@ export const ConfiguracoesView: React.FC<ConfiguracoesViewProps> = ({
         </div>
       </section>
 
-      {/* 3 Opções de Layout */}
+      {/* Enquadramento por Dispositivo + 4 Opções de Layout */}
       <section className="rounded-xl border border-slate-200 bg-white p-6 space-y-4">
-        <div className="flex items-center gap-2.5">
-          <Layout className="h-5 w-5 text-blue-700" />
-          <div>
-            <h2 className="text-sm font-semibold text-slate-900">{copy.layoutTitle}</h2>
-            <p className="text-xs text-slate-500">{copy.layoutSubtitle}</p>
+        <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+          <div className="flex items-center gap-2.5">
+            <Layout className="h-5 w-5 text-blue-700" />
+            <div>
+              <h2 className="text-sm font-semibold text-slate-900">{copy.layoutTitle}</h2>
+              <p className="text-xs text-slate-500">{copy.layoutSubtitle}</p>
+            </div>
+          </div>
+
+          <div className="inline-flex items-center gap-2 rounded-lg border border-slate-200 bg-slate-50 px-3 py-1.5 text-xs text-slate-700 self-start sm:self-auto">
+            {deviceProfile.deviceType === 'mobile' ? (
+              <Smartphone className="h-3.5 w-3.5 text-blue-700 shrink-0" />
+            ) : deviceProfile.deviceType === 'tablet' ? (
+              <Tablet className="h-3.5 w-3.5 text-blue-700 shrink-0" />
+            ) : (
+              <Monitor className="h-3.5 w-3.5 text-blue-700 shrink-0" />
+            )}
+            <span>
+              Detectado: <strong className="font-semibold text-slate-900">{getDeviceLabel(deviceProfile.deviceType, lang)}</strong>
+              <span className="font-mono text-[11px] text-slate-500 ml-1.5 tabular-nums">
+                ({deviceProfile.width}×{deviceProfile.height})
+              </span>
+            </span>
           </div>
         </div>
 
-        <div className="grid grid-cols-1 gap-4 md:grid-cols-3">
+        <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 xl:grid-cols-4">
           {LAYOUT_OPTIONS.map((layout) => {
             const active = appSettings.layoutMode === layout.id;
             return (
@@ -993,6 +1022,19 @@ export const ConfiguracoesView: React.FC<ConfiguracoesViewProps> = ({
               >
                 {/* Mini Wireframe Preview */}
                 <div className="h-16 w-full rounded-lg border border-slate-200 bg-slate-50 p-1.5 flex gap-1.5 overflow-hidden">
+                  {layout.id === 'auto' && (
+                    <div className="flex flex-1 items-center gap-1.5">
+                      <div className="flex-1 h-full rounded border border-slate-200 bg-white p-1 flex gap-1">
+                        <div className="w-2.5 rounded-sm bg-blue-700/70 h-full" />
+                        <div className="flex-1 rounded-sm bg-slate-100" />
+                      </div>
+                      <div className="w-7 h-full rounded border border-slate-200 bg-white p-0.5 flex flex-col justify-between">
+                        <div className="h-1 rounded-sm bg-blue-700/70" />
+                        <div className="flex-1 my-0.5 rounded-sm bg-slate-100" />
+                        <div className="h-1.5 rounded-sm bg-blue-700/70" />
+                      </div>
+                    </div>
+                  )}
                   {layout.id === 'sidebar' && (
                     <>
                       <div className="w-1/4 rounded bg-slate-300/80 h-full" />
@@ -1020,7 +1062,7 @@ export const ConfiguracoesView: React.FC<ConfiguracoesViewProps> = ({
                 </div>
 
                 <div>
-                  <div className="flex items-center justify-between">
+                  <div className="flex items-center justify-between gap-2">
                     <span className="text-xs font-semibold text-slate-900">{layout.label}</span>
                     {active && <Check className="h-4 w-4 text-blue-700 shrink-0" />}
                   </div>
