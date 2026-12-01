@@ -9,6 +9,7 @@ import {
   ClipboardList,
   DollarSign,
   FileSignature,
+  FileSpreadsheet,
   LayoutDashboard,
   LogOut,
   Menu,
@@ -33,6 +34,7 @@ import { FotosView } from './components/FotosView';
 import { AssinaturasView } from './components/AssinaturasView';
 import { FinanceiroView } from './components/FinanceiroView';
 import { ComprasFornecedoresView } from './components/ComprasFornecedoresView';
+import { OrcamentosPropostasView } from './components/OrcamentosPropostasView';
 import { EstoqueView } from './components/EstoqueView';
 import { PerdasView } from './components/PerdasView';
 import { PermissoesView } from './components/PermissoesView';
@@ -60,6 +62,7 @@ const NAV_ITEM_DEFS: NavItemDef[] = [
   { id: 'assinaturas', icon: FileSignature, permission: 'assinarDocumentos' },
   { id: 'financeiro', icon: DollarSign, permission: 'verFinanceiro' },
   { id: 'compras', icon: ShoppingCart, permission: 'verCompras' },
+  { id: 'orcamentos', icon: FileSpreadsheet, permission: 'verCompras' },
   { id: 'estoque', icon: Package, permission: 'gerenciarEstoque' },
   { id: 'perdas', icon: BarChart3, permission: 'registrarPerdas' },
   { id: 'permissoes', icon: Shield, permission: 'gerenciarPermissoes' },
@@ -255,6 +258,20 @@ export function App() {
             onDeleteDocumentoCompra={store.deleteDocumentoCompra}
             onAddFornecedor={store.addFornecedor}
             onDeleteFornecedor={store.deleteFornecedor}
+            onOpenWhatsApp={(msg, phone, label) => openWhatsApp(msg, phone, label)}
+          />
+        );
+      case 'orcamentos':
+        return (
+          <OrcamentosPropostasView
+            project={store.activeProject}
+            fornecedores={store.fornecedores}
+            canManage={store.activeRole === 'gestor' || store.activeRole === 'construtor'}
+            canManageSuppliers={store.hasPermission('gerenciarFornecedores')}
+            onAddEnvio={store.addVisitanteEnvio}
+            onUpdateEnvio={store.updateVisitanteEnvio}
+            onDeleteEnvio={store.deleteVisitanteEnvio}
+            onAddFornecedor={store.addFornecedor}
             onOpenWhatsApp={(msg, phone, label) => openWhatsApp(msg, phone, label)}
           />
         );

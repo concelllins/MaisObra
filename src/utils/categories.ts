@@ -1,0 +1,16 @@
+export const PROPOSTA_CATEGORIAS: string[] = [
+  'Estrutura & Fundação',
+  'Alvenaria & Drywall',
+  'Cobertura & Impermeabilização',
+  'Esquadrias & Vidros',
+  'Elétrica & Automação',
+  'Hidráulica, Louças & Metais',
+  'Pisos, Revestimentos & Pintura',
+  'Marmoraria & Pedras',
+  'Marcenaria & Planejados',
+  'Climatização & Energia Solar',
+  'Paisagismo & Área Externa',
+  'Mão de Obra / Empreiteiro',
+  'Materiais Gerais',
+  'Outros / Geral',
+];

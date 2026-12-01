@@ -863,6 +863,11 @@ export function useObraStore() {
     (item: Omit<VisitanteEnvioItem, 'id' | 'criadoEm'>) => {
       const created: VisitanteEnvioItem = {
         ...item,
+        categoria:
+          item.categoria?.trim() ||
+          item.empresaSnapshot?.especialidade?.trim() ||
+          'Outros / Geral',
+        status: item.status ?? 'recebida',
         id: `venv_${Date.now()}_${Math.random().toString(36).slice(2, 5)}`,
         criadoEm: new Date().toISOString(),
       };
@@ -871,6 +876,18 @@ export function useObraStore() {
         visitanteEnvios: [created, ...(p.visitanteEnvios || [])],
       }));
       return created;
+    },
+    [updateActiveProject]
+  );
+
+  const updateVisitanteEnvio = useCallback(
+    (id: string, patch: Partial<VisitanteEnvioItem>) => {
+      updateActiveProject((p) => ({
+        ...p,
+        visitanteEnvios: (p.visitanteEnvios || []).map((v) =>
+          v.id === id ? { ...v, ...patch } : v
+        ),
+      }));
     },
     [updateActiveProject]
   );
@@ -1617,6 +1634,7 @@ export function useObraStore() {
     updateUserProfile,
     updateVisitanteEmpresa,
     addVisitanteEnvio,
+    updateVisitanteEnvio,
     deleteVisitanteEnvio,
     updateAppSettings,
     resetAppSettings,

@@ -18,6 +18,7 @@ import {
   VisitanteEnvioItem,
   VisitanteEnvioTipo,
 } from '../types';
+import { PROPOSTA_CATEGORIAS } from '../utils/categories';
 import { formatCurrency, formatDateBR } from '../utils/format';
 
 interface VisitantePortalViewProps {
@@ -55,6 +56,7 @@ export const VisitantePortalView: React.FC<VisitantePortalViewProps> = ({
 
   // Envio de Propostas / Orçamentos / Fotos
   const [tipo, setTipo] = useState<VisitanteEnvioTipo>('proposta');
+  const [categoria, setCategoria] = useState(PROPOSTA_CATEGORIAS[0]);
   const [titulo, setTitulo] = useState('');
   const [descricao, setDescricao] = useState('');
   const [etapaId, setEtapaId] = useState('');
@@ -132,6 +134,7 @@ export const VisitantePortalView: React.FC<VisitantePortalViewProps> = ({
 
     onAddEnvio({
       tipo,
+      categoria,
       titulo: titulo.trim(),
       descricao: descricao.trim(),
       etapaId: etapaId || undefined,
@@ -360,7 +363,7 @@ export const VisitantePortalView: React.FC<VisitantePortalViewProps> = ({
               })}
             </div>
 
-            <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+            <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
               <div>
                 <label className="mb-1 block text-xs font-medium text-slate-700">
                   Título / Assunto *
@@ -377,6 +380,22 @@ export const VisitantePortalView: React.FC<VisitantePortalViewProps> = ({
                   }
                   className="w-full rounded-lg border border-slate-200 px-3 py-2 text-sm focus:border-blue-600 focus:outline-none"
                 />
+              </div>
+              <div>
+                <label className="mb-1 block text-xs font-medium text-slate-700">
+                  Categoria *
+                </label>
+                <select
+                  value={categoria}
+                  onChange={(e) => setCategoria(e.target.value)}
+                  className="w-full rounded-lg border border-slate-200 bg-white px-3 py-2 text-sm focus:border-blue-600 focus:outline-none"
+                >
+                  {PROPOSTA_CATEGORIAS.map((cat) => (
+                    <option key={cat} value={cat}>
+                      {cat}
+                    </option>
+                  ))}
+                </select>
               </div>
               <div>
                 <label className="mb-1 block text-xs font-medium text-slate-700">

@@ -1,0 +1,1166 @@
+import React, { useEffect, useMemo, useState } from 'react';
+import {
+  Building2,
+  Calendar,
+  Check,
+  CheckCircle2,
+  Clock,
+  Download,
+  FileSpreadsheet,
+  FileText,
+  FolderOpen,
+  MessageCircle,
+  Plus,
+  Search,
+  Tag,
+  Trash2,
+  Upload,
+  X,
+  XCircle,
+} from 'lucide-react';
+import {
+  Fornecedor,
+  ObraProject,
+  VisitanteEmpresaCadastro,
+  VisitanteEnvioItem,
+  VisitanteEnvioStatus,
+  VisitanteEnvioTipo,
+} from '../types';
+import { PROPOSTA_CATEGORIAS } from '../utils/categories';
+import { formatCurrency, formatDateBR } from '../utils/format';
+
+interface OrcamentosPropostasViewProps {
+  project: ObraProject;
+  fornecedores: Fornecedor[];
+  canManage: boolean;
+  canManageSuppliers: boolean;
+  onAddEnvio: (item: Omit<VisitanteEnvioItem, 'id' | 'criadoEm'>) => VisitanteEnvioItem;
+  onUpdateEnvio: (id: string, patch: Partial<VisitanteEnvioItem>) => void;
+  onDeleteEnvio: (id: string) => void;
+  onAddFornecedor: (forn: Omit<Fornecedor, 'id'>) => void;
+  onOpenWhatsApp: (message: string, phone?: string, label?: string) => void;
+}
+
+const TIPO_LABELS: Record<VisitanteEnvioTipo, string> = {
+  proposta: 'Proposta Comercial',
+  orcamento: 'Orçamento',
+  foto_produto: 'Foto de Produto',
+  foto_servico_acabado: 'Serviço Acabado',
+};
+
+const STATUS_META: Record<
+  VisitanteEnvioStatus,
+  { label: string; textClass: string; bgClass: string; borderClass: string }
+> = {
+  recebida: {
+    label: 'Recebida',
+    textClass: 'text-blue-700',
+    bgClass: 'bg-blue-50',
+    borderClass: 'border-blue-200',
+  },
+  em_analise: {
+    label: 'Em Análise',
+    textClass: 'text-amber-800',
+    bgClass: 'bg-amber-50',
+    borderClass: 'border-amber-200',
+  },
+  aprovada: {
+    label: 'Aprovada',
+    textClass: 'text-emerald-800',
+    bgClass: 'bg-emerald-50',
+    borderClass: 'border-emerald-200',
+  },
+  recusada: {
+    label: 'Recusada',
+    textClass: 'text-red-700',
+    bgClass: 'bg-red-50',
+    borderClass: 'border-red-200',
+  },
+};
+
+export const OrcamentosPropostasView: React.FC<OrcamentosPropostasViewProps> = ({
+  project,
+  fornecedores,
+  canManage,
+  canManageSuppliers,
+  onAddEnvio,
+  onUpdateEnvio,
+  onDeleteEnvio,
+  onAddFornecedor,
+  onOpenWhatsApp,
+}) => {
+  const [searchTerm, setSearchTerm] = useState('');
+  const [selectedCategory, setSelectedCategory] = useState<string>('todas');
+  const [tipoFilter, setTipoFilter] = useState<'todos' | VisitanteEnvioTipo>('todos');
+  const [statusFilter, setStatusFilter] = useState<'todos' | VisitanteEnvioStatus>('todos');
+  const [selectedItemId, setSelectedItemId] = useState<string | null>(null);
+  const [notesDraft, setNotesDraft] = useState('');
+  const [notesSaved, setNotesSaved] = useState(false);
+
+  // Manual creation modal (for Gestor/Construtor to add quotes received externally)
+  const [createOpen, setCreateOpen] = useState(false);
+  const [mTipo, setMTipo] = useState<VisitanteEnvioTipo>('orcamento');
+  const [mCategoria, setMCategoria] = useState(PROPOSTA_CATEGORIAS[0]);
+  const [mTitulo, setMTitulo] = useState('');
+  const [mDescricao, setMDescricao] = useState('');
+  const [mEtapaId, setMEtapaId] = useState('');
+  const [mValor, setMValor] = useState('');
+  const [mPrazo, setMPrazo] = useState('');
+  const [mCondicoes, setMCondicoes] = useState('');
+  const [mRazaoSocial, setMRazaoSocial] = useState('');
+  const [mCnpj, setMCnpj] = useState('');
+  const [mResponsavel, setMResponsavel] = useState('');
+  const [mTelefone, setMTelefone] = useState('');
+  const [mEmail, setMEmail] = useState('');
+  const [mArquivoNome, setMArquivoNome] = useState('');
+  const [mArquivoDataUrl, setMArquivoDataUrl] = useState('');
+
+  const allItems = project.visitanteEnvios || [];
+
+  const getItemCategory = (item: VisitanteEnvioItem): string => {
+    const raw = item.categoria?.trim() || item.empresaSnapshot?.especialidade?.trim();
+    return raw || 'Outros / Geral';
+  };
+
+  const getItemStatus = (item: VisitanteEnvioItem): VisitanteEnvioStatus =>
+    item.status || 'recebida';
+
+  const getEtapaName = (etapaId?: string) => {
+    if (!etapaId) return 'Geral / Múltiplas etapas';
+    return project.etapas.find((e) => e.id === etapaId)?.nome || 'Etapa não encontrada';
+  };
+
+  const selectedItem = useMemo(
+    () => allItems.find((i) => i.id === selectedItemId) || null,
+    [allItems, selectedItemId]
+  );
+
+  useEffect(() => {
+    if (selectedItem) {
+      setNotesDraft(selectedItem.observacoesGestor || '');
+      setNotesSaved(false);
+    }
+  }, [selectedItem?.id]);
+
+  // Distinct categories present in current items
+  const categoryStats = useMemo(() => {
+    const map = new Map<string, { count: number; totalValue: number }>();
+    allItems.forEach((item) => {
+      const cat = getItemCategory(item);
+      const curr = map.get(cat) || { count: 0, totalValue: 0 };
+      map.set(cat, {
+        count: curr.count + 1,
+        totalValue: curr.totalValue + (item.valorProposto || 0),
+      });
+    });
+    return Array.from(map.entries()).sort((a, b) => a[0].localeCompare(b[0], 'pt-BR'));
+  }, [allItems]);
+
+  const filteredItems = useMemo(() => {
+    const q = searchTerm.trim().toLowerCase();
+    return allItems.filter((item) => {
+      const cat = getItemCategory(item);
+      const status = getItemStatus(item);
+      if (selectedCategory !== 'todas' && cat !== selectedCategory) return false;
+      if (tipoFilter !== 'todos' && item.tipo !== tipoFilter) return false;
+      if (statusFilter !== 'todos' && status !== statusFilter) return false;
+      if (!q) return true;
+      return (
+        item.titulo.toLowerCase().includes(q) ||
+        item.descricao.toLowerCase().includes(q) ||
+        cat.toLowerCase().includes(q) ||
+        item.empresaSnapshot.razaoSocial.toLowerCase().includes(q) ||
+        item.empresaSnapshot.cnpj.toLowerCase().includes(q) ||
+        item.empresaSnapshot.responsavel.toLowerCase().includes(q)
+      );
+    });
+  }, [allItems, searchTerm, selectedCategory, tipoFilter, statusFilter]);
+
+  const groupedByCategory = useMemo(() => {
+    const map = new Map<string, VisitanteEnvioItem[]>();
+    filteredItems.forEach((item) => {
+      const cat = getItemCategory(item);
+      const list = map.get(cat) || [];
+      list.push(item);
+      map.set(cat, list);
+    });
+    return Array.from(map.entries()).sort((a, b) => a[0].localeCompare(b[0], 'pt-BR'));
+  }, [filteredItems]);
+
+  const kpis = useMemo(() => {
+    const totalCount = allItems.length;
+    const aprovadasCount = allItems.filter((i) => getItemStatus(i) === 'aprovada').length;
+    const emAnaliseCount = allItems.filter(
+      (i) => getItemStatus(i) === 'em_analise' || getItemStatus(i) === 'recebida'
+    ).length;
+    const valorTotal = allItems.reduce((acc, i) => acc + (i.valorProposto || 0), 0);
+    return { totalCount, aprovadasCount, emAnaliseCount, valorTotal };
+  }, [allItems]);
+
+  const isCompanyAlreadySupplier = (emp: VisitanteEmpresaCadastro) => {
+    const cleanDoc = emp.cnpj.replace(/\D/g, '');
+    const cleanName = emp.razaoSocial.trim().toLowerCase();
+    return fornecedores.some(
+      (f) =>
+        (cleanDoc && f.documento.replace(/\D/g, '') === cleanDoc) ||
+        (cleanName && f.nome.trim().toLowerCase() === cleanName)
+    );
+  };
+
+  const handleImportSupplier = (emp: VisitanteEmpresaCadastro, cat: string) => {
+    if ((!emp.razaoSocial && !emp.cnpj) || isCompanyAlreadySupplier(emp)) return;
+    onAddFornecedor({
+      nome: emp.razaoSocial || emp.responsavel || 'Proponente',
+      documento: emp.cnpj,
+      categoria: cat || emp.especialidade || 'Propostas / Orçamentos',
+      whatsapp: emp.telefone,
+      email: emp.email,
+      cidade: emp.cidade,
+      observacoes: emp.observacoes || 'Importado da aba Orçamentos / Propostas',
+    });
+  };
+
+  const handleManualFile = (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    if (!file) return;
+    const reader = new FileReader();
+    reader.onload = () => {
+      if (typeof reader.result === 'string') {
+        setMArquivoNome(file.name);
+        setMArquivoDataUrl(reader.result);
+      }
+    };
+    reader.readAsDataURL(file);
+  };
+
+  const handleCreateSubmit = (e: React.FormEvent) => {
+    e.preventDefault();
+    onAddEnvio({
+      tipo: mTipo,
+      categoria: mCategoria,
+      titulo: mTitulo.trim(),
+      descricao: mDescricao.trim(),
+      etapaId: mEtapaId || undefined,
+      valorProposto: Math.max(0, Number(mValor) || 0) || undefined,
+      prazoEntrega: mPrazo.trim() || undefined,
+      condicoesPagamento: mCondicoes.trim() || undefined,
+      arquivoNome: mArquivoNome || undefined,
+      arquivoDataUrl: mArquivoDataUrl || undefined,
+      status: 'recebida',
+      empresaSnapshot: {
+        razaoSocial: mRazaoSocial.trim(),
+        cnpj: mCnpj.trim(),
+        responsavel: mResponsavel.trim(),
+        telefone: mTelefone.trim(),
+        email: mEmail.trim(),
+        especialidade: mCategoria,
+        cidade: '',
+        observacoes: '',
+      },
+    });
+    setMTitulo('');
+    setMDescricao('');
+    setMEtapaId('');
+    setMValor('');
+    setMPrazo('');
+    setMCondicoes('');
+    setMRazaoSocial('');
+    setMCnpj('');
+    setMResponsavel('');
+    setMTelefone('');
+    setMEmail('');
+    setMArquivoNome('');
+    setMArquivoDataUrl('');
+    setCreateOpen(false);
+  };
+
+  return (
+    <div className="space-y-6">
+      {/* Header */}
+      <div className="flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
+        <div>
+          <h1 className="text-xl font-bold text-slate-900">
+            Orçamentos & Propostas Recebidas
+          </h1>
+          <p className="text-xs text-slate-500">
+            Todos os orçamentos, propostas comerciais e portfólios recebidos na obra {project.nome}, organizados por categoria. Clique em qualquer item para ver o detalhamento completo.
+          </p>
+        </div>
+
+        {canManage && (
+          <button
+            type="button"
+            onClick={() => setCreateOpen(true)}
+            className="inline-flex items-center gap-1.5 rounded-lg bg-blue-700 px-4 py-2 text-xs font-semibold text-white hover:bg-blue-800 whitespace-nowrap shrink-0"
+          >
+            <Plus className="h-3.5 w-3.5" />
+            Registrar Orçamento / Proposta
+          </button>
+        )}
+      </div>
+
+      {/* KPI Strip */}
+      <section className="grid grid-cols-2 gap-4 lg:grid-cols-4">
+        <div className="rounded-xl border border-slate-200 bg-white p-4">
+          <span className="text-xs text-slate-500">Propostas & Orçamentos</span>
+          <p className="mt-1.5 font-mono text-2xl font-semibold text-slate-900 tabular-nums">
+            {kpis.totalCount}
+          </p>
+          <p className="mt-1 text-[11px] text-slate-500 tabular-nums">
+            {categoryStats.length} categoria(s) ativa(s)
+          </p>
+        </div>
+        <div className="rounded-xl border border-slate-200 bg-white p-4">
+          <span className="text-xs text-slate-500">Aguardando / Em Análise</span>
+          <p className="mt-1.5 font-mono text-2xl font-semibold text-amber-700 tabular-nums">
+            {kpis.emAnaliseCount}
+          </p>
+          <p className="mt-1 text-[11px] text-slate-500">Pendentes de decisão</p>
+        </div>
+        <div className="rounded-xl border border-slate-200 bg-white p-4">
+          <span className="text-xs text-slate-500">Propostas Aprovadas</span>
+          <p className="mt-1.5 font-mono text-2xl font-semibold text-emerald-700 tabular-nums">
+            {kpis.aprovadasCount}
+          </p>
+          <p className="mt-1 text-[11px] text-slate-500">Selecionadas para a obra</p>
+        </div>
+        <div className="rounded-xl border border-slate-200 bg-white p-4">
+          <span className="text-xs text-slate-500">Soma dos Valores Recebidos</span>
+          <p className="mt-1.5 font-mono text-2xl font-semibold text-slate-900 tabular-nums">
+            {formatCurrency(kpis.valorTotal)}
+          </p>
+          <p className="mt-1 text-[11px] text-slate-500">Considerando itens com valor</p>
+        </div>
+      </section>
+
+      {/* Filters & Category Strip */}
+      <section className="rounded-xl border border-slate-200 bg-white p-4 space-y-3">
+        <div className="flex flex-col gap-3 lg:flex-row lg:items-center lg:justify-between">
+          <div className="relative w-full lg:max-w-sm">
+            <Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-400" />
+            <input
+              type="text"
+              value={searchTerm}
+              onChange={(e) => setSearchTerm(e.target.value)}
+              placeholder="Buscar por título, empresa, CNPJ ou categoria..."
+              className="w-full rounded-lg border border-slate-200 bg-white pl-9 pr-3 py-2 text-xs focus:border-blue-600 focus:outline-none"
+            />
+          </div>
+
+          <div className="flex flex-wrap items-center gap-2">
+            <select
+              value={tipoFilter}
+              onChange={(e) => setTipoFilter(e.target.value as 'todos' | VisitanteEnvioTipo)}
+              className="rounded-lg border border-slate-200 bg-white px-3 py-2 text-xs font-medium text-slate-700 focus:border-blue-600 focus:outline-none"
+            >
+              <option value="todos">Todos os tipos</option>
+              <option value="proposta">Proposta Comercial</option>
+              <option value="orcamento">Orçamento</option>
+              <option value="foto_produto">Foto de Produto</option>
+              <option value="foto_servico_acabado">Serviço Acabado</option>
+            </select>
+
+            <select
+              value={statusFilter}
+              onChange={(e) => setStatusFilter(e.target.value as 'todos' | VisitanteEnvioStatus)}
+              className="rounded-lg border border-slate-200 bg-white px-3 py-2 text-xs font-medium text-slate-700 focus:border-blue-600 focus:outline-none"
+            >
+              <option value="todos">Todos os status</option>
+              <option value="recebida">Recebida</option>
+              <option value="em_analise">Em Análise</option>
+              <option value="aprovada">Aprovada</option>
+              <option value="recusada">Recusada</option>
+            </select>
+          </div>
+        </div>
+
+        {/* Category Tabs */}
+        {categoryStats.length > 0 && (
+          <div className="flex flex-wrap items-center gap-1.5 border-t border-slate-100 pt-3">
+            <button
+              type="button"
+              onClick={() => setSelectedCategory('todas')}
+              className={`rounded-lg border px-3 py-1.5 text-xs font-medium transition-colors whitespace-nowrap ${
+                selectedCategory === 'todas'
+                  ? 'border-blue-700 bg-blue-700 text-white'
+                  : 'border-slate-200 bg-slate-50 text-slate-700 hover:bg-slate-100'
+              }`}
+            >
+              Todas as Categorias ({allItems.length})
+            </button>
+            {categoryStats.map(([cat, stat]) => (
+              <button
+                key={cat}
+                type="button"
+                onClick={() => setSelectedCategory(cat)}
+                className={`rounded-lg border px-3 py-1.5 text-xs font-medium transition-colors whitespace-nowrap ${
+                  selectedCategory === cat
+                    ? 'border-blue-700 bg-blue-700 text-white'
+                    : 'border-slate-200 bg-white text-slate-700 hover:bg-slate-50'
+                }`}
+              >
+                {cat} ({stat.count})
+              </button>
+            ))}
+          </div>
+        )}
+      </section>
+
+      {/* Grouped Proposals by Category */}
+      {groupedByCategory.length === 0 ? (
+        <div className="flex flex-col items-center justify-center rounded-xl border border-slate-200 bg-white py-16 px-6 text-center">
+          <FileSpreadsheet className="h-10 w-10 text-slate-300 mb-3" />
+          <h2 className="text-base font-semibold text-slate-900">
+            Nenhum orçamento ou proposta encontrada
+          </h2>
+          <p className="mt-1 max-w-md text-xs text-slate-500">
+            Os orçamentos e propostas enviados pelo Portal do Visitante ou cadastrados manualmente aparecerão aqui separados por categoria.
+          </p>
+          {canManage && (
+            <button
+              type="button"
+              onClick={() => setCreateOpen(true)}
+              className="mt-5 inline-flex items-center gap-1.5 rounded-lg bg-blue-700 px-4 py-2 text-xs font-semibold text-white hover:bg-blue-800"
+            >
+              <Plus className="h-3.5 w-3.5" />
+              Registrar Primeiro Orçamento / Proposta
+            </button>
+          )}
+        </div>
+      ) : (
+        <div className="space-y-6">
+          {groupedByCategory.map(([categoryName, items]) => {
+            const categoryTotal = items.reduce((acc, i) => acc + (i.valorProposto || 0), 0);
+            return (
+              <section
+                key={categoryName}
+                className="overflow-hidden rounded-xl border border-slate-200 bg-white"
+              >
+                {/* Category Section Header */}
+                <div className="flex flex-col gap-2 border-b border-slate-200 bg-slate-50 px-5 py-3.5 sm:flex-row sm:items-center sm:justify-between">
+                  <div className="flex items-center gap-2">
+                    <FolderOpen className="h-4 w-4 text-blue-700 shrink-0" />
+                    <h2 className="text-sm font-bold text-slate-900">{categoryName}</h2>
+                    <span className="font-mono text-xs font-semibold text-slate-500 tabular-nums">
+                      ({items.length} {items.length === 1 ? 'item' : 'itens'})
+                    </span>
+                  </div>
+                  {categoryTotal > 0 && (
+                    <span className="font-mono text-xs font-semibold text-slate-700 tabular-nums">
+                      Total da categoria: {formatCurrency(categoryTotal)}
+                    </span>
+                  )}
+                </div>
+
+                {/* Clickable Proposals List inside Category */}
+                <div className="divide-y divide-slate-100">
+                  {items.map((item) => {
+                    const status = getItemStatus(item);
+                    const statusInfo = STATUS_META[status];
+                    const attachmentsCount =
+                      (item.arquivoDataUrl ? 1 : 0) + (item.fotosUrls?.length || 0);
+
+                    return (
+                      <button
+                        key={item.id}
+                        type="button"
+                        onClick={() => setSelectedItemId(item.id)}
+                        className="flex w-full flex-col gap-3 px-5 py-4 text-left transition-colors hover:bg-blue-50/40 sm:flex-row sm:items-center sm:justify-between"
+                      >
+                        <div className="min-w-0 flex-1 space-y-1.5">
+                          <div className="flex flex-wrap items-center gap-2 text-xs">
+                            <span
+                              className={`inline-flex items-center rounded border px-2 py-0.5 text-[11px] font-semibold ${statusInfo.bgClass} ${statusInfo.borderClass} ${statusInfo.textClass}`}
+                            >
+                              {statusInfo.label}
+                            </span>
+                            <span className="font-semibold text-blue-700">
+                              {TIPO_LABELS[item.tipo]}
+                            </span>
+                            <span className="text-slate-300" aria-hidden="true">
+                              ·
+                            </span>
+                            <span className="font-semibold text-slate-900">{item.titulo}</span>
+                          </div>
+
+                          <p className="text-xs text-slate-600 line-clamp-2">{item.descricao}</p>
+
+                          <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-[11px] text-slate-500">
+                            <span className="inline-flex items-center gap-1">
+                              <Building2 className="h-3 w-3 text-slate-400" />
+                              <strong className="text-slate-700">
+                                {item.empresaSnapshot.razaoSocial || 'Proponente sem razão social'}
+                              </strong>
+                            </span>
+                            {item.empresaSnapshot.cnpj && (
+                              <span className="font-mono tabular-nums">
+                                CNPJ: {item.empresaSnapshot.cnpj}
+                              </span>
+                            )}
+                            {item.etapaId && <span>Etapa: {getEtapaName(item.etapaId)}</span>}
+                            {item.prazoEntrega && (
+                              <span className="inline-flex items-center gap-1">
+                                <Clock className="h-3 w-3 text-slate-400" />
+                                {item.prazoEntrega}
+                              </span>
+                            )}
+                            <span className="font-mono tabular-nums">
+                              {formatDateBR(item.criadoEm.split('T')[0])}
+                            </span>
+                            {attachmentsCount > 0 && (
+                              <span className="font-medium text-blue-700">
+                                {attachmentsCount} anexo(s)
+                              </span>
+                            )}
+                          </div>
+                        </div>
+
+                        <div className="flex items-center justify-between gap-4 sm:flex-col sm:items-end shrink-0">
+                          {typeof item.valorProposto === 'number' && item.valorProposto > 0 ? (
+                            <span className="font-mono text-base font-bold text-slate-900 tabular-nums">
+                              {formatCurrency(item.valorProposto)}
+                            </span>
+                          ) : (
+                            <span className="text-xs font-medium text-slate-400">
+                              Portfólio / Sem valor
+                            </span>
+                          )}
+                          <span className="text-[11px] font-semibold text-blue-700">
+                            Ver detalhamento →
+                          </span>
+                        </div>
+                      </button>
+                    );
+                  })}
+                </div>
+              </section>
+            );
+          })}
+        </div>
+      )}
+
+      {/* Modal: Detalhamento Completo da Proposta */}
+      {selectedItem && (
+        <div
+          className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/60 p-4"
+          role="dialog"
+          aria-modal="true"
+        >
+          <div className="w-full max-w-4xl rounded-xl border border-slate-200 bg-white shadow-2xl overflow-hidden max-h-[92vh] flex flex-col">
+            {/* Modal Header */}
+            <div className="flex items-start justify-between gap-4 border-b border-slate-200 px-6 py-4">
+              <div className="space-y-1 min-w-0">
+                <div className="flex flex-wrap items-center gap-2 text-xs">
+                  <span
+                    className={`inline-flex items-center rounded border px-2 py-0.5 text-[11px] font-semibold ${
+                      STATUS_META[getItemStatus(selectedItem)].bgClass
+                    } ${STATUS_META[getItemStatus(selectedItem)].borderClass} ${
+                      STATUS_META[getItemStatus(selectedItem)].textClass
+                    }`}
+                  >
+                    {STATUS_META[getItemStatus(selectedItem)].label}
+                  </span>
+                  <span className="font-semibold text-blue-700">
+                    {TIPO_LABELS[selectedItem.tipo]}
+                  </span>
+                  <span className="text-slate-300" aria-hidden="true">
+                    ·
+                  </span>
+                  <span className="inline-flex items-center gap-1 font-medium text-slate-600">
+                    <Tag className="h-3 w-3" />
+                    {getItemCategory(selectedItem)}
+                  </span>
+                  <span className="text-slate-300" aria-hidden="true">
+                    ·
+                  </span>
+                  <span className="inline-flex items-center gap-1 font-mono text-slate-500 tabular-nums">
+                    <Calendar className="h-3 w-3" />
+                    {formatDateBR(selectedItem.criadoEm.split('T')[0])}
+                  </span>
+                </div>
+                <h3 className="text-lg font-bold text-slate-900">{selectedItem.titulo}</h3>
+              </div>
+
+              <button
+                type="button"
+                onClick={() => setSelectedItemId(null)}
+                className="rounded-lg p-1.5 text-slate-400 hover:bg-slate-100 hover:text-slate-700 shrink-0"
+                aria-label="Fechar detalhamento"
+              >
+                <X className="h-5 w-5" />
+              </button>
+            </div>
+
+            {/* Modal Body */}
+            <div className="overflow-y-auto p-6 space-y-6">
+              {/* Commercial Terms Strip */}
+              <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">
+                <div className="rounded-lg border border-slate-200 bg-slate-50 p-3.5">
+                  <span className="text-[11px] text-slate-500">Valor Proposto</span>
+                  <p className="mt-1 font-mono text-base font-bold text-slate-900 tabular-nums">
+                    {typeof selectedItem.valorProposto === 'number' &&
+                    selectedItem.valorProposto > 0
+                      ? formatCurrency(selectedItem.valorProposto)
+                      : 'Não informado'}
+                  </p>
+                </div>
+                <div className="rounded-lg border border-slate-200 bg-slate-50 p-3.5">
+                  <span className="text-[11px] text-slate-500">Prazo de Entrega</span>
+                  <p className="mt-1 text-xs font-semibold text-slate-900">
+                    {selectedItem.prazoEntrega || 'A combinar'}
+                  </p>
+                </div>
+                <div className="rounded-lg border border-slate-200 bg-slate-50 p-3.5">
+                  <span className="text-[11px] text-slate-500">Condições de Pagamento</span>
+                  <p className="mt-1 text-xs font-semibold text-slate-900">
+                    {selectedItem.condicoesPagamento || 'Não informado'}
+                  </p>
+                </div>
+                <div className="rounded-lg border border-slate-200 bg-slate-50 p-3.5">
+                  <span className="text-[11px] text-slate-500">Etapa Vinculada</span>
+                  <p className="mt-1 text-xs font-semibold text-slate-900 truncate">
+                    {getEtapaName(selectedItem.etapaId)}
+                  </p>
+                </div>
+              </div>
+
+              {/* Description / Scope */}
+              <div className="rounded-xl border border-slate-200 bg-white p-4 space-y-2">
+                <h4 className="text-xs font-semibold uppercase tracking-wide text-slate-500">
+                  Descrição & Especificações da Proposta
+                </h4>
+                <p className="text-sm text-slate-800 whitespace-pre-line leading-relaxed">
+                  {selectedItem.descricao}
+                </p>
+              </div>
+
+              {/* Proponent Company Details */}
+              <div className="rounded-xl border border-slate-200 bg-slate-50/70 p-4 space-y-3">
+                <div className="flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between">
+                  <div className="flex items-center gap-2">
+                    <Building2 className="h-4 w-4 text-blue-700" />
+                    <h4 className="text-xs font-semibold uppercase tracking-wide text-slate-700">
+                      Dados da Empresa Proponente
+                    </h4>
+                  </div>
+
+                  <div className="flex flex-wrap items-center gap-2">
+                    {selectedItem.empresaSnapshot.telefone && (
+                      <button
+                        type="button"
+                        onClick={() =>
+                          onOpenWhatsApp(
+                            `Olá ${
+                              selectedItem.empresaSnapshot.responsavel ||
+                              selectedItem.empresaSnapshot.razaoSocial
+                            }, sobre a proposta "${selectedItem.titulo}" para a obra *${
+                              project.nome
+                            }*:`,
+                            selectedItem.empresaSnapshot.telefone,
+                            selectedItem.empresaSnapshot.razaoSocial
+                          )
+                        }
+                        className="inline-flex items-center gap-1.5 rounded-lg border border-emerald-200 bg-emerald-50 px-3 py-1.5 text-xs font-semibold text-emerald-800 hover:bg-emerald-100"
+                      >
+                        <MessageCircle className="h-3.5 w-3.5" />
+                        Chamar no WhatsApp
+                      </button>
+                    )}
+
+                    {canManageSuppliers &&
+                      (selectedItem.empresaSnapshot.razaoSocial ||
+                        selectedItem.empresaSnapshot.cnpj) && (
+                        <button
+                          type="button"
+                          disabled={isCompanyAlreadySupplier(selectedItem.empresaSnapshot)}
+                          onClick={() =>
+                            handleImportSupplier(
+                              selectedItem.empresaSnapshot,
+                              getItemCategory(selectedItem)
+                            )
+                          }
+                          className="inline-flex items-center gap-1.5 rounded-lg border border-blue-200 bg-blue-50 px-3 py-1.5 text-xs font-semibold text-blue-800 hover:bg-blue-100 disabled:border-emerald-200 disabled:bg-emerald-50 disabled:text-emerald-800"
+                        >
+                          {isCompanyAlreadySupplier(selectedItem.empresaSnapshot) ? (
+                            <>
+                              <Check className="h-3.5 w-3.5" /> Fornecedor Cadastrado
+                            </>
+                          ) : (
+                            <>
+                              <Plus className="h-3.5 w-3.5" /> Cadastrar Fornecedor
+                            </>
+                          )}
+                        </button>
+                      )}
+                  </div>
+                </div>
+
+                <div className="grid grid-cols-1 gap-3 text-xs sm:grid-cols-3">
+                  <div>
+                    <span className="text-slate-500">Razão Social</span>
+                    <p className="font-semibold text-slate-900">
+                      {selectedItem.empresaSnapshot.razaoSocial || 'Não informado'}
+                    </p>
+                  </div>
+                  <div>
+                    <span className="text-slate-500">CNPJ</span>
+                    <p className="font-mono font-semibold text-slate-900 tabular-nums">
+                      {selectedItem.empresaSnapshot.cnpj || 'Não informado'}
+                    </p>
+                  </div>
+                  <div>
+                    <span className="text-slate-500">Responsável / Contato</span>
+                    <p className="font-semibold text-slate-900">
+                      {selectedItem.empresaSnapshot.responsavel || 'Não informado'}
+                    </p>
+                  </div>
+                  <div>
+                    <span className="text-slate-500">WhatsApp / Telefone</span>
+                    <p className="font-mono text-slate-800 tabular-nums">
+                      {selectedItem.empresaSnapshot.telefone || 'Não informado'}
+                    </p>
+                  </div>
+                  <div>
+                    <span className="text-slate-500">E-mail</span>
+                    <p className="text-slate-800">
+                      {selectedItem.empresaSnapshot.email || 'Não informado'}
+                    </p>
+                  </div>
+                  <div>
+                    <span className="text-slate-500">Cidade / Especialidade</span>
+                    <p className="text-slate-800">
+                      {[
+                        selectedItem.empresaSnapshot.cidade,
+                        selectedItem.empresaSnapshot.especialidade,
+                      ]
+                        .filter(Boolean)
+                        .join(' · ') || 'Não informado'}
+                    </p>
+                  </div>
+                </div>
+
+                {selectedItem.empresaSnapshot.observacoes && (
+                  <p className="border-t border-slate-200 pt-2 text-xs text-slate-600">
+                    {selectedItem.empresaSnapshot.observacoes}
+                  </p>
+                )}
+              </div>
+
+              {/* Attachments & Photos */}
+              {(selectedItem.arquivoDataUrl ||
+                (selectedItem.fotosUrls && selectedItem.fotosUrls.length > 0)) && (
+                <div className="space-y-4">
+                  <h4 className="text-xs font-semibold uppercase tracking-wide text-slate-500">
+                    Documentos & Fotos Anexadas
+                  </h4>
+
+                  {selectedItem.arquivoDataUrl && (
+                    <div className="rounded-xl border border-slate-200 bg-slate-50 p-4 space-y-3">
+                      <div className="flex items-center justify-between">
+                        <span className="inline-flex items-center gap-1.5 text-xs font-semibold text-slate-800">
+                          <FileText className="h-4 w-4 text-blue-700" />
+                          {selectedItem.arquivoNome || 'Documento anexo'}
+                        </span>
+                        <a
+                          href={selectedItem.arquivoDataUrl}
+                          download={selectedItem.arquivoNome || 'proposta-obra'}
+                          className="inline-flex items-center gap-1 rounded-lg border border-slate-200 bg-white px-3 py-1.5 text-xs font-medium text-slate-700 hover:bg-slate-100"
+                        >
+                          <Download className="h-3.5 w-3.5" />
+                          Baixar Arquivo
+                        </a>
+                      </div>
+                      {selectedItem.arquivoDataUrl.startsWith('data:application/pdf') ? (
+                        <iframe
+                          src={selectedItem.arquivoDataUrl}
+                          title={selectedItem.arquivoNome || 'Proposta PDF'}
+                          className="h-[45vh] w-full rounded-lg border border-slate-200 bg-white"
+                        />
+                      ) : (
+                        <img
+                          src={selectedItem.arquivoDataUrl}
+                          alt={selectedItem.titulo}
+                          className="max-h-[45vh] rounded-lg border border-slate-200 object-contain"
+                        />
+                      )}
+                    </div>
+                  )}
+
+                  {selectedItem.fotosUrls && selectedItem.fotosUrls.length > 0 && (
+                    <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+                      {selectedItem.fotosUrls.map((url, idx) => (
+                        <div
+                          key={idx}
+                          className="overflow-hidden rounded-lg border border-slate-200 bg-slate-100"
+                        >
+                          <img
+                            src={url}
+                            alt={`${selectedItem.titulo} ${idx + 1}`}
+                            className="h-56 w-full object-cover"
+                          />
+                        </div>
+                      ))}
+                    </div>
+                  )}
+                </div>
+              )}
+
+              {/* Evaluation & Management Controls */}
+              {canManage && (
+                <div className="rounded-xl border border-slate-200 bg-white p-4 space-y-4">
+                  <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between border-b border-slate-100 pb-3">
+                    <div>
+                      <h4 className="text-xs font-semibold text-slate-900">
+                        Avaliação & Classificação da Proposta
+                      </h4>
+                      <p className="text-[11px] text-slate-500">
+                        Atualize o status, ajuste a categoria ou registre notas internas da equipe
+                      </p>
+                    </div>
+
+                    <div className="flex flex-wrap items-center gap-1.5">
+                      {(
+                        [
+                          { id: 'recebida', label: 'Recebida', icon: FileText },
+                          { id: 'em_analise', label: 'Em Análise', icon: Clock },
+                          { id: 'aprovada', label: 'Aprovar', icon: CheckCircle2 },
+                          { id: 'recusada', label: 'Recusar', icon: XCircle },
+                        ] as const
+                      ).map((opt) => {
+                        const Icon = opt.icon;
+                        const active = getItemStatus(selectedItem) === opt.id;
+                        const meta = STATUS_META[opt.id];
+                        return (
+                          <button
+                            key={opt.id}
+                            type="button"
+                            onClick={() => onUpdateEnvio(selectedItem.id, { status: opt.id })}
+                            className={`inline-flex items-center gap-1 rounded-lg border px-2.5 py-1.5 text-xs font-semibold transition-colors ${
+                              active
+                                ? `${meta.bgClass} ${meta.borderClass} ${meta.textClass}`
+                                : 'border-slate-200 bg-white text-slate-600 hover:bg-slate-50'
+                            }`}
+                          >
+                            <Icon className="h-3.5 w-3.5" />
+                            {opt.label}
+                          </button>
+                        );
+                      })}
+                    </div>
+                  </div>
+
+                  <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
+                    <div>
+                      <label className="mb-1 block text-xs font-medium text-slate-700">
+                        Categoria
+                      </label>
+                      <select
+                        value={getItemCategory(selectedItem)}
+                        onChange={(e) =>
+                          onUpdateEnvio(selectedItem.id, { categoria: e.target.value })
+                        }
+                        className="w-full rounded-lg border border-slate-200 bg-white px-3 py-2 text-xs font-medium text-slate-800 focus:border-blue-600 focus:outline-none"
+                      >
+                        {!PROPOSTA_CATEGORIAS.includes(getItemCategory(selectedItem)) && (
+                          <option value={getItemCategory(selectedItem)}>
+                            {getItemCategory(selectedItem)}
+                          </option>
+                        )}
+                        {PROPOSTA_CATEGORIAS.map((cat) => (
+                          <option key={cat} value={cat}>
+                            {cat}
+                          </option>
+                        ))}
+                      </select>
+                    </div>
+
+                    <div className="sm:col-span-2">
+                      <label className="mb-1 block text-xs font-medium text-slate-700">
+                        Parecer / Observações Internas da Obra
+                      </label>
+                      <div className="flex gap-2">
+                        <input
+                          type="text"
+                          value={notesDraft}
+                          onChange={(e) => setNotesDraft(e.target.value)}
+                          placeholder="Ex: Melhor custo-benefício, aguardar visita técnica..."
+                          className="flex-1 rounded-lg border border-slate-200 px-3 py-2 text-xs focus:border-blue-600 focus:outline-none"
+                        />
+                        <button
+                          type="button"
+                          onClick={() => {
+                            onUpdateEnvio(selectedItem.id, { observacoesGestor: notesDraft.trim() });
+                            setNotesSaved(true);
+                            setTimeout(() => setNotesSaved(false), 2000);
+                          }}
+                          className="rounded-lg bg-slate-900 px-3.5 py-2 text-xs font-semibold text-white hover:bg-slate-800 whitespace-nowrap"
+                        >
+                          {notesSaved ? 'Salvo' : 'Salvar Nota'}
+                        </button>
+                      </div>
+                    </div>
+                  </div>
+                </div>
+              )}
+            </div>
+
+            {/* Modal Footer */}
+            <div className="flex items-center justify-between border-t border-slate-200 bg-slate-50 px-6 py-3.5">
+              {canManage ? (
+                <button
+                  type="button"
+                  onClick={() => {
+                    onDeleteEnvio(selectedItem.id);
+                    setSelectedItemId(null);
+                  }}
+                  className="inline-flex items-center gap-1.5 rounded-lg border border-red-200 bg-red-50 px-3 py-1.5 text-xs font-semibold text-red-700 hover:bg-red-100"
+                >
+                  <Trash2 className="h-3.5 w-3.5" />
+                  Excluir Proposta
+                </button>
+              ) : (
+                <span />
+              )}
+              <button
+                type="button"
+                onClick={() => setSelectedItemId(null)}
+                className="rounded-lg border border-slate-200 bg-white px-4 py-1.5 text-xs font-semibold text-slate-700 hover:bg-slate-100"
+              >
+                Fechar
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* Modal: Registrar Orçamento / Proposta Manualmente */}
+      {createOpen && (
+        <div
+          className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/50 p-4"
+          role="dialog"
+          aria-modal="true"
+        >
+          <div className="w-full max-w-2xl rounded-xl border border-slate-200 bg-white shadow-xl max-h-[90vh] overflow-y-auto">
+            <div className="flex items-center justify-between border-b border-slate-200 px-6 py-4">
+              <h3 className="text-base font-semibold text-slate-900">
+                Registrar Orçamento ou Proposta
+              </h3>
+              <button
+                type="button"
+                onClick={() => setCreateOpen(false)}
+                className="rounded-lg p-1.5 text-slate-400 hover:bg-slate-100 hover:text-slate-700"
+              >
+                <X className="h-4 w-4" />
+              </button>
+            </div>
+
+            <form onSubmit={handleCreateSubmit} className="space-y-4 p-6">
+              <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+                <div>
+                  <label className="mb-1 block text-xs font-medium text-slate-700">Tipo *</label>
+                  <select
+                    value={mTipo}
+                    onChange={(e) => setMTipo(e.target.value as VisitanteEnvioTipo)}
+                    className="w-full rounded-lg border border-slate-200 bg-white px-3 py-2 text-sm focus:border-blue-600 focus:outline-none"
+                  >
+                    <option value="orcamento">Orçamento</option>
+                    <option value="proposta">Proposta Comercial</option>
+                    <option value="foto_produto">Foto de Produto</option>
+                    <option value="foto_servico_acabado">Serviço Acabado</option>
+                  </select>
+                </div>
+                <div>
+                  <label className="mb-1 block text-xs font-medium text-slate-700">
+                    Categoria *
+                  </label>
+                  <select
+                    value={mCategoria}
+                    onChange={(e) => setMCategoria(e.target.value)}
+                    className="w-full rounded-lg border border-slate-200 bg-white px-3 py-2 text-sm focus:border-blue-600 focus:outline-none"
+                  >
+                    {PROPOSTA_CATEGORIAS.map((cat) => (
+                      <option key={cat} value={cat}>
+                        {cat}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+              </div>
+
+              <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+                <div>
+                  <label className="mb-1 block text-xs font-medium text-slate-700">
+                    Título / Assunto *
+                  </label>
+                  <input
+                    type="text"
+                    required
+                    value={mTitulo}
+                    onChange={(e) => setMTitulo(e.target.value)}
+                    placeholder="Ex: Esquadrias de Alumínio Linha Suprema"
+                    className="w-full rounded-lg border border-slate-200 px-3 py-2 text-sm focus:border-blue-600 focus:outline-none"
+                  />
+                </div>
+                <div>
+                  <label className="mb-1 block text-xs font-medium text-slate-700">
+                    Etapa da Obra (opcional)
+                  </label>
+                  <select
+                    value={mEtapaId}
+                    onChange={(e) => setMEtapaId(e.target.value)}
+                    className="w-full rounded-lg border border-slate-200 bg-white px-3 py-2 text-sm focus:border-blue-600 focus:outline-none"
+                  >
+                    <option value="">Geral / Múltiplas etapas</option>
+                    {project.etapas.map((etp) => (
+                      <option key={etp.id} value={etp.id}>
+                        {etp.nome}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+              </div>
+
+              <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
+                <div>
+                  <label className="mb-1 block text-xs font-medium text-slate-700">
+                    Valor Proposto (R$)
+                  </label>
+                  <input
+                    type="number"
+                    step="0.01"
+                    min="0"
+                    value={mValor}
+                    onChange={(e) => setMValor(e.target.value)}
+                    placeholder="0,00"
+                    className="w-full rounded-lg border border-slate-200 px-3 py-2 text-sm tabular-nums focus:border-blue-600 focus:outline-none"
+                  />
+                </div>
+                <div>
+                  <label className="mb-1 block text-xs font-medium text-slate-700">
+                    Prazo de Entrega
+                  </label>
+                  <input
+                    type="text"
+                    value={mPrazo}
+                    onChange={(e) => setMPrazo(e.target.value)}
+                    placeholder="Ex: 25 dias úteis"
+                    className="w-full rounded-lg border border-slate-200 px-3 py-2 text-sm focus:border-blue-600 focus:outline-none"
+                  />
+                </div>
+                <div>
+                  <label className="mb-1 block text-xs font-medium text-slate-700">
+                    Condições de Pagamento
+                  </label>
+                  <input
+                    type="text"
+                    value={mCondicoes}
+                    onChange={(e) => setMCondicoes(e.target.value)}
+                    placeholder="Ex: 30% + 2x"
+                    className="w-full rounded-lg border border-slate-200 px-3 py-2 text-sm focus:border-blue-600 focus:outline-none"
+                  />
+                </div>
+              </div>
+
+              <div>
+                <label className="mb-1 block text-xs font-medium text-slate-700">
+                  Descrição / Itens Inclusos *
+                </label>
+                <textarea
+                  rows={3}
+                  required
+                  value={mDescricao}
+                  onChange={(e) => setMDescricao(e.target.value)}
+                  placeholder="Detalhe especificações, metragens, materiais e garantias..."
+                  className="w-full rounded-lg border border-slate-200 px-3 py-2 text-sm focus:border-blue-600 focus:outline-none"
+                />
+              </div>
+
+              <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 border-t border-slate-100 pt-3">
+                <div>
+                  <label className="mb-1 block text-xs font-medium text-slate-700">
+                    Empresa / Fornecedor *
+                  </label>
+                  <input
+                    type="text"
+                    required
+                    value={mRazaoSocial}
+                    onChange={(e) => setMRazaoSocial(e.target.value)}
+                    placeholder="Razão Social ou Nome"
+                    className="w-full rounded-lg border border-slate-200 px-3 py-2 text-sm focus:border-blue-600 focus:outline-none"
+                  />
+                </div>
+                <div>
+                  <label className="mb-1 block text-xs font-medium text-slate-700">
+                    CNPJ / CPF
+                  </label>
+                  <input
+                    type="text"
+                    value={mCnpj}
+                    onChange={(e) => setMCnpj(e.target.value)}
+                    placeholder="00.000.000/0001-00"
+                    className="w-full rounded-lg border border-slate-200 px-3 py-2 text-sm tabular-nums focus:border-blue-600 focus:outline-none"
+                  />
+                </div>
+                <div>
+                  <label className="mb-1 block text-xs font-medium text-slate-700">
+                    Responsável / Vendedor
+                  </label>
+                  <input
+                    type="text"
+                    value={mResponsavel}
+                    onChange={(e) => setMResponsavel(e.target.value)}
+                    className="w-full rounded-lg border border-slate-200 px-3 py-2 text-sm focus:border-blue-600 focus:outline-none"
+                  />
+                </div>
+                <div>
+                  <label className="mb-1 block text-xs font-medium text-slate-700">
+                    WhatsApp / Telefone
+                  </label>
+                  <input
+                    type="tel"
+                    value={mTelefone}
+                    onChange={(e) => setMTelefone(e.target.value)}
+                    placeholder="(00) 00000-0000"
+                    className="w-full rounded-lg border border-slate-200 px-3 py-2 text-sm tabular-nums focus:border-blue-600 focus:outline-none"
+                  />
+                </div>
+              </div>
+
+              <div>
+                <label className="mb-1 block text-xs font-medium text-slate-700">
+                  Anexar PDF / Imagem do Orçamento (opcional)
+                </label>
+                <label className="flex cursor-pointer items-center gap-2 rounded-lg border border-dashed border-slate-300 bg-slate-50 px-3 py-2.5 text-xs text-slate-700 hover:bg-slate-100">
+                  <Upload className="h-4 w-4 text-slate-500" />
+                  <span className="truncate">{mArquivoNome || 'Selecionar PDF ou imagem...'}</span>
+                  <input
+                    type="file"
+                    accept="image/*,.pdf"
+                    className="sr-only"
+                    onChange={handleManualFile}
+                  />
+                </label>
+              </div>
+
+              <div className="flex items-center justify-end gap-2 border-t border-slate-200 pt-4">
+                <button
+                  type="button"
+                  onClick={() => setCreateOpen(false)}
+                  className="rounded-lg px-4 py-2 text-xs font-medium text-slate-600 hover:bg-slate-100"
+                >
+                  Cancelar
+                </button>
+                <button
+                  type="submit"
+                  className="rounded-lg bg-blue-700 px-4 py-2 text-xs font-semibold text-white hover:bg-blue-800"
+                >
+                  Salvar Orçamento / Proposta
+                </button>
+              </div>
+            </form>
+          </div>
+        </div>
+      )}
+    </div>
+  );
+};

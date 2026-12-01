@@ -26,6 +26,7 @@ export type TabId =
   | 'assinaturas'
   | 'financeiro'
   | 'compras'
+  | 'orcamentos'
   | 'estoque'
   | 'perdas'
   | 'permissoes'
@@ -87,9 +88,12 @@ export type VisitanteEnvioTipo =
   | 'foto_produto'
   | 'foto_servico_acabado';
 
+export type VisitanteEnvioStatus = 'recebida' | 'em_analise' | 'aprovada' | 'recusada';
+
 export interface VisitanteEnvioItem {
   id: string;
   tipo: VisitanteEnvioTipo;
+  categoria?: string;
   titulo: string;
   descricao: string;
   etapaId?: string;
@@ -100,6 +104,8 @@ export interface VisitanteEnvioItem {
   arquivoDataUrl?: string;
   fotosUrls?: string[];
   empresaSnapshot: VisitanteEmpresaCadastro;
+  status?: VisitanteEnvioStatus;
+  observacoesGestor?: string;
   criadoEm: string;
 }
 
