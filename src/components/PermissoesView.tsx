@@ -1,5 +1,5 @@
 import React, { useState } from 'react';
-import { Bell, Check, RotateCcw, Shield, Smartphone, UserCheck } from 'lucide-react';
+import { Bell, Check, Lock, RotateCcw, Shield, Smartphone, UserCheck } from 'lucide-react';
 import {
   ObraProject,
   PermissionKey,
@@ -13,6 +13,7 @@ interface PermissoesViewProps {
   activeRole: UserRole;
   permissions: RolePermissions;
   onTogglePermission: (role: UserRole, perm: PermissionKey) => void;
+  onToggleGestorOnlyDiario: (enabled: boolean) => void;
   onResetPermissions: () => void;
   onUpdatePushPrefs: (patch: Partial<PushPreferences>) => void;
   onTestPush: (title: string, body: string) => void;
@@ -27,7 +28,11 @@ const PERMISSION_LABELS: { key: PermissionKey; label: string; desc: string }[] =
   { key: 'verCompras', label: 'Ver Relatórios de Compras', desc: 'Pedidos, notas fiscais e cotações' },
   { key: 'gerenciarFornecedores', label: 'Gerenciar Fornecedores', desc: 'Cadastrar e contatar fornecedores' },
   { key: 'gerenciarEstoque', label: 'Movimentar Estoque', desc: 'Cadastrar materiais e registrar entradas/saídas' },
-  { key: 'registrarDiario', label: 'Registrar Diário de Obra', desc: 'Criar e excluir RDOs diários' },
+  {
+    key: 'registrarDiario',
+    label: 'Registrar Diário de Obra',
+    desc: 'Lançar novos RDOs (alteração e exclusão sujeitas à trava do Gestor)',
+  },
   { key: 'registrarPerdas', label: 'Registrar Perdas & Retrabalhos', desc: 'Apontar desperdícios e ações corretivas' },
   { key: 'verFotos', label: 'Ver Relatórios Fotográficos', desc: 'Acessar galeria e imprimir relatórios' },
   { key: 'enviarRelatorios', label: 'Enviar Relatórios & Fotos', desc: 'Fazer upload e disparar entregas automáticas' },
@@ -63,11 +68,13 @@ export const PermissoesView: React.FC<PermissoesViewProps> = ({
   activeRole,
   permissions,
   onTogglePermission,
+  onToggleGestorOnlyDiario,
   onResetPermissions,
   onUpdatePushPrefs,
   onTestPush,
 }) => {
   const [pushStatusMsg, setPushStatusMsg] = useState('');
+  const gestorOnlyDiario = project.apenasGestorEditaDiario !== false;
 
   const handleEnableBrowserPush = async () => {
     if (typeof window === 'undefined' || !('Notification' in window)) {
@@ -190,6 +197,33 @@ export const PermissoesView: React.FC<PermissoesViewProps> = ({
               ))}
             </tbody>
           </table>
+        </div>
+
+        <div className="flex flex-col gap-3 border-t border-slate-200 bg-slate-50/70 px-6 py-4 sm:flex-row sm:items-center sm:justify-between">
+          <div className="flex items-start gap-2.5">
+            <Lock className="mt-0.5 h-4 w-4 text-blue-700 shrink-0" />
+            <div>
+              <p className="text-xs font-semibold text-slate-900">
+                Apenas o Gestor pode alterar apontamentos do Diário de Obra
+              </p>
+              <p className="text-[11px] text-slate-500">
+                Quando ativado, outros perfis com permissão de Diário podem registrar novos dias, mas somente o Gestor consegue editar ou excluir apontamentos já lançados na obra {project.nome}.
+              </p>
+            </div>
+          </div>
+
+          <label className="inline-flex cursor-pointer items-center gap-2 rounded-lg border border-slate-200 bg-white px-3.5 py-2 text-xs font-semibold text-slate-900 hover:bg-slate-50 shrink-0 self-start sm:self-auto">
+            <input
+              type="checkbox"
+              checked={gestorOnlyDiario}
+              disabled={activeRole !== 'gestor'}
+              onChange={(e) => onToggleGestorOnlyDiario(e.target.checked)}
+              className="h-4 w-4 rounded border-slate-300 text-blue-700 focus:ring-blue-600 disabled:opacity-50"
+            />
+            <span className="whitespace-nowrap">
+              {gestorOnlyDiario ? 'Ativado (Somente Gestor)' : 'Desativado'}
+            </span>
+          </label>
         </div>
       </section>
 

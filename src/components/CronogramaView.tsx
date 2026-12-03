@@ -1,11 +1,22 @@
-import React, { useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import {
   ArrowDown,
+  ArrowLeft,
   ArrowUp,
   Calendar,
+  CheckCircle2,
+  ChevronLeft,
+  ChevronRight,
+  Clock,
   Edit2,
+  Flag,
   Layers,
+  Maximize2,
+  Minimize2,
+  Play,
   Plus,
+  RotateCcw,
+  Save,
   Trash2,
   X,
 } from 'lucide-react';
@@ -32,6 +43,61 @@ const STATUS_LABELS: Record<StageStatus, string> = {
   atrasada: 'Atrasada',
 };
 
+function parseISOUTC(iso?: string): number | null {
+  if (!iso) return null;
+  const clean = iso.slice(0, 10);
+  const parts = clean.split('-').map(Number);
+  if (parts.length !== 3 || parts.some((n) => Number.isNaN(n))) return null;
+  return Date.UTC(parts[0], parts[1] - 1, parts[2]);
+}
+
+function diffDaysISO(startISO?: string, endISO?: string): number | null {
+  const s = parseISOUTC(startISO);
+  const e = parseISOUTC(endISO);
+  if (s === null || e === null) return null;
+  return Math.max(0, Math.round((e - s) / 86400000));
+}
+
+function formatDaysLabel(days: number): string {
+  return `${days} ${days === 1 ? 'dia' : 'dias'}`;
+}
+
+const CHART_COLORS = [
+  '#1d4ed8',
+  '#047857',
+  '#b45309',
+  '#6d28d9',
+  '#0e7490',
+  '#be123c',
+  '#2563eb',
+  '#15803d',
+  '#d97706',
+  '#7c3aed',
+  '#0284c7',
+  '#e11d48',
+  '#4338ca',
+  '#0d9488',
+  '#c2410c',
+  '#4f46e5',
+];
+
+function describePieSlice(
+  cx: number,
+  cy: number,
+  r: number,
+  startAngleDeg: number,
+  endAngleDeg: number
+): string {
+  const startRad = ((startAngleDeg - 90) * Math.PI) / 180;
+  const endRad = ((endAngleDeg - 90) * Math.PI) / 180;
+  const x1 = cx + r * Math.cos(startRad);
+  const y1 = cy + r * Math.sin(startRad);
+  const x2 = cx + r * Math.cos(endRad);
+  const y2 = cy + r * Math.sin(endRad);
+  const largeArcFlag = endAngleDeg - startAngleDeg > 180 ? 1 : 0;
+  return `M ${cx} ${cy} L ${x1} ${y1} A ${r} ${r} 0 ${largeArcFlag} 1 ${x2} ${y2} Z`;
+}
+
 export const CronogramaView: React.FC<CronogramaViewProps> = ({
   project,
   canEdit,
@@ -44,10 +110,28 @@ export const CronogramaView: React.FC<CronogramaViewProps> = ({
 }) => {
   const [viewMode, setViewMode] = useState<'ambos' | 'gantt' | 'tabela'>('ambos');
   const [statusFilter, setStatusFilter] = useState<'todas' | StageStatus>('todas');
+  const [pieMetric, setPieMetric] = useState<'previsto' | 'real'>('previsto');
+  const [hoveredChartStageId, setHoveredChartStageId] = useState<string | null>(null);
+  const [maximizedEtapaId, setMaximizedEtapaId] = useState<string | null>(null);
+  const [isTagEditing, setIsTagEditing] = useState(false);
+  const [tagSavedFeedback, setTagSavedFeedback] = useState<string | null>(null);
+  const [tagDraft, setTagDraft] = useState({
+    nome: '',
+    unidade: 'm²' as UnitMeasure,
+    metragemPrevista: '',
+    metragemExecutada: '',
+    valorOrcado: '',
+    dataInicio: '',
+    dataFim: '',
+    dataRealInicio: '',
+    dataRealFim: '',
+    responsavel: '',
+    status: 'nao_iniciada' as StageStatus,
+  });
   const [modalOpen, setModalOpen] = useState(false);
   const [editingEtapa, setEditingEtapa] = useState<Etapa | null>(null);
 
-  // Form fields
+  // Modal Form fields
   const [nome, setNome] = useState('');
   const [unidade, setUnidade] = useState<UnitMeasure>('m²');
   const [metragemPrevista, setMetragemPrevista] = useState('');
@@ -55,8 +139,107 @@ export const CronogramaView: React.FC<CronogramaViewProps> = ({
   const [valorOrcado, setValorOrcado] = useState('');
   const [dataInicio, setDataInicio] = useState(project.dataInicio || todayISO());
   const [dataFim, setDataFim] = useState(project.dataPrevisaoFim || todayISO());
+  const [dataRealInicio, setDataRealInicio] = useState('');
+  const [dataRealFim, setDataRealFim] = useState('');
   const [responsavel, setResponsavel] = useState('');
   const [status, setStatus] = useState<StageStatus>('nao_iniciada');
+
+  const today = todayISO();
+
+  const filteredEtapas = useMemo(() => {
+    if (statusFilter === 'todas') return project.etapas;
+    return project.etapas.filter((e) => e.status === statusFilter);
+  }, [project.etapas, statusFilter]);
+
+  useEffect(() => {
+    if (maximizedEtapaId && !project.etapas.some((e) => e.id === maximizedEtapaId)) {
+      setMaximizedEtapaId(null);
+    }
+  }, [project.etapas, maximizedEtapaId]);
+
+  useEffect(() => {
+    if (!maximizedEtapaId || modalOpen) return;
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') {
+        setMaximizedEtapaId(null);
+      }
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [maximizedEtapaId, modalOpen]);
+
+  const maximizedEtapa = useMemo(
+    () => project.etapas.find((e) => e.id === maximizedEtapaId) ?? null,
+    [project.etapas, maximizedEtapaId]
+  );
+
+  const maximizedNavList = useMemo(() => {
+    if (!maximizedEtapa) return [];
+    if (filteredEtapas.some((e) => e.id === maximizedEtapa.id)) return filteredEtapas;
+    return project.etapas;
+  }, [maximizedEtapa, filteredEtapas, project.etapas]);
+
+  const maximizedIndex = useMemo(() => {
+    if (!maximizedEtapa) return -1;
+    return maximizedNavList.findIndex((e) => e.id === maximizedEtapa.id);
+  }, [maximizedEtapa, maximizedNavList]);
+
+  useEffect(() => {
+    setIsTagEditing(false);
+    setTagSavedFeedback(null);
+  }, [maximizedEtapa?.id]);
+
+  useEffect(() => {
+    if (!maximizedEtapa) return;
+    setTagDraft({
+      nome: maximizedEtapa.nome,
+      unidade: maximizedEtapa.unidade,
+      metragemPrevista: String(maximizedEtapa.metragemPrevista),
+      metragemExecutada: String(maximizedEtapa.metragemExecutada),
+      valorOrcado: String(maximizedEtapa.valorOrcado),
+      dataInicio: maximizedEtapa.dataInicio,
+      dataFim: maximizedEtapa.dataFim,
+      dataRealInicio: maximizedEtapa.dataRealInicio || '',
+      dataRealFim: maximizedEtapa.dataRealFim || '',
+      responsavel: maximizedEtapa.responsavel,
+      status: maximizedEtapa.status,
+    });
+  }, [maximizedEtapa]);
+
+  const handleSaveMaximizedTag = (e?: React.FormEvent) => {
+    if (e) e.preventDefault();
+    if (!maximizedEtapa || !canEdit) return;
+    const prev = Math.max(0, Number(tagDraft.metragemPrevista) || 0);
+    const exec = Math.max(0, Number(tagDraft.metragemExecutada) || 0);
+    let computedStatus = tagDraft.status;
+    if (prev > 0 && exec >= prev && computedStatus !== 'concluida') {
+      computedStatus = 'concluida';
+    }
+    const resolvedRealInicio =
+      tagDraft.dataRealInicio ||
+      (computedStatus !== 'nao_iniciada' ? tagDraft.dataInicio || today : '');
+    const resolvedRealFim =
+      tagDraft.dataRealFim || (computedStatus === 'concluida' ? today : '');
+
+    onUpdateEtapa(maximizedEtapa.id, {
+      nome: tagDraft.nome.trim() || maximizedEtapa.nome,
+      unidade: tagDraft.unidade,
+      metragemPrevista: prev,
+      metragemExecutada: exec,
+      valorOrcado: Math.max(0, Number(tagDraft.valorOrcado) || 0),
+      dataInicio: tagDraft.dataInicio,
+      dataFim: tagDraft.dataFim,
+      dataRealInicio: resolvedRealInicio || undefined,
+      dataRealFim: resolvedRealFim || undefined,
+      responsavel: tagDraft.responsavel.trim(),
+      status: computedStatus,
+    });
+    setIsTagEditing(false);
+    setTagSavedFeedback(maximizedEtapa.id);
+    window.setTimeout(() => {
+      setTagSavedFeedback((curr) => (curr === maximizedEtapa.id ? null : curr));
+    }, 2500);
+  };
 
   const openCreateModal = () => {
     setEditingEtapa(null);
@@ -67,6 +250,8 @@ export const CronogramaView: React.FC<CronogramaViewProps> = ({
     setValorOrcado('');
     setDataInicio(project.dataInicio || todayISO());
     setDataFim(project.dataPrevisaoFim || todayISO());
+    setDataRealInicio('');
+    setDataRealFim('');
     setResponsavel('');
     setStatus('nao_iniciada');
     setModalOpen(true);
@@ -81,6 +266,8 @@ export const CronogramaView: React.FC<CronogramaViewProps> = ({
     setValorOrcado(String(etp.valorOrcado));
     setDataInicio(etp.dataInicio);
     setDataFim(etp.dataFim);
+    setDataRealInicio(etp.dataRealInicio || '');
+    setDataRealFim(etp.dataRealFim || '');
     setResponsavel(etp.responsavel);
     setStatus(etp.status);
     setModalOpen(true);
@@ -94,14 +281,23 @@ export const CronogramaView: React.FC<CronogramaViewProps> = ({
     if (prev > 0 && exec >= prev && status !== 'concluida') {
       computedStatus = 'concluida';
     }
+    const resolvedRealInicio =
+      dataRealInicio || (computedStatus !== 'nao_iniciada' ? dataInicio || today : '');
+    const resolvedRealFim =
+      dataRealFim || (computedStatus === 'concluida' ? today : '');
+
     const payload: Omit<Etapa, 'id'> = {
       nome: nome.trim(),
       unidade,
       metragemPrevista: prev,
       metragemExecutada: exec,
       valorOrcado: Math.max(0, Number(valorOrcado) || 0),
+      percentualOrcamento: editingEtapa?.percentualOrcamento,
       dataInicio,
       dataFim,
+      dataRealInicio: resolvedRealInicio || undefined,
+      dataRealFim: resolvedRealFim || undefined,
+      andamentoSemanal: editingEtapa?.andamentoSemanal,
       responsavel: responsavel.trim(),
       status: computedStatus,
     };
@@ -113,38 +309,161 @@ export const CronogramaView: React.FC<CronogramaViewProps> = ({
     setModalOpen(false);
   };
 
-  const filteredEtapas = useMemo(() => {
-    if (statusFilter === 'todas') return project.etapas;
-    return project.etapas.filter((e) => e.status === statusFilter);
-  }, [project.etapas, statusFilter]);
-
-  const ganttBounds = useMemo(() => {
-    const dates: number[] = [];
-    if (project.dataInicio) dates.push(new Date(project.dataInicio).getTime());
-    if (project.dataPrevisaoFim) dates.push(new Date(project.dataPrevisaoFim).getTime());
-    project.etapas.forEach((e) => {
-      if (e.dataInicio) dates.push(new Date(e.dataInicio).getTime());
-      if (e.dataFim) dates.push(new Date(e.dataFim).getTime());
+  const stageTimeCharts = useMemo(() => {
+    const items = filteredEtapas.map((etp, idx) => {
+      const plannedDays = diffDaysISO(etp.dataInicio, etp.dataFim) ?? 0;
+      const startRef = etp.dataRealInicio || (etp.status !== 'nao_iniciada' ? etp.dataInicio : '');
+      let actualDays = 0;
+      if (startRef) {
+        if (etp.dataRealFim || etp.status === 'concluida') {
+          actualDays = diffDaysISO(startRef, etp.dataRealFim || today) ?? 0;
+        } else {
+          actualDays = diffDaysISO(startRef, today) ?? 0;
+        }
+      }
+      const pctExec =
+        etp.metragemPrevista > 0
+          ? Math.min(100, (etp.metragemExecutada / etp.metragemPrevista) * 100)
+          : etp.status === 'concluida'
+            ? 100
+            : 0;
+      const numMatch = etp.nome.match(/^(\d+)/);
+      const shortCode = numMatch ? numMatch[1].padStart(2, '0') : String(idx + 1).padStart(2, '0');
+      return {
+        etp,
+        idx,
+        shortCode,
+        plannedDays,
+        actualDays,
+        pctExec,
+        color: CHART_COLORS[idx % CHART_COLORS.length],
+      };
     });
-    const valid = dates.filter((d) => !Number.isNaN(d));
-    if (valid.length === 0) {
-      const now = Date.now();
-      return { min: now, max: now + 86400000 * 30 };
+
+    const rawMax = Math.max(10, ...items.map((i) => Math.max(i.plannedDays, i.actualDays)));
+    const maxYDays = Math.ceil(rawMax / 10) * 10;
+
+    const pieSource = items.map((item) => ({
+      ...item,
+      pieValue: pieMetric === 'previsto' ? item.plannedDays : item.actualDays,
+    }));
+    const pieTotal = pieSource.reduce((acc, item) => acc + item.pieValue, 0);
+
+    let cursorAngle = 0;
+    const pieSlices = pieSource
+      .filter((item) => item.pieValue > 0)
+      .map((item) => {
+        const angleSpan = pieTotal > 0 ? (item.pieValue / pieTotal) * 360 : 0;
+        const startAngle = cursorAngle;
+        const endAngle = cursorAngle + angleSpan;
+        cursorAngle = endAngle;
+        return {
+          ...item,
+          startAngle,
+          endAngle,
+          pctOfTime: pieTotal > 0 ? (item.pieValue / pieTotal) * 100 : 0,
+        };
+      });
+
+    return { items, maxYDays, pieTotal, pieSlices };
+  }, [filteredEtapas, pieMetric, today]);
+
+  const handleStatusChange = (etp: Etapa, nextStatus: StageStatus) => {
+    const patch: Partial<Etapa> = { status: nextStatus };
+    if (nextStatus === 'em_andamento' && !etp.dataRealInicio) {
+      patch.dataRealInicio = today;
     }
-    const min = Math.min(...valid);
-    const max = Math.max(...valid, min + 86400000);
-    return { min, max };
-  }, [project]);
+    if (nextStatus === 'concluida') {
+      if (!etp.dataRealInicio) patch.dataRealInicio = etp.dataInicio || today;
+      if (!etp.dataRealFim) patch.dataRealFim = today;
+    }
+    if (nextStatus !== 'concluida' && etp.dataRealFim) {
+      patch.dataRealFim = undefined;
+    }
+    onUpdateEtapa(etp.id, patch);
+  };
 
   const handleQuickMetragemChange = (etp: Etapa, newExecStr: string) => {
     const val = Math.max(0, Number(newExecStr) || 0);
     let nextStatus = etp.status;
+    const patch: Partial<Etapa> = { metragemExecutada: val };
     if (etp.metragemPrevista > 0 && val >= etp.metragemPrevista) {
       nextStatus = 'concluida';
+      if (!etp.dataRealInicio) patch.dataRealInicio = etp.dataInicio || today;
+      if (!etp.dataRealFim) patch.dataRealFim = today;
     } else if (val > 0 && etp.status === 'nao_iniciada') {
       nextStatus = 'em_andamento';
+      if (!etp.dataRealInicio) patch.dataRealInicio = today;
     }
-    onUpdateEtapa(etp.id, { metragemExecutada: val, status: nextStatus });
+    patch.status = nextStatus;
+    onUpdateEtapa(etp.id, patch);
+  };
+
+  const handleStartStageNow = (etp: Etapa) => {
+    onUpdateEtapa(etp.id, {
+      dataRealInicio: etp.dataRealInicio || today,
+      dataRealFim: undefined,
+      status: etp.status === 'nao_iniciada' ? 'em_andamento' : etp.status,
+    });
+  };
+
+  const handleFinishStageNow = (etp: Etapa) => {
+    const patch: Partial<Etapa> = {
+      dataRealInicio: etp.dataRealInicio || etp.dataInicio || today,
+      dataRealFim: today,
+      status: 'concluida',
+    };
+    if (etp.metragemPrevista > 0 && etp.metragemExecutada < etp.metragemPrevista) {
+      patch.metragemExecutada = etp.metragemPrevista;
+    }
+    onUpdateEtapa(etp.id, patch);
+  };
+
+  const handleReopenStage = (etp: Etapa) => {
+    onUpdateEtapa(etp.id, {
+      dataRealFim: undefined,
+      status: 'em_andamento',
+    });
+  };
+
+  const getStageDayInfo = (etp: Etapa) => {
+    const startRef = etp.dataRealInicio || (etp.status !== 'nao_iniciada' ? etp.dataInicio : '');
+    const plannedDays = diffDaysISO(etp.dataInicio, etp.dataFim);
+
+    if (!startRef) {
+      return {
+        state: 'not_started' as const,
+        activeDays: null,
+        plannedDays,
+        startRef: '',
+        endRef: '',
+      };
+    }
+
+    if (etp.dataRealFim || etp.status === 'concluida') {
+      const endRef = etp.dataRealFim || today;
+      return {
+        state: 'finished' as const,
+        activeDays: diffDaysISO(startRef, endRef),
+        plannedDays,
+        startRef,
+        endRef,
+      };
+    }
+
+    return {
+      state: 'running' as const,
+      activeDays: diffDaysISO(startRef, today),
+      plannedDays,
+      startRef,
+      endRef: '',
+    };
+  };
+
+  const goToAdjacentStage = (delta: -1 | 1) => {
+    if (maximizedNavList.length <= 1 || maximizedIndex < 0) return;
+    const nextIdx = (maximizedIndex + delta + maximizedNavList.length) % maximizedNavList.length;
+    setMaximizedEtapaId(maximizedNavList[nextIdx].id);
   };
 
   return (
@@ -154,29 +473,37 @@ export const CronogramaView: React.FC<CronogramaViewProps> = ({
         <div>
           <h1 className="text-xl font-bold text-slate-900">Cronograma & Etapas Editáveis</h1>
           <p className="text-xs text-slate-500">
-            Aponte metragens, valores orçados e prazos por etapa para acompanhamento em tempo real
+            {maximizedEtapa
+              ? 'Modo ampliado da etapa — edite os parâmetros e acompanhe a contagem em dias'
+              : 'Clique em qualquer tag de etapa para maximizar nesta aba, editar parâmetros e acompanhar os dias'}
           </p>
         </div>
 
         <div className="flex flex-wrap items-center gap-2">
-          <div className="flex items-center rounded-lg border border-slate-200 bg-slate-100 p-1">
-            {(['ambos', 'gantt', 'tabela'] as const).map((mode) => (
-              <button
-                key={mode}
-                type="button"
-                onClick={() => setViewMode(mode)}
-                className={`rounded-md px-3 py-1.5 text-xs font-medium transition-colors whitespace-nowrap shrink-0 ${
-                  viewMode === mode
-                    ? 'bg-white text-slate-900 shadow-sm'
-                    : 'text-slate-600 hover:text-slate-900'
-                }`}
-              >
-                {mode === 'ambos' ? 'Gantt + Tabela' : mode === 'gantt' ? 'Linha do Tempo' : 'Tabela'}
-              </button>
-            ))}
-          </div>
+          {!maximizedEtapa && (
+            <div className="flex items-center rounded-lg border border-slate-200 bg-slate-100 p-1">
+              {(['ambos', 'gantt', 'tabela'] as const).map((mode) => (
+                <button
+                  key={mode}
+                  type="button"
+                  onClick={() => setViewMode(mode)}
+                  className={`rounded-md px-3 py-1.5 text-xs font-medium transition-colors whitespace-nowrap shrink-0 ${
+                    viewMode === mode
+                      ? 'bg-white text-slate-900 shadow-sm'
+                      : 'text-slate-600 hover:text-slate-900'
+                  }`}
+                >
+                  {mode === 'ambos'
+                    ? 'Gráficos + Tabela'
+                    : mode === 'gantt'
+                      ? 'Gráficos de Tempo'
+                      : 'Tabela'}
+                </button>
+              ))}
+            </div>
+          )}
 
-          {canEdit && (
+          {canEdit && !maximizedEtapa && (
             <>
               <button
                 type="button"
@@ -200,31 +527,33 @@ export const CronogramaView: React.FC<CronogramaViewProps> = ({
         </div>
       </div>
 
-      {/* Filter Bar */}
-      <div className="flex flex-wrap items-center gap-2 border-b border-slate-200 pb-4">
-        {(
-          [
-            { key: 'todas', label: 'Todas' },
-            { key: 'nao_iniciada', label: 'Não iniciadas' },
-            { key: 'em_andamento', label: 'Em andamento' },
-            { key: 'concluida', label: 'Concluídas' },
-            { key: 'atrasada', label: 'Atrasadas' },
-          ] as const
-        ).map((tab) => (
-          <button
-            key={tab.key}
-            type="button"
-            onClick={() => setStatusFilter(tab.key)}
-            className={`rounded-lg px-3 py-1.5 text-xs font-medium transition-colors whitespace-nowrap shrink-0 ${
-              statusFilter === tab.key
-                ? 'bg-slate-900 text-white'
-                : 'border border-slate-200 bg-white text-slate-600 hover:bg-slate-50'
-            }`}
-          >
-            {tab.label}
-          </button>
-        ))}
-      </div>
+      {/* Filter Bar (shown when viewing tag grid) */}
+      {!maximizedEtapa && (
+        <div className="flex flex-wrap items-center gap-2 border-b border-slate-200 pb-4">
+          {(
+            [
+              { key: 'todas', label: 'Todas' },
+              { key: 'nao_iniciada', label: 'Não iniciadas' },
+              { key: 'em_andamento', label: 'Em andamento' },
+              { key: 'concluida', label: 'Concluídas' },
+              { key: 'atrasada', label: 'Atrasadas' },
+            ] as const
+          ).map((tab) => (
+            <button
+              key={tab.key}
+              type="button"
+              onClick={() => setStatusFilter(tab.key)}
+              className={`rounded-lg px-3 py-1.5 text-xs font-medium transition-colors whitespace-nowrap shrink-0 ${
+                statusFilter === tab.key
+                  ? 'bg-slate-900 text-white'
+                  : 'border border-slate-200 bg-white text-slate-600 hover:bg-slate-50'
+              }`}
+            >
+              {tab.label}
+            </button>
+          ))}
+        </div>
+      )}
 
       {project.etapas.length === 0 ? (
         <div className="flex flex-col items-center justify-center rounded-xl border border-slate-200 bg-white py-16 px-6 text-center">
@@ -254,83 +583,1099 @@ export const CronogramaView: React.FC<CronogramaViewProps> = ({
             </div>
           )}
         </div>
-      ) : (
-        <>
-          {/* Gantt Chart */}
-          {(viewMode === 'ambos' || viewMode === 'gantt') && (
-            <section className="rounded-xl border border-slate-200 bg-white p-6">
-              <div className="flex items-center justify-between border-b border-slate-100 pb-3">
-                <h2 className="text-sm font-semibold text-slate-900">
-                  Cronograma Físico (Linha do Tempo)
-                </h2>
-                <span className="font-mono text-xs text-slate-500 tabular-nums">
-                  {formatDateBR(new Date(ganttBounds.min).toISOString())} –{' '}
-                  {formatDateBR(new Date(ganttBounds.max).toISOString())}
-                </span>
+      ) : maximizedEtapa ? (
+        /* Maximized Stage Tag Workspace inside this tab */
+        (() => {
+          const dayInfo = getStageDayInfo(maximizedEtapa);
+          const pct =
+            maximizedEtapa.metragemPrevista > 0
+              ? Math.min(
+                  100,
+                  (maximizedEtapa.metragemExecutada / maximizedEtapa.metragemPrevista) * 100
+                )
+              : maximizedEtapa.status === 'concluida'
+                ? 100
+                : 0;
+          const remaining = Math.max(
+            0,
+            Math.round((maximizedEtapa.metragemPrevista - maximizedEtapa.metragemExecutada) * 100) /
+              100
+          );
+          const isOverdue =
+            maximizedEtapa.status === 'atrasada' ||
+            (maximizedEtapa.dataFim &&
+              maximizedEtapa.dataFim < today &&
+              maximizedEtapa.status !== 'concluida');
+
+          return (
+            <section className="rounded-xl border border-blue-200 bg-white p-6 sm:p-8 space-y-8">
+              {/* Maximized Top Navigation Bar */}
+              <div className="flex flex-wrap items-center justify-between gap-3 border-b border-slate-200 pb-4">
+                <button
+                  type="button"
+                  onClick={() => setMaximizedEtapaId(null)}
+                  className="inline-flex items-center gap-2 rounded-lg border border-slate-200 bg-slate-50 px-4 py-2 text-sm font-semibold text-slate-800 hover:bg-slate-100 whitespace-nowrap shrink-0"
+                >
+                  <ArrowLeft className="h-4 w-4 text-blue-700" />
+                  Voltar para todas as tags
+                </button>
+
+                <div className="flex flex-wrap items-center gap-2">
+                  {maximizedNavList.length > 1 && (
+                    <div className="inline-flex items-center rounded-lg border border-slate-200 bg-slate-50 p-1">
+                      <button
+                        type="button"
+                        onClick={() => goToAdjacentStage(-1)}
+                        className="inline-flex items-center gap-1 rounded-md px-3 py-1.5 text-xs font-medium text-slate-700 hover:bg-white whitespace-nowrap shrink-0"
+                        title="Etapa anterior"
+                      >
+                        <ChevronLeft className="h-4 w-4" />
+                        Anterior
+                      </button>
+                      <span className="px-3 font-mono text-xs font-semibold text-slate-600 tabular-nums whitespace-nowrap">
+                        {maximizedIndex + 1} / {maximizedNavList.length}
+                      </span>
+                      <button
+                        type="button"
+                        onClick={() => goToAdjacentStage(1)}
+                        className="inline-flex items-center gap-1 rounded-md px-3 py-1.5 text-xs font-medium text-slate-700 hover:bg-white whitespace-nowrap shrink-0"
+                        title="Próxima etapa"
+                      >
+                        Próxima
+                        <ChevronRight className="h-4 w-4" />
+                      </button>
+                    </div>
+                  )}
+
+                  {canEdit && (
+                    <button
+                      type="button"
+                      onClick={() => setIsTagEditing((curr) => !curr)}
+                      className={`inline-flex items-center gap-1.5 rounded-lg border px-4 py-2 text-xs font-semibold transition-colors whitespace-nowrap shrink-0 ${
+                        isTagEditing
+                          ? 'border-blue-700 bg-blue-50 text-blue-700'
+                          : 'border-slate-200 bg-white text-slate-700 hover:bg-slate-50'
+                      }`}
+                    >
+                      <Edit2 className="h-4 w-4" />
+                      {isTagEditing ? 'Fechar Edição' : 'Editar Etapa'}
+                    </button>
+                  )}
+
+                  {canEdit && (
+                    <button
+                      type="button"
+                      onClick={() => handleSaveMaximizedTag()}
+                      className="inline-flex items-center gap-1.5 rounded-lg bg-blue-700 px-4 py-2 text-xs font-semibold text-white hover:bg-blue-800 whitespace-nowrap shrink-0"
+                    >
+                      <Save className="h-4 w-4" />
+                      {tagSavedFeedback === maximizedEtapa.id ? 'Salvo!' : 'Salvar'}
+                    </button>
+                  )}
+
+                  <button
+                    type="button"
+                    onClick={() => setMaximizedEtapaId(null)}
+                    className="inline-flex items-center gap-1.5 rounded-lg bg-slate-900 px-4 py-2 text-xs font-semibold text-white hover:bg-slate-800 whitespace-nowrap shrink-0"
+                  >
+                    <Minimize2 className="h-4 w-4" />
+                    Minimizar
+                  </button>
+                </div>
               </div>
 
-              <div className="mt-4 space-y-3 overflow-x-auto">
-                {filteredEtapas.map((etp) => {
-                  const sMs = new Date(etp.dataInicio).getTime();
-                  const eMs = new Date(etp.dataFim).getTime();
-                  const span = ganttBounds.max - ganttBounds.min;
-                  const leftPct = Number.isNaN(sMs)
-                    ? 0
-                    : Math.max(0, Math.min(95, ((sMs - ganttBounds.min) / span) * 100));
-                  const widthPct =
-                    Number.isNaN(sMs) || Number.isNaN(eMs)
-                      ? 20
-                      : Math.max(5, Math.min(100 - leftPct, ((eMs - sMs) / span) * 100));
-                  const pctExec =
-                    etp.metragemPrevista > 0
-                      ? Math.min(100, (etp.metragemExecutada / etp.metragemPrevista) * 100)
-                      : etp.status === 'concluida'
-                        ? 100
-                        : 0;
-                  const isOverdue =
-                    etp.status === 'atrasada' ||
-                    (etp.dataFim && etp.dataFim < todayISO() && etp.status !== 'concluida');
+              {/* Inline Stage Editor inside Maximized Tag */}
+              {canEdit && isTagEditing && (
+                <form
+                  onSubmit={handleSaveMaximizedTag}
+                  className="rounded-xl border border-blue-200 bg-blue-50/40 p-5 space-y-4"
+                >
+                  <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-200 pb-3">
+                    <div>
+                      <h3 className="text-sm font-bold text-slate-900">
+                        Editar Parâmetros da Etapa
+                      </h3>
+                      <p className="text-xs text-slate-600">
+                        Altere os dados desta etapa diretamente na tag e clique em Salvar
+                      </p>
+                    </div>
+                    <div className="flex items-center gap-2">
+                      <button
+                        type="button"
+                        onClick={() => setIsTagEditing(false)}
+                        className="rounded-lg border border-slate-200 bg-white px-3.5 py-2 text-xs font-medium text-slate-700 hover:bg-slate-50 whitespace-nowrap"
+                      >
+                        Cancelar
+                      </button>
+                      <button
+                        type="submit"
+                        className="inline-flex items-center gap-1.5 rounded-lg bg-blue-700 px-4 py-2 text-xs font-semibold text-white hover:bg-blue-800 whitespace-nowrap"
+                      >
+                        <Save className="h-3.5 w-3.5" />
+                        Salvar
+                      </button>
+                    </div>
+                  </div>
 
-                  return (
-                    <div
-                      key={etp.id}
-                      className="grid grid-cols-12 items-center gap-3 min-w-[640px]"
-                    >
-                      <div className="col-span-4 flex items-center justify-between gap-2 pr-2">
-                        <span className="text-xs font-medium text-slate-800 truncate">
-                          {etp.nome}
-                        </span>
-                        <span className="font-mono text-[11px] text-slate-500 tabular-nums shrink-0">
-                          {formatNumber(pctExec, 0)}%
-                        </span>
+                  <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-4">
+                    <div className="sm:col-span-2">
+                      <label className="mb-1 block text-xs font-semibold text-slate-700">
+                        Nome da Etapa *
+                      </label>
+                      <input
+                        type="text"
+                        required
+                        value={tagDraft.nome}
+                        onChange={(e) => setTagDraft((d) => ({ ...d, nome: e.target.value }))}
+                        className="w-full rounded-lg border border-slate-200 bg-white px-3 py-2 text-sm focus:border-blue-600 focus:outline-none"
+                      />
+                    </div>
+
+                    <div>
+                      <label className="mb-1 block text-xs font-semibold text-slate-700">
+                        Responsável / Equipe
+                      </label>
+                      <input
+                        type="text"
+                        value={tagDraft.responsavel}
+                        onChange={(e) =>
+                          setTagDraft((d) => ({ ...d, responsavel: e.target.value }))
+                        }
+                        placeholder="Ex: Equipe Mestre João"
+                        className="w-full rounded-lg border border-slate-200 bg-white px-3 py-2 text-sm focus:border-blue-600 focus:outline-none"
+                      />
+                    </div>
+
+                    <div>
+                      <label className="mb-1 block text-xs font-semibold text-slate-700">
+                        Situação
+                      </label>
+                      <select
+                        value={tagDraft.status}
+                        onChange={(e) =>
+                          setTagDraft((d) => ({ ...d, status: e.target.value as StageStatus }))
+                        }
+                        className="w-full rounded-lg border border-slate-200 bg-white px-3 py-2 text-sm focus:border-blue-600 focus:outline-none"
+                      >
+                        {Object.entries(STATUS_LABELS).map(([k, lbl]) => (
+                          <option key={k} value={k}>
+                            {lbl}
+                          </option>
+                        ))}
+                      </select>
+                    </div>
+
+                    <div>
+                      <label className="mb-1 block text-xs font-semibold text-slate-700">
+                        Unidade
+                      </label>
+                      <select
+                        value={tagDraft.unidade}
+                        onChange={(e) =>
+                          setTagDraft((d) => ({ ...d, unidade: e.target.value as UnitMeasure }))
+                        }
+                        className="w-full rounded-lg border border-slate-200 bg-white px-3 py-2 text-sm focus:border-blue-600 focus:outline-none"
+                      >
+                        {UNITS.map((u) => (
+                          <option key={u} value={u}>
+                            {u}
+                          </option>
+                        ))}
+                      </select>
+                    </div>
+
+                    <div>
+                      <label className="mb-1 block text-xs font-semibold text-slate-700">
+                        Metragem Prevista
+                      </label>
+                      <input
+                        type="number"
+                        step="0.01"
+                        min="0"
+                        required
+                        value={tagDraft.metragemPrevista}
+                        onChange={(e) =>
+                          setTagDraft((d) => ({ ...d, metragemPrevista: e.target.value }))
+                        }
+                        className="w-full rounded-lg border border-slate-200 bg-white px-3 py-2 text-sm font-mono tabular-nums focus:border-blue-600 focus:outline-none"
+                      />
+                    </div>
+
+                    <div>
+                      <label className="mb-1 block text-xs font-semibold text-slate-700">
+                        Executada
+                      </label>
+                      <input
+                        type="number"
+                        step="0.01"
+                        min="0"
+                        value={tagDraft.metragemExecutada}
+                        onChange={(e) =>
+                          setTagDraft((d) => ({ ...d, metragemExecutada: e.target.value }))
+                        }
+                        className="w-full rounded-lg border border-slate-200 bg-white px-3 py-2 text-sm font-mono tabular-nums focus:border-blue-600 focus:outline-none"
+                      />
+                    </div>
+
+                    {canSeeFinance && (
+                      <div>
+                        <label className="mb-1 block text-xs font-semibold text-slate-700">
+                          Valor Orçado (R$)
+                        </label>
+                        <input
+                          type="number"
+                          step="0.01"
+                          min="0"
+                          value={tagDraft.valorOrcado}
+                          onChange={(e) =>
+                            setTagDraft((d) => ({ ...d, valorOrcado: e.target.value }))
+                          }
+                          className="w-full rounded-lg border border-slate-200 bg-white px-3 py-2 text-sm font-mono tabular-nums focus:border-blue-600 focus:outline-none"
+                        />
                       </div>
-                      <div className="col-span-8 relative h-7 rounded bg-slate-100">
-                        <div
-                          className={`absolute top-1 bottom-1 rounded overflow-hidden border ${
-                            isOverdue
-                              ? 'border-red-300 bg-red-100'
-                              : etp.status === 'concluida'
-                                ? 'border-emerald-300 bg-emerald-100'
-                                : 'border-blue-300 bg-blue-100'
-                          }`}
-                          style={{ left: `${leftPct}%`, width: `${widthPct}%` }}
-                          title={`${etp.nome}: ${formatDateBR(etp.dataInicio)} até ${formatDateBR(etp.dataFim)}`}
+                    )}
+
+                    <div>
+                      <label className="mb-1 block text-xs font-semibold text-slate-700">
+                        Previsão Início
+                      </label>
+                      <input
+                        type="date"
+                        value={tagDraft.dataInicio}
+                        onChange={(e) =>
+                          setTagDraft((d) => ({ ...d, dataInicio: e.target.value }))
+                        }
+                        className="w-full rounded-lg border border-slate-200 bg-white px-3 py-2 text-sm tabular-nums focus:border-blue-600 focus:outline-none"
+                      />
+                    </div>
+
+                    <div>
+                      <label className="mb-1 block text-xs font-semibold text-slate-700">
+                        Previsão Término
+                      </label>
+                      <input
+                        type="date"
+                        value={tagDraft.dataFim}
+                        onChange={(e) =>
+                          setTagDraft((d) => ({ ...d, dataFim: e.target.value }))
+                        }
+                        className="w-full rounded-lg border border-slate-200 bg-white px-3 py-2 text-sm tabular-nums focus:border-blue-600 focus:outline-none"
+                      />
+                    </div>
+
+                    <div>
+                      <label className="mb-1 block text-xs font-semibold text-slate-700">
+                        Data Iniciada (Real)
+                      </label>
+                      <input
+                        type="date"
+                        value={tagDraft.dataRealInicio}
+                        onChange={(e) =>
+                          setTagDraft((d) => ({ ...d, dataRealInicio: e.target.value }))
+                        }
+                        className="w-full rounded-lg border border-slate-200 bg-white px-3 py-2 text-sm tabular-nums focus:border-blue-600 focus:outline-none"
+                      />
+                    </div>
+
+                    <div>
+                      <label className="mb-1 block text-xs font-semibold text-slate-700">
+                        Data Acabada (Real)
+                      </label>
+                      <input
+                        type="date"
+                        value={tagDraft.dataRealFim}
+                        onChange={(e) =>
+                          setTagDraft((d) => ({ ...d, dataRealFim: e.target.value }))
+                        }
+                        className="w-full rounded-lg border border-slate-200 bg-white px-3 py-2 text-sm tabular-nums focus:border-blue-600 focus:outline-none"
+                      />
+                    </div>
+                  </div>
+                </form>
+              )}
+
+              {/* Maximized Stage Hero Header */}
+              <div className="space-y-4">
+                <div className="flex flex-col gap-4 md:flex-row md:items-end md:justify-between">
+                  <div className="space-y-1.5">
+                    <div className="flex flex-wrap items-center gap-2 text-xs font-medium text-slate-500">
+                      <span className="text-blue-700 font-semibold">
+                        Etapa {maximizedIndex >= 0 ? maximizedIndex + 1 : 1} de {maximizedNavList.length || project.etapas.length}
+                      </span>
+                      <span aria-hidden="true">·</span>
+                      <span>{maximizedEtapa.responsavel || 'Sem responsável definido'}</span>
+                      <span aria-hidden="true">·</span>
+                      <span
+                        className={`font-semibold ${
+                          isOverdue
+                            ? 'text-red-600'
+                            : maximizedEtapa.status === 'concluida'
+                              ? 'text-emerald-700'
+                              : maximizedEtapa.status === 'em_andamento'
+                                ? 'text-blue-700'
+                                : 'text-slate-600'
+                        }`}
+                      >
+                        {isOverdue && maximizedEtapa.status !== 'concluida'
+                          ? 'Atrasada'
+                          : STATUS_LABELS[maximizedEtapa.status]}
+                      </span>
+                    </div>
+
+                    <h2 className="text-2xl sm:text-3xl font-bold tracking-tight text-slate-900">
+                      {maximizedEtapa.nome}
+                    </h2>
+                  </div>
+
+                  <div className="flex flex-wrap items-center gap-4">
+                    {canEdit && (
+                      <div>
+                        <label className="sr-only" htmlFor="max-stage-status">
+                          Situação da etapa
+                        </label>
+                        <select
+                          id="max-stage-status"
+                          value={maximizedEtapa.status}
+                          onChange={(e) =>
+                            handleStatusChange(maximizedEtapa, e.target.value as StageStatus)
+                          }
+                          className="rounded-lg border border-slate-200 bg-slate-50 px-3 py-2 text-sm font-semibold text-slate-800 focus:border-blue-600 focus:outline-none"
                         >
-                          <div
-                            className={`h-full transition-all duration-300 ${
-                              isOverdue
-                                ? 'bg-red-600'
-                                : etp.status === 'concluida'
-                                  ? 'bg-emerald-600'
-                                  : 'bg-blue-700'
-                            }`}
-                            style={{ width: `${pctExec}%` }}
-                          />
-                        </div>
+                          {Object.entries(STATUS_LABELS).map(([k, lbl]) => (
+                            <option key={k} value={k}>
+                              {lbl}
+                            </option>
+                          ))}
+                        </select>
+                      </div>
+                    )}
+
+                    <div className="text-right">
+                      <span className="block text-xs font-medium text-slate-500">
+                        Avanço Físico
+                      </span>
+                      <span className="font-mono text-3xl sm:text-4xl font-bold text-blue-700 tabular-nums">
+                        {formatNumber(pct, 1)}%
+                      </span>
+                    </div>
+                  </div>
+                </div>
+
+                {/* High-Visibility Progress Bar */}
+                <div className="h-3.5 w-full overflow-hidden rounded-full bg-slate-200">
+                  <div
+                    className={`h-full transition-all duration-300 ${
+                      isOverdue
+                        ? 'bg-red-600'
+                        : maximizedEtapa.status === 'concluida'
+                          ? 'bg-emerald-600'
+                          : 'bg-blue-700'
+                    }`}
+                    style={{ width: `${pct}%` }}
+                  />
+                </div>
+
+                {/* Clean Summary Strip (hairline divided, no card-in-card clutter) */}
+                <div className="grid grid-cols-2 gap-4 border-y border-slate-200 py-4 sm:grid-cols-4">
+                  <div>
+                    <span className="block text-xs font-medium text-slate-500">Executado</span>
+                    <span className="mt-0.5 block font-mono text-lg font-bold text-slate-900 tabular-nums">
+                      {formatNumber(maximizedEtapa.metragemExecutada)} {maximizedEtapa.unidade}
+                    </span>
+                  </div>
+                  <div>
+                    <span className="block text-xs font-medium text-slate-500">Previsto</span>
+                    <span className="mt-0.5 block font-mono text-lg font-bold text-slate-900 tabular-nums">
+                      {formatNumber(maximizedEtapa.metragemPrevista)} {maximizedEtapa.unidade}
+                    </span>
+                  </div>
+                  <div>
+                    <span className="block text-xs font-medium text-slate-500">Saldo Restante</span>
+                    <span className="mt-0.5 block font-mono text-lg font-bold text-slate-900 tabular-nums">
+                      {formatNumber(remaining)} {maximizedEtapa.unidade}
+                    </span>
+                  </div>
+                  <div>
+                    <span className="block text-xs font-medium text-slate-500">
+                      {canSeeFinance ? 'Orçado / Prazo Previsto' : 'Prazo Previsto'}
+                    </span>
+                    <span className="mt-0.5 block font-mono text-base font-bold text-slate-900 tabular-nums">
+                      {canSeeFinance
+                        ? `R$ ${formatNumber(maximizedEtapa.valorOrcado)}`
+                        : `${formatDateBR(maximizedEtapa.dataInicio)} – ${formatDateBR(maximizedEtapa.dataFim)}`}
+                    </span>
+                    {canSeeFinance && (
+                      <span className="block font-mono text-xs text-slate-500 tabular-nums">
+                        {formatDateBR(maximizedEtapa.dataInicio)} – {formatDateBR(maximizedEtapa.dataFim)}
+                      </span>
+                    )}
+                  </div>
+                </div>
+              </div>
+
+              {/* Day Counter Parameters Section */}
+              <div className="space-y-5">
+                <div className="flex items-center justify-between gap-2">
+                  <div className="flex items-center gap-2">
+                    <Clock className="h-5 w-5 text-blue-700 shrink-0" />
+                    <h3 className="text-base font-bold text-slate-900">
+                      Contagem em Dias da Etapa
+                    </h3>
+                  </div>
+                  <span
+                    className={`text-sm font-semibold ${
+                      dayInfo.state === 'finished'
+                        ? 'text-emerald-700'
+                        : dayInfo.state === 'running'
+                          ? 'text-blue-700'
+                          : 'text-slate-500'
+                    }`}
+                  >
+                    {dayInfo.state === 'finished'
+                      ? 'Finalizada'
+                      : dayInfo.state === 'running'
+                        ? 'Contagem Ativa'
+                        : 'Não iniciada'}
+                  </span>
+                </div>
+
+                <div className="grid grid-cols-1 gap-6 lg:grid-cols-12 lg:items-center">
+                  <div className="rounded-xl bg-slate-50 p-5 space-y-1.5 border border-slate-200 lg:col-span-5">
+                    <p className="font-mono text-4xl font-bold text-slate-900 tabular-nums">
+                      {dayInfo.activeDays !== null ? formatDaysLabel(dayInfo.activeDays) : '0 dias'}
+                    </p>
+                    <p className="text-sm text-slate-600 tabular-nums">
+                      {dayInfo.state === 'finished'
+                        ? `Da data iniciada (${formatDateBR(dayInfo.startRef)}) até a data acabada (${formatDateBR(dayInfo.endRef)})`
+                        : dayInfo.state === 'running'
+                          ? `Contando desde ${formatDateBR(dayInfo.startRef)} até hoje (${formatDateBR(today)})`
+                          : `Inicie a etapa para ativar a contagem diária (prazo previsto: ${
+                              dayInfo.plannedDays !== null
+                                ? formatDaysLabel(dayInfo.plannedDays)
+                                : '—'
+                            })`}
+                    </p>
+                  </div>
+
+                  <div className="space-y-4 lg:col-span-7">
+                    <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
+                      <div>
+                        <label className="mb-1.5 block text-xs font-semibold text-slate-700">
+                          Data Iniciada
+                        </label>
+                        <input
+                          type="date"
+                          disabled={!canEdit}
+                          value={maximizedEtapa.dataRealInicio || ''}
+                          onChange={(e) => {
+                            const nextStart = e.target.value;
+                            onUpdateEtapa(maximizedEtapa.id, {
+                              dataRealInicio: nextStart || undefined,
+                              status:
+                                nextStart && maximizedEtapa.status === 'nao_iniciada'
+                                  ? 'em_andamento'
+                                  : maximizedEtapa.status,
+                            });
+                          }}
+                          className="w-full rounded-lg border border-slate-200 bg-white px-3 py-2.5 text-sm tabular-nums focus:border-blue-600 focus:outline-none disabled:opacity-60"
+                        />
+                      </div>
+                      <div>
+                        <label className="mb-1.5 block text-xs font-semibold text-slate-700">
+                          Data Acabada
+                        </label>
+                        <input
+                          type="date"
+                          disabled={!canEdit}
+                          value={maximizedEtapa.dataRealFim || ''}
+                          onChange={(e) => {
+                            const nextEnd = e.target.value;
+                            onUpdateEtapa(maximizedEtapa.id, {
+                              dataRealFim: nextEnd || undefined,
+                              status: nextEnd
+                                ? 'concluida'
+                                : maximizedEtapa.status === 'concluida'
+                                  ? 'em_andamento'
+                                  : maximizedEtapa.status,
+                            });
+                          }}
+                          className="w-full rounded-lg border border-slate-200 bg-white px-3 py-2.5 text-sm tabular-nums focus:border-blue-600 focus:outline-none disabled:opacity-60"
+                        />
                       </div>
                     </div>
-                  );
-                })}
+
+                    {canEdit && (
+                      <div className="flex flex-wrap items-center gap-2.5">
+                        {!maximizedEtapa.dataRealInicio && (
+                          <button
+                            type="button"
+                            onClick={() => handleStartStageNow(maximizedEtapa)}
+                            className="inline-flex items-center gap-2 rounded-lg bg-blue-700 px-4 py-2.5 text-sm font-semibold text-white hover:bg-blue-800 whitespace-nowrap"
+                          >
+                            <Play className="h-4 w-4" />
+                            Ativar Contagem Hoje
+                          </button>
+                        )}
+                        {maximizedEtapa.dataRealInicio && !maximizedEtapa.dataRealFim && (
+                          <button
+                            type="button"
+                            onClick={() => handleFinishStageNow(maximizedEtapa)}
+                            className="inline-flex items-center gap-2 rounded-lg bg-emerald-700 px-4 py-2.5 text-sm font-semibold text-white hover:bg-emerald-800 whitespace-nowrap"
+                          >
+                            <Flag className="h-4 w-4" />
+                            Finalizar Etapa Hoje
+                          </button>
+                        )}
+                        {maximizedEtapa.dataRealFim && (
+                          <button
+                            type="button"
+                            onClick={() => handleReopenStage(maximizedEtapa)}
+                            className="inline-flex items-center gap-2 rounded-lg border border-slate-200 bg-white px-4 py-2.5 text-sm font-medium text-slate-700 hover:bg-slate-50 whitespace-nowrap"
+                          >
+                            <RotateCcw className="h-4 w-4" />
+                            Reabrir Contagem
+                          </button>
+                        )}
+                        <button
+                          type="button"
+                          onClick={() => handleSaveMaximizedTag()}
+                          className="inline-flex items-center gap-2 rounded-lg bg-blue-700 px-4 py-2.5 text-sm font-semibold text-white hover:bg-blue-800 whitespace-nowrap"
+                        >
+                          <Save className="h-4 w-4" />
+                          {tagSavedFeedback === maximizedEtapa.id ? 'Salvo!' : 'Salvar'}
+                        </button>
+                      </div>
+                    )}
+                  </div>
+                </div>
+              </div>
+            </section>
+          );
+        })()
+      ) : (
+        <>
+          {/* Clickable Stage Tags Section */}
+          <section className="rounded-xl border border-slate-200 bg-white p-5 space-y-4">
+            <div className="flex flex-col gap-1 sm:flex-row sm:items-center sm:justify-between border-b border-slate-100 pb-3">
+              <div>
+                <h2 className="text-sm font-semibold text-slate-900">
+                  Tags das Etapas — Parâmetros & Contagem em Dias
+                </h2>
+                <p className="text-xs text-slate-500">
+                  Clique em qualquer tag abaixo para maximizá-la nesta aba, editar parâmetros e acompanhar os dias
+                </p>
+              </div>
+              <span className="font-mono text-xs font-semibold text-slate-600 tabular-nums shrink-0">
+                {filteredEtapas.length} {filteredEtapas.length === 1 ? 'etapa' : 'etapas'}
+              </span>
+            </div>
+
+            <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4">
+              {filteredEtapas.map((etp) => {
+                const pct =
+                  etp.metragemPrevista > 0
+                    ? Math.min(100, (etp.metragemExecutada / etp.metragemPrevista) * 100)
+                    : etp.status === 'concluida'
+                      ? 100
+                      : 0;
+                const dayInfo = getStageDayInfo(etp);
+
+                return (
+                  <button
+                    key={etp.id}
+                    type="button"
+                    onClick={() => setMaximizedEtapaId(etp.id)}
+                    className="group flex flex-col justify-between gap-2.5 rounded-xl border border-slate-200 bg-slate-50/70 p-4 text-left transition-all hover:border-blue-700 hover:bg-blue-50/50"
+                    title="Clique para maximizar esta etapa"
+                  >
+                    <div className="flex items-start justify-between gap-2 w-full">
+                      <span className="text-xs font-semibold text-slate-900 line-clamp-2 leading-snug">
+                        {etp.nome}
+                      </span>
+                      <div className="flex items-center gap-1.5 shrink-0">
+                        <span className="font-mono text-xs font-bold text-blue-700 tabular-nums">
+                          {formatNumber(pct, 0)}%
+                        </span>
+                        <Maximize2 className="h-3.5 w-3.5 text-slate-400 group-hover:text-blue-700 transition-colors" />
+                      </div>
+                    </div>
+
+                    <div className="h-1.5 w-full overflow-hidden rounded-full bg-slate-200">
+                      <div
+                        className={`h-full transition-all duration-300 ${
+                          etp.status === 'concluida'
+                            ? 'bg-emerald-600'
+                            : etp.status === 'atrasada'
+                              ? 'bg-red-600'
+                              : 'bg-blue-700'
+                        }`}
+                        style={{ width: `${pct}%` }}
+                      />
+                    </div>
+
+                    <div className="flex items-center justify-between gap-2 w-full text-[11px] tabular-nums">
+                      <span
+                        className={`inline-flex items-center gap-1 font-semibold ${
+                          dayInfo.state === 'finished'
+                            ? 'text-emerald-700'
+                            : dayInfo.state === 'running'
+                              ? 'text-blue-700'
+                              : 'text-slate-500'
+                        }`}
+                      >
+                        <Clock className="h-3 w-3 shrink-0" />
+                        {dayInfo.state === 'finished' && dayInfo.activeDays !== null
+                          ? `${formatDaysLabel(dayInfo.activeDays)} (concluída)`
+                          : dayInfo.state === 'running' && dayInfo.activeDays !== null
+                            ? `${formatDaysLabel(dayInfo.activeDays)} em curso`
+                            : dayInfo.plannedDays !== null
+                              ? `Previsto: ${formatDaysLabel(dayInfo.plannedDays)}`
+                              : 'Aguardando início'}
+                      </span>
+
+                      <span className="font-mono text-slate-500 shrink-0">
+                        {STATUS_LABELS[etp.status]}
+                      </span>
+                    </div>
+                  </button>
+                );
+              })}
+            </div>
+          </section>
+
+          {/* Time Charts: X,Y Coordinate Chart & Round Pie Chart */}
+          {(viewMode === 'ambos' || viewMode === 'gantt') && (
+            <section className="grid grid-cols-1 gap-6 xl:grid-cols-12">
+              {/* X,Y Chart (Eixo X: Etapas | Eixo Y: Dias) */}
+              <div className="rounded-xl border border-slate-200 bg-white p-5 sm:p-6 xl:col-span-7 flex flex-col justify-between gap-4">
+                <div className="flex flex-col gap-2 sm:flex-row sm:items-start sm:justify-between border-b border-slate-100 pb-3">
+                  <div>
+                    <h2 className="text-sm font-semibold text-slate-900">
+                      Cronograma do Tempo das Etapas — Gráfico X, Y
+                    </h2>
+                    <p className="text-xs text-slate-500">
+                      Eixo X: Etapas da obra · Eixo Y: Duração em dias (Previsto vs. Real / Em curso)
+                    </p>
+                  </div>
+
+                  <div className="flex flex-wrap items-center gap-3 text-[11px] font-medium text-slate-600 shrink-0">
+                    <span className="inline-flex items-center gap-1.5">
+                      <span className="inline-block h-2.5 w-2.5 rounded-sm bg-slate-300 border border-slate-400" />
+                      Previsto (dias)
+                    </span>
+                    <span className="inline-flex items-center gap-1.5">
+                      <span className="inline-block h-2.5 w-2.5 rounded-full bg-blue-700" />
+                      Real / Em curso (dias)
+                    </span>
+                  </div>
+                </div>
+
+                {stageTimeCharts.items.length === 0 ? (
+                  <p className="py-12 text-center text-xs text-slate-500">
+                    Nenhuma etapa corresponde ao filtro selecionado.
+                  </p>
+                ) : (
+                  (() => {
+                    const items = stageTimeCharts.items;
+                    const maxY = stageTimeCharts.maxYDays;
+                    const svgW = 640;
+                    const svgH = 265;
+                    const padLeft = 48;
+                    const padRight = 18;
+                    const padTop = 18;
+                    const padBottom = 38;
+                    const plotW = svgW - padLeft - padRight;
+                    const plotH = svgH - padTop - padBottom;
+                    const stepW = plotW / Math.max(1, items.length);
+                    const barW = Math.min(18, Math.max(6, stepW * 0.34));
+
+                    const getX = (idx: number) => padLeft + stepW * (idx + 0.5);
+                    const getY = (days: number) => padTop + plotH - (days / maxY) * plotH;
+
+                    const plannedLinePts = items
+                      .map((it, idx) => `${getX(idx)},${getY(it.plannedDays)}`)
+                      .join(' ');
+                    const actualLinePts = items
+                      .map((it, idx) => `${getX(idx)},${getY(it.actualDays)}`)
+                      .join(' ');
+
+                    const activeItem =
+                      items.find((i) => i.etp.id === hoveredChartStageId) ?? items[0];
+
+                    return (
+                      <div className="space-y-3">
+                        {/* Active Stage Readout */}
+                        {activeItem && (
+                          <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-slate-200 bg-slate-50 px-3.5 py-2 text-xs">
+                            <div className="flex items-center gap-2 min-w-0">
+                              <span
+                                className="inline-block h-3 w-3 rounded-sm shrink-0"
+                                style={{ backgroundColor: activeItem.color }}
+                              />
+                              <span className="font-semibold text-slate-900 truncate">
+                                {activeItem.etp.nome}
+                              </span>
+                            </div>
+                            <div className="flex flex-wrap items-center gap-3 font-mono tabular-nums text-slate-700 shrink-0">
+                              <span>
+                                Previsto: <strong>{formatDaysLabel(activeItem.plannedDays)}</strong>
+                              </span>
+                              <span className="text-blue-700">
+                                Real: <strong>{formatDaysLabel(activeItem.actualDays)}</strong>
+                              </span>
+                              <span>
+                                Avanço: <strong>{formatNumber(activeItem.pctExec, 0)}%</strong>
+                              </span>
+                            </div>
+                          </div>
+                        )}
+
+                        <div className="w-full overflow-x-auto">
+                          <svg
+                            viewBox={`0 0 ${svgW} ${svgH}`}
+                            className="w-full min-w-[460px] h-64 overflow-visible select-none"
+                            role="img"
+                            aria-label="Gráfico X,Y do tempo previsto e real das etapas em dias"
+                          >
+                            {/* Horizontal Y Gridlines & Ticks */}
+                            {[0, 0.25, 0.5, 0.75, 1].map((t) => {
+                              const val = Math.round(maxY * (1 - t));
+                              const y = padTop + plotH * t;
+                              return (
+                                <g key={t}>
+                                  <line
+                                    x1={padLeft}
+                                    y1={y}
+                                    x2={svgW - padRight}
+                                    y2={y}
+                                    className="text-slate-200"
+                                    stroke="currentColor"
+                                    strokeWidth="1"
+                                    strokeDasharray={t === 1 ? undefined : '3 3'}
+                                  />
+                                  <text
+                                    x={padLeft - 8}
+                                    y={y + 4}
+                                    textAnchor="end"
+                                    className="fill-current text-slate-500 font-mono text-[10px]"
+                                  >
+                                    {val}d
+                                  </text>
+                                </g>
+                              );
+                            })}
+
+                            {/* Y & X Axis Lines */}
+                            <line
+                              x1={padLeft}
+                              y1={padTop}
+                              x2={padLeft}
+                              y2={padTop + plotH}
+                              className="text-slate-300"
+                              stroke="currentColor"
+                              strokeWidth="1.2"
+                            />
+                            <line
+                              x1={padLeft}
+                              y1={padTop + plotH}
+                              x2={svgW - padRight}
+                              y2={padTop + plotH}
+                              className="text-slate-300"
+                              stroke="currentColor"
+                              strokeWidth="1.2"
+                            />
+
+                            {/* Bars per Stage (Planned & Actual) */}
+                            {items.map((it, idx) => {
+                              const cx = getX(idx);
+                              const yPlanned = getY(it.plannedDays);
+                              const hPlanned = Math.max(0, padTop + plotH - yPlanned);
+                              const yActual = getY(it.actualDays);
+                              const hActual = Math.max(0, padTop + plotH - yActual);
+                              const isHovered = activeItem?.etp.id === it.etp.id;
+
+                              return (
+                                <g key={it.etp.id}>
+                                  {isHovered && (
+                                    <rect
+                                      x={cx - stepW / 2}
+                                      y={padTop}
+                                      width={stepW}
+                                      height={plotH}
+                                      fill="#1d4ed8"
+                                      fillOpacity={0.06}
+                                    />
+                                  )}
+                                  {/* Planned Bar */}
+                                  <rect
+                                    x={cx - barW - 1}
+                                    y={yPlanned}
+                                    width={barW}
+                                    height={hPlanned}
+                                    rx={2}
+                                    fill="#cbd5e1"
+                                  />
+                                  {/* Actual Bar */}
+                                  <rect
+                                    x={cx + 1}
+                                    y={yActual}
+                                    width={barW}
+                                    height={hActual}
+                                    rx={2}
+                                    fill={it.color}
+                                  />
+                                  {/* X-Axis Stage Code */}
+                                  <text
+                                    x={cx}
+                                    y={padTop + plotH + 16}
+                                    textAnchor="middle"
+                                    className={`font-mono text-[10px] ${
+                                      isHovered
+                                        ? 'fill-current text-blue-700 font-bold'
+                                        : 'fill-current text-slate-500'
+                                    }`}
+                                  >
+                                    {it.shortCode}
+                                  </text>
+                                </g>
+                              );
+                            })}
+
+                            {/* Planned X,Y Dashed Polyline */}
+                            {items.length > 1 && (
+                              <polyline
+                                fill="none"
+                                stroke="#64748b"
+                                strokeWidth="1.5"
+                                strokeDasharray="4 3"
+                                points={plannedLinePts}
+                              />
+                            )}
+
+                            {/* Actual X,Y Solid Polyline */}
+                            {items.length > 1 && (
+                              <polyline
+                                fill="none"
+                                stroke="#1d4ed8"
+                                strokeWidth="2.2"
+                                points={actualLinePts}
+                              />
+                            )}
+
+                            {/* Data Points & Hit Targets */}
+                            {items.map((it, idx) => {
+                              const cx = getX(idx);
+                              const cyActual = getY(it.actualDays);
+                              const cyPlanned = getY(it.plannedDays);
+                              const isHovered = activeItem?.etp.id === it.etp.id;
+
+                              return (
+                                <g
+                                  key={`pt-${it.etp.id}`}
+                                  className="cursor-pointer"
+                                  onMouseEnter={() => setHoveredChartStageId(it.etp.id)}
+                                  onClick={() => setMaximizedEtapaId(it.etp.id)}
+                                >
+                                  <circle
+                                    cx={cx}
+                                    cy={cyPlanned}
+                                    r={isHovered ? 4 : 2.5}
+                                    fill="#64748b"
+                                  />
+                                  <circle
+                                    cx={cx}
+                                    cy={cyActual}
+                                    r={isHovered ? 5.5 : 3.5}
+                                    fill="#1d4ed8"
+                                    stroke="#ffffff"
+                                    strokeWidth="1.5"
+                                  />
+                                  <rect
+                                    x={cx - stepW / 2}
+                                    y={padTop}
+                                    width={stepW}
+                                    height={plotH + 22}
+                                    fill="transparent"
+                                  >
+                                    <title>
+                                      {`${it.etp.nome} — Previsto: ${formatDaysLabel(it.plannedDays)} | Real: ${formatDaysLabel(it.actualDays)} (clique para abrir)`}
+                                    </title>
+                                  </rect>
+                                </g>
+                              );
+                            })}
+
+                            {/* Axis Captions */}
+                            <text
+                              x={padLeft + plotW / 2}
+                              y={svgH - 4}
+                              textAnchor="middle"
+                              className="fill-current text-slate-500 text-[10px] font-semibold"
+                            >
+                              Eixo X — Etapas da Obra (clique no ponto para abrir)
+                            </text>
+                          </svg>
+                        </div>
+                      </div>
+                    );
+                  })()
+                )}
+              </div>
+
+              {/* Round Pie / Slice Chart (Gráfico Redondo de Fatias) */}
+              <div className="rounded-xl border border-slate-200 bg-white p-5 sm:p-6 xl:col-span-5 flex flex-col justify-between gap-4">
+                <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-100 pb-3">
+                  <div>
+                    <h2 className="text-sm font-semibold text-slate-900">
+                      Tempo por Etapa — Gráfico de Fatias
+                    </h2>
+                    <p className="text-xs text-slate-500">
+                      Proporção de dias de cada etapa no tempo total
+                    </p>
+                  </div>
+
+                  <div className="inline-flex items-center rounded-lg border border-slate-200 bg-slate-100 p-0.5 shrink-0">
+                    <button
+                      type="button"
+                      onClick={() => setPieMetric('previsto')}
+                      className={`rounded-md px-2.5 py-1 text-[11px] font-semibold transition-colors whitespace-nowrap ${
+                        pieMetric === 'previsto'
+                          ? 'bg-white text-slate-900 shadow-sm'
+                          : 'text-slate-600 hover:text-slate-900'
+                      }`}
+                    >
+                      Previsto
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setPieMetric('real')}
+                      className={`rounded-md px-2.5 py-1 text-[11px] font-semibold transition-colors whitespace-nowrap ${
+                        pieMetric === 'real'
+                          ? 'bg-white text-slate-900 shadow-sm'
+                          : 'text-slate-600 hover:text-slate-900'
+                      }`}
+                    >
+                      Real
+                    </button>
+                  </div>
+                </div>
+
+                {stageTimeCharts.pieSlices.length === 0 ? (
+                  <div className="flex flex-col items-center justify-center py-12 text-center gap-3">
+                    <p className="text-xs text-slate-500 max-w-xs">
+                      {pieMetric === 'real'
+                        ? 'Nenhuma etapa possui contagem de dias reais iniciada ainda.'
+                        : 'Defina as datas de início e término das etapas para visualizar as fatias.'}
+                    </p>
+                    {pieMetric === 'real' && (
+                      <button
+                        type="button"
+                        onClick={() => setPieMetric('previsto')}
+                        className="rounded-lg border border-slate-200 bg-slate-50 px-3 py-1.5 text-xs font-semibold text-slate-700 hover:bg-slate-100"
+                      >
+                        Ver Tempo Previsto
+                      </button>
+                    )}
+                  </div>
+                ) : (
+                  <div className="grid grid-cols-1 gap-4 sm:grid-cols-12 items-center">
+                    {/* Round Pie SVG */}
+                    <div className="sm:col-span-6 flex flex-col items-center justify-center">
+                      <svg
+                        viewBox="0 0 220 220"
+                        className="w-52 h-52 overflow-visible select-none"
+                        role="img"
+                        aria-label="Gráfico redondo de fatias do tempo das etapas"
+                      >
+                        {stageTimeCharts.pieSlices.length === 1 ? (
+                          <circle
+                            cx={110}
+                            cy={110}
+                            r={96}
+                            fill={stageTimeCharts.pieSlices[0].color}
+                            stroke="#ffffff"
+                            strokeWidth="2"
+                            className="cursor-pointer"
+                            onClick={() =>
+                              setMaximizedEtapaId(stageTimeCharts.pieSlices[0].etp.id)
+                            }
+                          />
+                        ) : (
+                          stageTimeCharts.pieSlices.map((slice) => {
+                            const isHovered = hoveredChartStageId === slice.etp.id;
+                            const midAngle = (slice.startAngle + slice.endAngle) / 2;
+                            const midRad = ((midAngle - 90) * Math.PI) / 180;
+                            const offset = isHovered ? 6 : 0;
+                            const tx = Math.cos(midRad) * offset;
+                            const ty = Math.sin(midRad) * offset;
+
+                            return (
+                              <path
+                                key={slice.etp.id}
+                                d={describePieSlice(
+                                  110,
+                                  110,
+                                  96,
+                                  slice.startAngle,
+                                  slice.endAngle
+                                )}
+                                fill={slice.color}
+                                stroke="#ffffff"
+                                strokeWidth="1.5"
+                                opacity={
+                                  hoveredChartStageId && !isHovered ? 0.65 : 1
+                                }
+                                transform={`translate(${tx}, ${ty})`}
+                                className="cursor-pointer transition-all duration-150"
+                                onMouseEnter={() => setHoveredChartStageId(slice.etp.id)}
+                                onClick={() => setMaximizedEtapaId(slice.etp.id)}
+                              >
+                                <title>
+                                  {`${slice.etp.nome}: ${formatDaysLabel(slice.pieValue)} (${formatNumber(slice.pctOfTime, 1)}%)`}
+                                </title>
+                              </path>
+                            );
+                          })
+                        )}
+                      </svg>
+                      <p className="mt-1 font-mono text-xs font-semibold text-slate-700 tabular-nums">
+                        Total ({pieMetric === 'previsto' ? 'Previsto' : 'Real'}):{' '}
+                        {formatDaysLabel(stageTimeCharts.pieTotal)}
+                      </p>
+                    </div>
+
+                    {/* Slice Legend List */}
+                    <div className="sm:col-span-6 max-h-60 overflow-y-auto divide-y divide-slate-100 pr-1">
+                      {stageTimeCharts.pieSlices.map((slice) => {
+                        const isHovered = hoveredChartStageId === slice.etp.id;
+                        return (
+                          <button
+                            key={slice.etp.id}
+                            type="button"
+                            onMouseEnter={() => setHoveredChartStageId(slice.etp.id)}
+                            onClick={() => setMaximizedEtapaId(slice.etp.id)}
+                            className={`flex w-full items-center justify-between gap-2 py-2 px-1.5 text-left text-xs rounded transition-colors ${
+                              isHovered ? 'bg-blue-50/70' : 'hover:bg-slate-50'
+                            }`}
+                          >
+                            <span className="flex items-center gap-2 min-w-0">
+                              <span
+                                className="h-2.5 w-2.5 rounded-sm shrink-0"
+                                style={{ backgroundColor: slice.color }}
+                              />
+                              <span className="truncate font-medium text-slate-800">
+                                {slice.etp.nome}
+                              </span>
+                            </span>
+                            <span className="font-mono text-[11px] font-semibold text-slate-700 tabular-nums whitespace-nowrap shrink-0">
+                              {slice.pieValue}d ({formatNumber(slice.pctOfTime, 0)}%)
+                            </span>
+                          </button>
+                        );
+                      })}
+                    </div>
+                  </div>
+                )}
               </div>
             </section>
           )}
@@ -343,7 +1688,7 @@ export const CronogramaView: React.FC<CronogramaViewProps> = ({
                   <thead>
                     <tr className="border-b border-slate-200 bg-slate-50 text-slate-600">
                       <th className="px-4 py-3 font-semibold">Etapa</th>
-                      <th className="px-4 py-3 font-semibold">Prazo</th>
+                      <th className="px-4 py-3 font-semibold">Prazo & Contagem</th>
                       <th className="px-4 py-3 font-semibold text-right">Previsto</th>
                       <th className="px-4 py-3 font-semibold text-right">Apontado</th>
                       <th className="px-4 py-3 font-semibold text-right">Avanço</th>
@@ -365,17 +1710,44 @@ export const CronogramaView: React.FC<CronogramaViewProps> = ({
                       const isOverdue =
                         etp.status === 'atrasada' ||
                         (etp.dataFim && etp.dataFim < todayISO() && etp.status !== 'concluida');
+                      const dayInfo = getStageDayInfo(etp);
 
                       return (
                         <tr key={etp.id} className="hover:bg-slate-50/80 transition-colors">
                           <td className="px-4 py-3">
-                            <p className="font-semibold text-slate-900">{etp.nome}</p>
+                            <button
+                              type="button"
+                              onClick={() => setMaximizedEtapaId(etp.id)}
+                              className="text-left font-semibold text-slate-900 hover:text-blue-700 hover:underline"
+                              title="Maximizar esta etapa"
+                            >
+                              {etp.nome}
+                            </button>
                             <p className="text-[11px] text-slate-500">
                               {etp.responsavel || 'Sem responsável definido'}
                             </p>
                           </td>
                           <td className="px-4 py-3 font-mono text-slate-600 tabular-nums whitespace-nowrap">
-                            {formatDateBR(etp.dataInicio)} – {formatDateBR(etp.dataFim)}
+                            <div>
+                              {formatDateBR(etp.dataInicio)} – {formatDateBR(etp.dataFim)}
+                            </div>
+                            <div className="mt-0.5 text-[11px] font-semibold">
+                              {dayInfo.state === 'finished' && dayInfo.activeDays !== null ? (
+                                <span className="inline-flex items-center gap-1 text-emerald-700">
+                                  <CheckCircle2 className="h-3 w-3" />
+                                  {formatDaysLabel(dayInfo.activeDays)} ({formatDateBR(dayInfo.startRef)} → {formatDateBR(dayInfo.endRef)})
+                                </span>
+                              ) : dayInfo.state === 'running' && dayInfo.activeDays !== null ? (
+                                <span className="inline-flex items-center gap-1 text-blue-700">
+                                  <Clock className="h-3 w-3" />
+                                  {formatDaysLabel(dayInfo.activeDays)} em curso
+                                </span>
+                              ) : (
+                                <span className="text-slate-500">
+                                  Previsto: {dayInfo.plannedDays !== null ? formatDaysLabel(dayInfo.plannedDays) : '—'}
+                                </span>
+                              )}
+                            </div>
                           </td>
                           <td className="px-4 py-3 text-right font-mono text-slate-700 tabular-nums whitespace-nowrap">
                             {canEdit ? (
@@ -450,9 +1822,7 @@ export const CronogramaView: React.FC<CronogramaViewProps> = ({
                               <select
                                 value={etp.status}
                                 onChange={(e) =>
-                                  onUpdateEtapa(etp.id, {
-                                    status: e.target.value as StageStatus,
-                                  })
+                                  handleStatusChange(etp, e.target.value as StageStatus)
                                 }
                                 className={`rounded border border-slate-200 bg-white px-2 py-1 text-xs font-medium ${
                                   isOverdue
@@ -544,7 +1914,7 @@ export const CronogramaView: React.FC<CronogramaViewProps> = ({
           role="dialog"
           aria-modal="true"
         >
-          <div className="w-full max-w-lg rounded-xl border border-slate-200 bg-white shadow-xl">
+          <div className="max-h-[90vh] w-full max-w-lg overflow-y-auto rounded-xl border border-slate-200 bg-white shadow-xl">
             <div className="flex items-center justify-between border-b border-slate-200 px-6 py-4">
               <h3 className="text-base font-semibold text-slate-900">
                 {editingEtapa ? 'Editar Etapa da Obra' : 'Nova Etapa Editável'}
@@ -650,7 +2020,9 @@ export const CronogramaView: React.FC<CronogramaViewProps> = ({
 
               <div className="grid grid-cols-2 gap-3">
                 <div>
-                  <label className="mb-1 block text-xs font-medium text-slate-700">Data Início</label>
+                  <label className="mb-1 block text-xs font-medium text-slate-700">
+                    Previsão Início
+                  </label>
                   <input
                     type="date"
                     value={dataInicio}
@@ -659,11 +2031,38 @@ export const CronogramaView: React.FC<CronogramaViewProps> = ({
                   />
                 </div>
                 <div>
-                  <label className="mb-1 block text-xs font-medium text-slate-700">Data Término</label>
+                  <label className="mb-1 block text-xs font-medium text-slate-700">
+                    Previsão Término
+                  </label>
                   <input
                     type="date"
                     value={dataFim}
                     onChange={(e) => setDataFim(e.target.value)}
+                    className="w-full rounded-lg border border-slate-200 px-3 py-2 text-sm tabular-nums focus:border-blue-600 focus:outline-none"
+                  />
+                </div>
+              </div>
+
+              <div className="grid grid-cols-2 gap-3">
+                <div>
+                  <label className="mb-1 block text-xs font-medium text-slate-700">
+                    Data Real Iniciada
+                  </label>
+                  <input
+                    type="date"
+                    value={dataRealInicio}
+                    onChange={(e) => setDataRealInicio(e.target.value)}
+                    className="w-full rounded-lg border border-slate-200 px-3 py-2 text-sm tabular-nums focus:border-blue-600 focus:outline-none"
+                  />
+                </div>
+                <div>
+                  <label className="mb-1 block text-xs font-medium text-slate-700">
+                    Data Real Acabada
+                  </label>
+                  <input
+                    type="date"
+                    value={dataRealFim}
+                    onChange={(e) => setDataRealFim(e.target.value)}
                     className="w-full rounded-lg border border-slate-200 px-3 py-2 text-sm tabular-nums focus:border-blue-600 focus:outline-none"
                   />
                 </div>

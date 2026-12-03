@@ -214,9 +214,14 @@ export function App() {
         return (
           <DiarioView
             project={store.activeProject}
+            activeRole={store.activeRole}
             canRegister={store.hasPermission('registrarDiario')}
             onAddDiario={store.addDiario}
+            onUpdateDiario={store.updateDiario}
             onDeleteDiario={store.deleteDiario}
+            onToggleGestorOnlyEdit={(enabled) =>
+              store.updateProjectDetails({ apenasGestorEditaDiario: enabled })
+            }
             onOpenWhatsApp={(msg) => openWhatsApp(msg)}
             onRequestSignature={(doc) => {
               store.addAssinaturaDoc(doc);
@@ -328,6 +333,9 @@ export function App() {
             activeRole={store.activeRole}
             permissions={store.permissions}
             onTogglePermission={store.togglePermission}
+            onToggleGestorOnlyDiario={(enabled) =>
+              store.updateProjectDetails({ apenasGestorEditaDiario: enabled })
+            }
             onResetPermissions={store.resetPermissions}
             onUpdatePushPrefs={store.updatePushPreferences}
             onTestPush={store.triggerBrowserPush}
@@ -345,6 +353,11 @@ export function App() {
             gestorAccount={store.gestorAccount}
             appSettings={store.appSettings}
             deviceProfile={deviceProfile}
+            supabaseStatus={store.supabaseStatus}
+            onTestSupabase={store.refreshSupabaseHealth}
+            onSyncSupabaseNow={store.syncNowToSupabase}
+            onSupabaseLogin={store.login}
+            onSupabaseRegister={store.registerSupabaseAccount}
             onUpdateUserProfile={store.updateUserProfile}
             onChangeOwnPassword={store.changeOwnPassword}
             onUpdateGestorAccount={store.updateGestorAccount}
@@ -546,7 +559,6 @@ export function App() {
         className="maisobra-shell min-h-dvh bg-slate-50 text-slate-900"
       >
         <LoginView
-          projectName={store.activeProject.nome}
           projects={store.allProjects}
           gestorAccount={store.gestorAccount}
           language={lang}

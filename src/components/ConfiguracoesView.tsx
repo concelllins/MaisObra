@@ -1,11 +1,14 @@
 import React, { useEffect, useState } from 'react';
 import {
+  AlertTriangle,
   Archive,
   ArchiveRestore,
   Building2,
   Camera,
   Check,
+  CheckCircle2,
   Copy,
+  Database,
   Eye,
   EyeOff,
   Globe,
@@ -39,6 +42,8 @@ import {
 import { ROLE_LABELS_I18N, UI_COPY } from '../utils/i18n';
 import { formatCurrency, formatNumber } from '../utils/format';
 import { DeviceProfile, getDeviceLabel } from '../hooks/useDeviceProfile';
+import { SupabaseCloudStatus } from '../store/useObraStore';
+import { SUPABASE_SCHEMA_SQL, SupabaseHealthResult, SupabaseSyncResult } from '../lib/supabaseRepository';
 
 interface ConfiguracoesViewProps {
   project: ObraProject;
@@ -50,6 +55,19 @@ interface ConfiguracoesViewProps {
   gestorAccount: AuthAccount;
   appSettings: AppSettings;
   deviceProfile: DeviceProfile;
+  supabaseStatus: SupabaseCloudStatus;
+  onTestSupabase: () => Promise<SupabaseHealthResult>;
+  onSyncSupabaseNow: () => Promise<SupabaseSyncResult>;
+  onSupabaseLogin: (
+    identifier: string,
+    password: string,
+    expectedRole?: UserRole
+  ) => Promise<{ ok: boolean; error?: string; role?: UserRole; projectId?: string }>;
+  onSupabaseRegister: (
+    fullName: string,
+    email: string,
+    password: string
+  ) => Promise<{ ok: boolean; needsEmailConfirm?: boolean; error?: string }>;
   onUpdateUserProfile: (patch: Partial<UserProfile>) => void;
   onChangeOwnPassword: (currentPassword: string, newPassword: string) => { ok: boolean; error?: string };
   onUpdateGestorAccount: (patch: Partial<AuthAccount>) => void;
@@ -151,6 +169,11 @@ export const ConfiguracoesView: React.FC<ConfiguracoesViewProps> = ({
   gestorAccount,
   appSettings,
   deviceProfile,
+  supabaseStatus,
+  onTestSupabase,
+  onSyncSupabaseNow,
+  onSupabaseLogin,
+  onSupabaseRegister,
   onUpdateUserProfile,
   onChangeOwnPassword,
   onUpdateGestorAccount,
@@ -171,6 +194,106 @@ export const ConfiguracoesView: React.FC<ConfiguracoesViewProps> = ({
   const archivedProjects = projects.filter((p) => p.arquivada);
   const isGestor = loggedInRole === 'gestor';
   const canEditProjectSummary = isGestor || loggedInRole === 'construtor';
+
+  // Supabase cloud setup & manual sync controls
+  const [sbBusy, setSbBusy] = useState(false);
+  const [sbFeedback, setSbFeedback] = useState<{ type: 'ok' | 'err'; text: string } | null>(null);
+  const [copiedSql, setCopiedSql] = useState(false);
+  const [showSqlPreview, setShowSqlPreview] = useState(false);
+  const [sbAuthMode, setSbAuthMode] = useState<'login' | 'register'>('login');
+  const [sbName, setSbName] = useState(userProfile.nome || '');
+  const [sbEmail, setSbEmail] = useState(userProfile.email || '');
+  const [sbPassword, setSbPassword] = useState('');
+
+  const handleTestSupabaseConnection = async () => {
+    setSbBusy(true);
+    setSbFeedback(null);
+    try {
+      const res = await onTestSupabase();
+      if (!res.configured) {
+        setSbFeedback({ type: 'err', text: res.error || 'Supabase não configurado.' });
+      } else if (!res.tablesReady) {
+        setSbFeedback({
+          type: 'err',
+          text:
+            res.error ||
+            'Conectado ao projeto Supabase, mas as tabelas workspace_state e obras ainda precisam ser criadas via SQL.',
+        });
+      } else {
+        setSbFeedback({
+          type: 'ok',
+          text: 'Conexão confirmada! Banco de dados e tabelas do Supabase prontos.',
+        });
+      }
+    } finally {
+      setSbBusy(false);
+    }
+  };
+
+  const handleManualSupabaseSync = async () => {
+    setSbBusy(true);
+    setSbFeedback(null);
+    try {
+      const res = await onSyncSupabaseNow();
+      if (res.ok) {
+        setSbFeedback({
+          type: 'ok',
+          text: 'Obras e configurações sincronizadas com o Supabase!',
+        });
+      } else {
+        setSbFeedback({
+          type: 'err',
+          text: res.error || 'Não foi possível sincronizar agora.',
+        });
+      }
+    } finally {
+      setSbBusy(false);
+    }
+  };
+
+  const handleCopySchemaSql = () => {
+    if (typeof navigator !== 'undefined' && navigator.clipboard) {
+      navigator.clipboard.writeText(SUPABASE_SCHEMA_SQL).catch(() => {});
+      setCopiedSql(true);
+      setTimeout(() => setCopiedSql(false), 2500);
+    }
+  };
+
+  const handleSupabaseConnectAccount = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setSbBusy(true);
+    setSbFeedback(null);
+    try {
+      if (sbAuthMode === 'register') {
+        const res = await onSupabaseRegister(sbName.trim() || 'Gestor', sbEmail, sbPassword);
+        if (!res.ok) {
+          setSbFeedback({ type: 'err', text: res.error || 'Erro ao criar conta no Supabase.' });
+        } else if (res.needsEmailConfirm) {
+          setSbFeedback({
+            type: 'ok',
+            text: 'Conta criada! Confirme o e-mail enviado pelo Supabase e depois entre por aqui.',
+          });
+          setSbAuthMode('login');
+        } else {
+          setSbFeedback({
+            type: 'ok',
+            text: 'Conta conectada ao Supabase e dados sincronizados!',
+          });
+          setSbPassword('');
+        }
+      } else {
+        const res = await onSupabaseLogin(sbEmail, sbPassword, 'gestor');
+        if (!res.ok) {
+          setSbFeedback({ type: 'err', text: res.error || 'Falha ao entrar no Supabase.' });
+        } else {
+          setSbFeedback({ type: 'ok', text: 'Conectado ao Supabase com sucesso!' });
+          setSbPassword('');
+        }
+      }
+    } finally {
+      setSbBusy(false);
+    }
+  };
 
   // Self password change state (for all logged-in portals)
   const [currPass, setCurrPass] = useState('');
@@ -364,15 +487,254 @@ export const ConfiguracoesView: React.FC<ConfiguracoesViewProps> = ({
           <h1 className="text-xl font-bold text-slate-900">{copy.settingsTitle}</h1>
           <p className="text-xs text-slate-500">{copy.settingsSubtitle}</p>
         </div>
-        <button
-          type="button"
-          onClick={onResetAppSettings}
-          className="inline-flex items-center gap-1.5 rounded-lg border border-slate-200 bg-white px-3.5 py-2 text-xs font-medium text-slate-700 hover:bg-slate-50 whitespace-nowrap shrink-0"
-        >
-          <RotateCcw className="h-3.5 w-3.5" />
-          {copy.resetDefaults}
-        </button>
+        <div className="flex flex-wrap items-center gap-2 shrink-0">
+          {isGestor && (
+            <button
+              type="button"
+              disabled={sbBusy}
+              onClick={() => void handleTestSupabaseConnection()}
+              className="inline-flex items-center gap-1.5 rounded-lg border border-blue-200 bg-blue-50 px-3.5 py-2 text-xs font-semibold text-blue-800 hover:bg-blue-100 disabled:opacity-60 whitespace-nowrap shrink-0"
+            >
+              <RefreshCw className={`h-3.5 w-3.5 ${sbBusy ? 'animate-spin' : ''}`} />
+              Testar Conexão Supabase
+            </button>
+          )}
+          <button
+            type="button"
+            onClick={onResetAppSettings}
+            className="inline-flex items-center gap-1.5 rounded-lg border border-slate-200 bg-white px-3.5 py-2 text-xs font-medium text-slate-700 hover:bg-slate-50 whitespace-nowrap shrink-0"
+          >
+            <RotateCcw className="h-3.5 w-3.5" />
+            {copy.resetDefaults}
+          </button>
+        </div>
       </div>
+
+      {/* Banco de Dados na Nuvem (Supabase) — Logo no Topo para Gestor */}
+      {isGestor && (
+        <section className="rounded-xl border border-slate-200 bg-white p-6 space-y-5">
+          <div className="flex flex-col gap-3 border-b border-slate-100 pb-4 sm:flex-row sm:items-center sm:justify-between">
+            <div className="flex items-start gap-3">
+              <Database className="mt-0.5 h-5 w-5 text-blue-700 shrink-0" />
+              <div>
+                <h2 className="text-sm font-semibold text-slate-900">
+                  Banco de Dados na Nuvem (Supabase)
+                </h2>
+                <p className="text-xs text-slate-500">
+                  Sincronização automática das obras, cronogramas, finanças e configurações em PostgreSQL
+                </p>
+              </div>
+            </div>
+
+            <div className="flex flex-wrap items-center gap-2 shrink-0">
+              <button
+                type="button"
+                disabled={sbBusy}
+                onClick={() => void handleTestSupabaseConnection()}
+                className="inline-flex items-center gap-1.5 rounded-lg border border-slate-200 bg-white px-3.5 py-2 text-xs font-medium text-slate-700 hover:bg-slate-50 disabled:opacity-60 whitespace-nowrap"
+              >
+                <RefreshCw className={`h-3.5 w-3.5 ${sbBusy ? 'animate-spin' : ''}`} />
+                Testar Conexão
+              </button>
+              <button
+                type="button"
+                disabled={sbBusy || !supabaseStatus.configured}
+                onClick={() => void handleManualSupabaseSync()}
+                className="inline-flex items-center gap-1.5 rounded-lg bg-blue-700 px-3.5 py-2 text-xs font-semibold text-white hover:bg-blue-800 disabled:opacity-60 whitespace-nowrap"
+              >
+                <Database className="h-3.5 w-3.5" />
+                Sincronizar Agora
+              </button>
+            </div>
+          </div>
+
+          {/* Connection Summary Grid */}
+          <div className="grid grid-cols-1 gap-4 sm:grid-cols-3">
+            <div className="rounded-lg border border-slate-200 bg-slate-50 p-3.5 space-y-1">
+              <span className="block text-[11px] font-medium text-slate-500">Projeto Conectado</span>
+              <p className="font-mono text-xs font-semibold text-slate-900 break-all">
+                {supabaseStatus.url || 'Não configurado'}
+              </p>
+            </div>
+
+            <div className="rounded-lg border border-slate-200 bg-slate-50 p-3.5 space-y-1">
+              <span className="block text-[11px] font-medium text-slate-500">Tabelas no Supabase</span>
+              {supabaseStatus.tablesReady === true ? (
+                <p className="inline-flex items-center gap-1.5 text-xs font-semibold text-emerald-700">
+                  <CheckCircle2 className="h-4 w-4 shrink-0" />
+                  Prontas (workspace_state & obras)
+                </p>
+              ) : supabaseStatus.tablesReady === false ? (
+                <p className="inline-flex items-center gap-1.5 text-xs font-semibold text-amber-800">
+                  <AlertTriangle className="h-4 w-4 shrink-0" />
+                  Pendentes ({supabaseStatus.missingTables.join(', ') || 'SQL não executado'})
+                </p>
+              ) : (
+                <p className="text-xs font-medium text-slate-600">Verificando conexão...</p>
+              )}
+            </div>
+
+            <div className="rounded-lg border border-slate-200 bg-slate-50 p-3.5 space-y-1">
+              <span className="block text-[11px] font-medium text-slate-500">Conta na Nuvem</span>
+              {supabaseStatus.isAuthenticated ? (
+                <p className="inline-flex items-center gap-1.5 text-xs font-semibold text-emerald-700 truncate max-w-full">
+                  <CheckCircle2 className="h-4 w-4 shrink-0" />
+                  <span className="truncate">{supabaseStatus.userEmail || 'Autenticada'}</span>
+                </p>
+              ) : (
+                <p className="text-xs font-medium text-slate-700">
+                  Sessão local (conecte um e-mail abaixo)
+                </p>
+              )}
+            </div>
+          </div>
+
+          {sbFeedback && (
+            <div
+              className={`rounded-lg border px-4 py-3 text-xs font-medium ${
+                sbFeedback.type === 'ok'
+                  ? 'border-emerald-200 bg-emerald-50 text-emerald-800'
+                  : 'border-red-200 bg-red-50 text-red-700'
+              }`}
+            >
+              {sbFeedback.text}
+            </div>
+          )}
+
+          {/* SQL Table Creation Helper when tables are missing */}
+          {supabaseStatus.configured && supabaseStatus.tablesReady === false && (
+            <div className="rounded-xl border border-amber-200 bg-amber-50 p-4 space-y-3">
+              <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+                <div className="space-y-1">
+                  <p className="text-xs font-semibold text-amber-900">
+                    Crie as tabelas no seu painel Supabase para gravar os dados
+                  </p>
+                  <p className="text-xs text-amber-800">
+                    No painel do Supabase, acesse <strong>SQL Editor &rarr; New query</strong>, cole o script e clique em <strong>Run</strong>. Depois clique em <strong>Testar Conexão</strong>.
+                  </p>
+                </div>
+                <div className="flex flex-wrap items-center gap-2 shrink-0">
+                  <button
+                    type="button"
+                    onClick={() => setShowSqlPreview((s) => !s)}
+                    className="rounded-lg border border-amber-200 bg-white px-3 py-1.5 text-xs font-medium text-amber-900 hover:bg-slate-50 whitespace-nowrap"
+                  >
+                    {showSqlPreview ? 'Ocultar SQL' : 'Ver SQL'}
+                  </button>
+                  <button
+                    type="button"
+                    onClick={handleCopySchemaSql}
+                    className="inline-flex items-center gap-1.5 rounded-lg bg-slate-900 px-3.5 py-1.5 text-xs font-semibold text-white hover:bg-slate-800 whitespace-nowrap"
+                  >
+                    {copiedSql ? <Check className="h-3.5 w-3.5 text-emerald-400" /> : <Copy className="h-3.5 w-3.5" />}
+                    {copiedSql ? 'SQL Copiado!' : 'Copiar SQL das Tabelas'}
+                  </button>
+                </div>
+              </div>
+
+              {showSqlPreview && (
+                <pre className="max-h-56 overflow-auto rounded-lg border border-slate-200 bg-white p-3 font-mono text-[11px] text-slate-800">
+                  {SUPABASE_SCHEMA_SQL}
+                </pre>
+              )}
+            </div>
+          )}
+
+          {/* Inline Supabase Account Link Form (when logged in locally without Supabase Auth) */}
+          {supabaseStatus.configured && !supabaseStatus.isAuthenticated && (
+            <form
+              onSubmit={handleSupabaseConnectAccount}
+              className="rounded-xl border border-slate-200 bg-slate-50 p-4 space-y-3"
+            >
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <div>
+                  <h3 className="text-xs font-semibold text-slate-900">
+                    Vincular Conta de Gestor ao Supabase
+                  </h3>
+                  <p className="text-[11px] text-slate-500">
+                    Entre ou crie sua conta por e-mail para sincronizar suas obras atuais na nuvem.
+                  </p>
+                </div>
+                <div className="inline-flex items-center rounded-lg border border-slate-200 bg-white p-0.5">
+                  <button
+                    type="button"
+                    onClick={() => setSbAuthMode('login')}
+                    className={`rounded-md px-2.5 py-1 text-[11px] font-semibold whitespace-nowrap ${
+                      sbAuthMode === 'login' ? 'bg-blue-700 text-white' : 'text-slate-600'
+                    }`}
+                  >
+                    Entrar
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setSbAuthMode('register')}
+                    className={`rounded-md px-2.5 py-1 text-[11px] font-semibold whitespace-nowrap ${
+                      sbAuthMode === 'register' ? 'bg-blue-700 text-white' : 'text-slate-600'
+                    }`}
+                  >
+                    Criar Conta
+                  </button>
+                </div>
+              </div>
+
+              <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
+                {sbAuthMode === 'register' && (
+                  <div>
+                    <label className="mb-1 block text-[11px] font-medium text-slate-600">
+                      Nome Completo
+                    </label>
+                    <input
+                      type="text"
+                      required
+                      value={sbName}
+                      onChange={(e) => setSbName(e.target.value)}
+                      placeholder="Seu nome"
+                      className="w-full rounded-lg border border-slate-200 bg-white px-3 py-2 text-xs focus:border-blue-600 focus:outline-none"
+                    />
+                  </div>
+                )}
+                <div>
+                  <label className="mb-1 block text-[11px] font-medium text-slate-600">
+                    E-mail Supabase
+                  </label>
+                  <input
+                    type="email"
+                    required
+                    value={sbEmail}
+                    onChange={(e) => setSbEmail(e.target.value)}
+                    placeholder="seu@email.com"
+                    className="w-full rounded-lg border border-slate-200 bg-white px-3 py-2 text-xs focus:border-blue-600 focus:outline-none"
+                  />
+                </div>
+                <div>
+                  <label className="mb-1 block text-[11px] font-medium text-slate-600">
+                    Senha (mín. 6 caracteres)
+                  </label>
+                  <input
+                    type="password"
+                    required
+                    minLength={6}
+                    value={sbPassword}
+                    onChange={(e) => setSbPassword(e.target.value)}
+                    placeholder="••••••"
+                    className="w-full rounded-lg border border-slate-200 bg-white px-3 py-2 text-xs focus:border-blue-600 focus:outline-none"
+                  />
+                </div>
+              </div>
+
+              <div className="flex justify-end">
+                <button
+                  type="submit"
+                  disabled={sbBusy}
+                  className="rounded-lg bg-blue-700 px-4 py-2 text-xs font-semibold text-white hover:bg-blue-800 disabled:opacity-60 whitespace-nowrap"
+                >
+                  {sbAuthMode === 'register' ? 'Criar Conta e Conectar' : 'Conectar Conta'}
+                </button>
+              </div>
+            </form>
+          )}
+        </section>
+      )}
 
       {/* Top Grid: Editable User Data + Summarized Project Parameters */}
       <div className="grid grid-cols-1 gap-6 xl:grid-cols-12">

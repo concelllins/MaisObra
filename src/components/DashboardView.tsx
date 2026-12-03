@@ -31,6 +31,28 @@ interface DashboardViewProps {
   onOpenWhatsApp: (message: string) => void;
 }
 
+function niceCurrencyMax(rawMax: number): number {
+  const safe = Math.max(1000, rawMax);
+  const rawStep = safe / 4;
+  const magnitude = Math.pow(10, Math.floor(Math.log10(rawStep)));
+  const norm = rawStep / magnitude;
+  const niceFactor = norm <= 1 ? 1 : norm <= 2 ? 2 : norm <= 2.5 ? 2.5 : norm <= 5 ? 5 : 10;
+  return niceFactor * magnitude * 4;
+}
+
+function formatCompactBRL(value: number): string {
+  if (value <= 0) return 'R$ 0';
+  if (value >= 1_000_000) {
+    const m = value / 1_000_000;
+    return `R$ ${formatNumber(m, Number.isInteger(m) ? 0 : 1)}M`;
+  }
+  if (value >= 1_000) {
+    const k = value / 1_000;
+    return `R$ ${formatNumber(k, Number.isInteger(k) ? 0 : 1)}k`;
+  }
+  return `R$ ${formatNumber(value, 0)}`;
+}
+
 export const DashboardView: React.FC<DashboardViewProps> = ({
   project,
   activeRole,
@@ -44,6 +66,7 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
   onOpenWhatsApp,
 }) => {
   const [imgError, setImgError] = useState(false);
+  const [hoveredStageId, setHoveredStageId] = useState<string | null>(null);
   const coverInputRef = useRef<HTMLInputElement | null>(null);
 
   useEffect(() => {
@@ -137,22 +160,31 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
   }, [project]);
 
   const stageChartRows = useMemo(() => {
-    return project.etapas.slice(0, 6).map((etp) => {
+    let runningSpent = 0;
+    return project.etapas.map((etp, idx) => {
       const gastoEtapa = project.financeiro
         .filter((f) => f.etapaId === etp.id && f.tipo !== 'aporte')
         .reduce((acc, f) => acc + f.valor, 0);
+      runningSpent += gastoEtapa;
       const pctFisico =
         etp.metragemPrevista > 0
           ? Math.min(100, (etp.metragemExecutada / etp.metragemPrevista) * 100)
           : etp.status === 'concluida'
             ? 100
             : 0;
+      const pctFinanceiro =
+        etp.valorOrcado > 0 ? Math.min(150, (gastoEtapa / etp.valorOrcado) * 100) : 0;
+      const numMatch = etp.nome.match(/^(\d+)/);
+      const shortCode = numMatch ? numMatch[1].padStart(2, '0') : String(idx + 1).padStart(2, '0');
       return {
         id: etp.id,
+        shortCode,
         nome: etp.nome,
         orcado: etp.valorOrcado,
         realizado: gastoEtapa,
+        acumulado: runningSpent,
         pctFisico,
+        pctFinanceiro,
         metragemExec: etp.metragemExecutada,
         metragemPrev: etp.metragemPrevista,
         unidade: etp.unidade,
@@ -160,9 +192,9 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
     });
   }, [project]);
 
-  const maxStageFinance = Math.max(
-    1,
-    ...stageChartRows.map((s) => Math.max(s.orcado, s.realizado))
+  const totalGastoEtapas = useMemo(
+    () => stageChartRows.reduce((acc, s) => acc + s.realizado, 0),
+    [stageChartRows]
   );
 
   const summaryWhatsAppMessage = `Resumo da Obra: *${project.nome}*
@@ -681,24 +713,79 @@ Atualizado em ${formatDateBR(new Date().toISOString())}`;
 
       {/* Main Analytics + Critical Alerts Grid */}
       <section className="grid grid-cols-1 gap-6 lg:grid-cols-12">
-        {/* Stage Performance Chart */}
-        <div className="rounded-xl border border-slate-200 bg-white p-6 lg:col-span-7">
-          <div className="flex items-center justify-between gap-4 border-b border-slate-100 pb-4">
-            <div>
-              <h2 className="text-base font-semibold text-slate-900">
-                Desempenho por Etapa (Físico & Orçado)
-              </h2>
-              <p className="text-xs text-slate-500">
-                Comparativo em tempo real a partir das metragens e lançamentos apontados
-              </p>
+        {/* Stage Performance X,Y Chart */}
+        <div className="rounded-xl border border-slate-200 bg-white p-6 lg:col-span-7 flex flex-col justify-between">
+          <div className="border-b border-slate-100 pb-4 space-y-3">
+            <div className="flex flex-wrap items-start justify-between gap-3">
+              <div>
+                <h2 className="text-base font-semibold text-slate-900">
+                  Desempenho por Etapa (Gráfico X, Y)
+                </h2>
+                <p className="text-xs text-slate-500">
+                  {canSeeFinance
+                    ? 'Eixo X: Etapas · Eixo Y (esq.): Evolução (%) · Eixo Y (dir.): Valor Gasto (R$)'
+                    : 'Eixo X: Etapas da obra · Eixo Y: Evolução (%)'}
+                </p>
+              </div>
+
+              {canSeeFinance ? (
+                <div className="rounded-xl border border-emerald-200 bg-emerald-50 px-3.5 py-2 text-right shrink-0">
+                  <span className="block text-[11px] font-semibold text-emerald-800">
+                    Valor Total Acumulativo
+                  </span>
+                  <span className="block font-mono text-base sm:text-lg font-bold text-emerald-700 tabular-nums">
+                    {formatCurrency(metrics.totalGasto)}
+                  </span>
+                  <span className="block font-mono text-[11px] text-slate-600 tabular-nums">
+                    {totalGastoEtapas !== metrics.totalGasto
+                      ? `Etapas: ${formatCurrency(totalGastoEtapas)} · `
+                      : ''}
+                    {formatNumber(metrics.avancoFinanceiro, 1)}% do orçamento
+                  </span>
+                </div>
+              ) : (
+                <div className="rounded-xl border border-blue-200 bg-blue-50 px-3.5 py-2 text-right shrink-0">
+                  <span className="block text-[11px] font-semibold text-blue-800">
+                    Avanço Total Acumulado
+                  </span>
+                  <span className="block font-mono text-base sm:text-lg font-bold text-blue-700 tabular-nums">
+                    {formatNumber(metrics.avancoFisico, 1)}%
+                  </span>
+                  <span className="block font-mono text-[11px] text-slate-600 tabular-nums">
+                    {formatNumber(metrics.totalExecutadoMetragem)} /{' '}
+                    {formatNumber(metrics.totalPrevistoMetragem)} unid.
+                  </span>
+                </div>
+              )}
             </div>
-            <button
-              type="button"
-              onClick={() => onNavigate('cronograma')}
-              className="rounded-lg border border-slate-200 px-3 py-1.5 text-xs font-medium text-slate-700 hover:bg-slate-50 whitespace-nowrap shrink-0"
-            >
-              Gerenciar etapas
-            </button>
+
+            <div className="flex flex-wrap items-center justify-between gap-3">
+              <div className="flex flex-wrap items-center gap-3 text-[11px] font-medium text-slate-600">
+                <span className="inline-flex items-center gap-1.5">
+                  <span className="inline-block h-2.5 w-2.5 rounded-full bg-blue-700" />
+                  Físico (%)
+                </span>
+                {canSeeFinance && (
+                  <>
+                    <span className="inline-flex items-center gap-1.5">
+                      <span className="inline-block h-2.5 w-2.5 rounded-full bg-amber-600" />
+                      Financeiro (%)
+                    </span>
+                    <span className="inline-flex items-center gap-1.5">
+                      <span className="inline-block h-2.5 w-2.5 rounded-sm border border-emerald-600 bg-emerald-500/30" />
+                      Valor Gasto (R$)
+                    </span>
+                  </>
+                )}
+              </div>
+              <button
+                type="button"
+                onClick={() => onNavigate('cronograma')}
+                className="rounded-lg border border-slate-200 px-3 py-1.5 text-xs font-medium text-slate-700 hover:bg-slate-50 whitespace-nowrap shrink-0"
+              >
+                Gerenciar etapas
+              </button>
+            </div>
           </div>
 
           {stageChartRows.length === 0 ? (
@@ -706,7 +793,7 @@ Atualizado em ${formatDateBR(new Date().toISOString())}`;
               <Calendar className="h-8 w-8 text-slate-300 mb-3" />
               <p className="text-sm font-medium text-slate-800">Nenhuma etapa cadastrada ainda</p>
               <p className="mt-1 max-w-sm text-xs text-slate-500">
-                Crie etapas editáveis com a metragem prevista e o orçamento para acompanhar o gráfico de desempenho.
+                Crie etapas editáveis com a metragem prevista e o orçamento para acompanhar o gráfico X, Y de desempenho.
               </p>
               {canEditStages && (
                 <button
@@ -720,45 +807,322 @@ Atualizado em ${formatDateBR(new Date().toISOString())}`;
               )}
             </div>
           ) : (
-            <div className="mt-5 space-y-4">
-              {stageChartRows.map((row) => (
-                <div key={row.id} className="space-y-1.5">
-                  <div className="flex items-center justify-between gap-4 text-xs">
-                    <span className="font-medium text-slate-800 truncate">{row.nome}</span>
-                    <div className="flex items-center gap-3 font-mono text-slate-600 tabular-nums shrink-0">
-                      <span>
-                        {formatNumber(row.metragemExec)} / {formatNumber(row.metragemPrev)} {row.unidade}
+            (() => {
+              const items = stageChartRows;
+              const maxY = Math.max(
+                100,
+                canSeeFinance ? Math.ceil(Math.max(...items.map((i) => i.pctFinanceiro)) / 25) * 25 : 100
+              );
+              const rawMaxSpent = Math.max(...items.map((i) => i.realizado), 0);
+              const rawRefSpent =
+                rawMaxSpent > 0 ? rawMaxSpent : Math.max(1000, ...items.map((i) => i.orcado));
+              const maxSpent = niceCurrencyMax(rawRefSpent);
+
+              const svgW = 640;
+              const svgH = 276;
+              const padLeft = 44;
+              const padRight = canSeeFinance ? 66 : 18;
+              const padTop = 22;
+              const padBottom = 40;
+              const plotW = svgW - padLeft - padRight;
+              const plotH = svgH - padTop - padBottom;
+              const stepW = plotW / Math.max(1, items.length);
+              const barW = Math.min(24, Math.max(10, stepW * 0.52));
+
+              const getX = (idx: number) => padLeft + stepW * (idx + 0.5);
+              const getY = (val: number) =>
+                padTop + plotH - (Math.min(maxY, Math.max(0, val)) / maxY) * plotH;
+              const getYSpent = (spent: number) =>
+                padTop + plotH - (Math.min(maxSpent, Math.max(0, spent)) / maxSpent) * plotH;
+
+              const physPts = items.map((it, idx) => `${getX(idx)},${getY(it.pctFisico)}`).join(' ');
+              const finPts = items.map((it, idx) => `${getX(idx)},${getY(it.pctFinanceiro)}`).join(' ');
+              const physAreaPts =
+                items.length > 0
+                  ? `${getX(0)},${padTop + plotH} ${physPts} ${getX(items.length - 1)},${padTop + plotH}`
+                  : '';
+
+              const activeRow = items.find((i) => i.id === hoveredStageId) ?? items[0];
+
+              return (
+                <div className="mt-4 space-y-3">
+                  {activeRow && (
+                    <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-slate-200 bg-slate-50 px-3.5 py-2 text-xs">
+                      <span className="font-semibold text-slate-900 truncate max-w-full sm:max-w-[44%]">
+                        {activeRow.nome}
                       </span>
-                      <span className="font-semibold text-slate-900">
-                        {formatNumber(row.pctFisico, 0)}%
-                      </span>
-                    </div>
-                  </div>
-                  <div className="h-2.5 w-full overflow-hidden rounded bg-slate-100">
-                    <div
-                      className="h-full bg-blue-700 transition-all duration-300"
-                      style={{ width: `${row.pctFisico}%` }}
-                    />
-                  </div>
-                  {canSeeFinance && (
-                    <div className="flex items-center gap-4 text-[11px] text-slate-500 font-mono tabular-nums">
-                      <span>Orçado: {formatCurrency(row.orcado)}</span>
-                      <span>Realizado: {formatCurrency(row.realizado)}</span>
-                      <div className="flex-1 h-1.5 rounded bg-slate-100 overflow-hidden">
-                        <div
-                          className={`h-full ${
-                            row.realizado > row.orcado && row.orcado > 0 ? 'bg-red-600' : 'bg-emerald-600'
-                          }`}
-                          style={{
-                            width: `${Math.min(100, (row.realizado / maxStageFinance) * 100)}%`,
-                          }}
-                        />
+                      <div className="flex flex-wrap items-center gap-3 font-mono tabular-nums text-slate-700">
+                        <span className="text-blue-700">
+                          Físico: <strong>{formatNumber(activeRow.pctFisico, 0)}%</strong>{' '}
+                          ({formatNumber(activeRow.metragemExec)}/{formatNumber(activeRow.metragemPrev)}{' '}
+                          {activeRow.unidade})
+                        </span>
+                        {canSeeFinance && (
+                          <>
+                            <span className="text-emerald-700">
+                              Valor Gasto: <strong>{formatCurrency(activeRow.realizado)}</strong>
+                            </span>
+                            <span className="text-slate-600">
+                              Acumulado: <strong>{formatCurrency(activeRow.acumulado)}</strong>
+                            </span>
+                            <span className="text-amber-700">
+                              Orçado: {formatCurrency(activeRow.orcado)} ({formatNumber(activeRow.pctFinanceiro, 0)}%)
+                            </span>
+                          </>
+                        )}
                       </div>
                     </div>
                   )}
+
+                  <div className="w-full overflow-x-auto">
+                    <svg
+                      viewBox={`0 0 ${svgW} ${svgH}`}
+                      className="w-full min-w-[440px] h-68 overflow-visible select-none"
+                      role="img"
+                      aria-label="Gráfico X,Y de desempenho físico, financeiro e valor gasto por etapa"
+                    >
+                      {/* Y Gridlines & Ticks (Left: % | Right: Valor Gasto R$) */}
+                      {[0, 0.25, 0.5, 0.75, 1].map((t) => {
+                        const valPct = Math.round(maxY * (1 - t));
+                        const valSpent = Math.round(maxSpent * (1 - t));
+                        const y = padTop + plotH * t;
+                        return (
+                          <g key={t}>
+                            <line
+                              x1={padLeft}
+                              y1={y}
+                              x2={svgW - padRight}
+                              y2={y}
+                              className="text-slate-200"
+                              stroke="currentColor"
+                              strokeWidth="1"
+                              strokeDasharray={t === 1 ? undefined : '3 3'}
+                            />
+                            <text
+                              x={padLeft - 8}
+                              y={y + 4}
+                              textAnchor="end"
+                              className="fill-current text-slate-500 font-mono text-[10px]"
+                            >
+                              {valPct}%
+                            </text>
+                            {canSeeFinance && (
+                              <text
+                                x={svgW - padRight + 8}
+                                y={y + 4}
+                                textAnchor="start"
+                                className="fill-current text-emerald-700 font-mono text-[10px]"
+                              >
+                                {formatCompactBRL(valSpent)}
+                              </text>
+                            )}
+                          </g>
+                        );
+                      })}
+
+                      {/* Axes (Left Y, Bottom X, Right Y) */}
+                      <line
+                        x1={padLeft}
+                        y1={padTop}
+                        x2={padLeft}
+                        y2={padTop + plotH}
+                        className="text-slate-300"
+                        stroke="currentColor"
+                        strokeWidth="1.2"
+                      />
+                      <line
+                        x1={padLeft}
+                        y1={padTop + plotH}
+                        x2={svgW - padRight}
+                        y2={padTop + plotH}
+                        className="text-slate-300"
+                        stroke="currentColor"
+                        strokeWidth="1.2"
+                      />
+                      {canSeeFinance && (
+                        <line
+                          x1={svgW - padRight}
+                          y1={padTop}
+                          x2={svgW - padRight}
+                          y2={padTop + plotH}
+                          className="text-slate-300"
+                          stroke="currentColor"
+                          strokeWidth="1.2"
+                        />
+                      )}
+
+                      {/* Valor Gasto (R$) Bars per Stage */}
+                      {canSeeFinance &&
+                        items.map((it, idx) => {
+                          const cx = getX(idx);
+                          const ySpent = getYSpent(it.realizado);
+                          const barH = Math.max(0, padTop + plotH - ySpent);
+                          const isHovered = activeRow?.id === it.id;
+                          const showBarLabel =
+                            it.realizado > 0 && (isHovered || items.length <= 8);
+
+                          return (
+                            <g key={`bar-${it.id}`}>
+                              {barH > 0 && (
+                                <>
+                                  <rect
+                                    x={cx - barW / 2}
+                                    y={ySpent}
+                                    width={barW}
+                                    height={barH}
+                                    rx={2}
+                                    fill="#059669"
+                                    fillOpacity={isHovered ? 0.34 : 0.18}
+                                  />
+                                  <line
+                                    x1={cx - barW / 2}
+                                    y1={ySpent}
+                                    x2={cx + barW / 2}
+                                    y2={ySpent}
+                                    stroke="#059669"
+                                    strokeWidth={isHovered ? 2.2 : 1.5}
+                                  />
+                                </>
+                              )}
+                              {showBarLabel && (
+                                <text
+                                  x={cx}
+                                  y={Math.max(padTop + 10, ySpent - 5)}
+                                  textAnchor="middle"
+                                  className={`fill-current font-mono text-[9px] font-semibold ${
+                                    isHovered ? 'text-emerald-700' : 'text-emerald-700'
+                                  }`}
+                                >
+                                  {formatCompactBRL(it.realizado)}
+                                </text>
+                              )}
+                            </g>
+                          );
+                        })}
+
+                      {/* Soft Area Under Physical Curve */}
+                      {items.length > 1 && (
+                        <polygon points={physAreaPts} fill="#1d4ed8" fillOpacity={0.07} />
+                      )}
+
+                      {/* Hover Column Highlight & X-Axis Labels */}
+                      {items.map((it, idx) => {
+                        const cx = getX(idx);
+                        const isHovered = activeRow?.id === it.id;
+                        return (
+                          <g key={`x-${it.id}`}>
+                            {isHovered && (
+                              <line
+                                x1={cx}
+                                y1={padTop}
+                                x2={cx}
+                                y2={padTop + plotH}
+                                stroke="#1d4ed8"
+                                strokeOpacity={0.25}
+                                strokeWidth="1.5"
+                                strokeDasharray="3 3"
+                              />
+                            )}
+                            <text
+                              x={cx}
+                              y={padTop + plotH + 16}
+                              textAnchor="middle"
+                              className={`font-mono text-[10px] ${
+                                isHovered
+                                  ? 'fill-current text-blue-700 font-bold'
+                                  : 'fill-current text-slate-500'
+                              }`}
+                            >
+                              {it.shortCode}
+                            </text>
+                          </g>
+                        );
+                      })}
+
+                      {/* Finance (%) X,Y Dashed Line */}
+                      {canSeeFinance && items.length > 1 && (
+                        <polyline
+                          fill="none"
+                          stroke="#d97706"
+                          strokeWidth="1.9"
+                          strokeDasharray="5 3"
+                          points={finPts}
+                        />
+                      )}
+
+                      {/* Physical (%) X,Y Solid Line */}
+                      {items.length > 1 && (
+                        <polyline
+                          fill="none"
+                          stroke="#1d4ed8"
+                          strokeWidth="2.5"
+                          points={physPts}
+                        />
+                      )}
+
+                      {/* Interactive Points */}
+                      {items.map((it, idx) => {
+                        const cx = getX(idx);
+                        const cyPhys = getY(it.pctFisico);
+                        const cyFin = getY(it.pctFinanceiro);
+                        const isHovered = activeRow?.id === it.id;
+                        return (
+                          <g
+                            key={`pt-${it.id}`}
+                            className="cursor-pointer"
+                            onMouseEnter={() => setHoveredStageId(it.id)}
+                            onClick={() => onNavigate('cronograma')}
+                          >
+                            {canSeeFinance && (
+                              <circle
+                                cx={cx}
+                                cy={cyFin}
+                                r={isHovered ? 4.5 : 3}
+                                fill="#d97706"
+                                stroke="#ffffff"
+                                strokeWidth="1.2"
+                              />
+                            )}
+                            <circle
+                              cx={cx}
+                              cy={cyPhys}
+                              r={isHovered ? 6 : 4}
+                              fill="#1d4ed8"
+                              stroke="#ffffff"
+                              strokeWidth="1.5"
+                            />
+                            <rect
+                              x={cx - stepW / 2}
+                              y={padTop}
+                              width={stepW}
+                              height={plotH + 22}
+                              fill="transparent"
+                            >
+                              <title>
+                                {`${it.nome}: Físico ${formatNumber(it.pctFisico, 0)}%${
+                                  canSeeFinance
+                                    ? ` | Valor Gasto: ${formatCurrency(it.realizado)} / Orçado: ${formatCurrency(it.orcado)} (${formatNumber(it.pctFinanceiro, 0)}%)`
+                                    : ''
+                                }`}
+                              </title>
+                            </rect>
+                          </g>
+                        );
+                      })}
+
+                      <text
+                        x={padLeft + plotW / 2}
+                        y={svgH - 5}
+                        textAnchor="middle"
+                        className="fill-current text-slate-500 text-[10px] font-semibold"
+                      >
+                        Eixo X — Etapas da Obra (passe o mouse para detalhes ou clique para abrir)
+                      </text>
+                    </svg>
+                  </div>
                 </div>
-              ))}
-            </div>
+              );
+            })()
           )}
         </div>
 

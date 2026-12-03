@@ -1,11 +1,15 @@
 import React, { useState } from 'react';
 import {
   ArrowRight,
+  Briefcase,
   Building2,
+  Compass,
   Eye,
   EyeOff,
   FileSpreadsheet,
   Globe,
+  HardHat,
+  Home,
   Lock,
   Moon,
   Ruler,
@@ -111,8 +115,47 @@ const LOGIN_HERO_COPY: Record<
   },
 };
 
+const ROLE_SELECTOR_COPY: Record<
+  AppLanguage,
+  {
+    selectorLabel: string;
+    enterAsPrefix: string;
+    descriptions: Record<UserRole, string>;
+  }
+> = {
+  pt: {
+    selectorLabel: 'Selecione seu perfil de acesso',
+    enterAsPrefix: 'Entrar como',
+    descriptions: {
+      gestor: 'Controle completo das obras, finanças, compras, equipe e portais.',
+      construtor: 'Cronograma, diário de obra, fotos, estoque e compras da sua obra.',
+      cliente: 'Acompanhamento da sua obra, fotos, financeiro e assinaturas.',
+      visitante: 'Visão panorâmica da obra, cadastro CNPJ e envio de propostas.',
+    },
+  },
+  en: {
+    selectorLabel: 'Select your access profile',
+    enterAsPrefix: 'Sign in as',
+    descriptions: {
+      gestor: 'Full control over projects, finances, purchases, team, and portals.',
+      construtor: 'Schedule, daily site log, photos, inventory, and site purchases.',
+      cliente: 'Track your project progress, photos, budget, and digital signatures.',
+      visitante: 'Panoramic view, company registration, and commercial proposals.',
+    },
+  },
+  es: {
+    selectorLabel: 'Seleccione su perfil de acceso',
+    enterAsPrefix: 'Ingresar como',
+    descriptions: {
+      gestor: 'Control total de obras, finanzas, compras, equipo y portales.',
+      construtor: 'Cronograma, diario de obra, fotos, inventario y compras de su obra.',
+      cliente: 'Seguimiento de su obra, fotos, finanzas y firmas digitales.',
+      visitante: 'Vista panorámica, registro fiscal y envío de propuestas.',
+    },
+  },
+};
+
 interface LoginViewProps {
-  projectName: string;
   projects: ObraProject[];
   gestorAccount: AuthAccount;
   language: AppLanguage;
@@ -123,7 +166,8 @@ interface LoginViewProps {
   onChangeLanguage: (lang: AppLanguage) => void;
   onLogin: (
     identifier: string,
-    password: string
+    password: string,
+    expectedRole?: UserRole
   ) => Promise<{ ok: boolean; error?: string; role?: UserRole; projectId?: string }>;
   onRegister?: (
     fullName: string,
@@ -133,9 +177,7 @@ interface LoginViewProps {
 }
 
 export const LoginView: React.FC<LoginViewProps> = ({
-  projectName,
   projects,
-  gestorAccount,
   language,
   themeMode = 'light',
   deviceType = 'desktop',
@@ -148,7 +190,9 @@ export const LoginView: React.FC<LoginViewProps> = ({
   const copy = UI_COPY[language];
   const heroCopy = LOGIN_HERO_COPY[language];
   const roleLabels = ROLE_LABELS_I18N[language];
+  const selectorCopy = ROLE_SELECTOR_COPY[language];
 
+  const [selectedRole, setSelectedRole] = useState<UserRole>('gestor');
   const [mode, setMode] = useState<'login' | 'register'>('login');
   const [fullName, setFullName] = useState('');
   const [identifier, setIdentifier] = useState('');
@@ -159,6 +203,16 @@ export const LoginView: React.FC<LoginViewProps> = ({
   const [successMsg, setSuccessMsg] = useState('');
   const [showInitialHints, setShowInitialHints] = useState(false);
   const [heroSrc, setHeroSrc] = useState(HERO_ARCHITECTURE_IMAGE);
+
+  const handleSelectRole = (role: UserRole) => {
+    setSelectedRole(role);
+    setErrorMsg('');
+    setSuccessMsg('');
+    setShowInitialHints(false);
+    if (role !== 'gestor' && mode === 'register') {
+      setMode('login');
+    }
+  };
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -177,7 +231,7 @@ export const LoginView: React.FC<LoginViewProps> = ({
           setMode('login');
         }
       } else {
-        const res = await onLogin(identifier, password);
+        const res = await onLogin(identifier, password, selectedRole);
         if (!res.ok) {
           setErrorMsg(res.error || 'Falha ao entrar.');
         }
@@ -187,30 +241,35 @@ export const LoginView: React.FC<LoginViewProps> = ({
     }
   };
 
-  // Show only factory-default onboarding credentials (password === '123' & active)
+  // Show only factory-default onboarding credentials for non-gestor portals
   const firstProject = projects[0];
-  const defaultHints: { role: UserRole; label: string; username: string; password: string }[] = [];
-  if (gestorAccount.ativo && gestorAccount.password === '123') {
-    defaultHints.push({
-      role: 'gestor',
-      label: roleLabels.gestor,
-      username: gestorAccount.username,
-      password: gestorAccount.password,
-    });
-  }
+  const allDefaultHints: { role: UserRole; label: string; username: string; password: string }[] = [];
   if (firstProject) {
-    (['construtor', 'cliente'] as const).forEach((r) => {
+    (['construtor', 'cliente', 'visitante'] as const).forEach((r) => {
       const acc = firstProject.projectAccounts?.[r];
       if (acc && acc.ativo && acc.password === '123') {
-        defaultHints.push({
+        allDefaultHints.push({
           role: r,
-          label: `${roleLabels[r]} (${firstProject.nome})`,
+          label: roleLabels[r],
           username: acc.username,
           password: acc.password,
         });
       }
     });
   }
+  const defaultHints =
+    selectedRole === 'gestor' ? [] : allDefaultHints.filter((h) => h.role === selectedRole);
+
+  const roleChoices: {
+    id: UserRole;
+    label: string;
+    icon: React.ComponentType<{ className?: string }>;
+  }[] = [
+    { id: 'gestor', label: roleLabels.gestor, icon: Briefcase },
+    { id: 'construtor', label: roleLabels.construtor, icon: HardHat },
+    { id: 'cliente', label: roleLabels.cliente, icon: Home },
+    { id: 'visitante', label: roleLabels.visitante, icon: Compass },
+  ];
 
   const pillarIcons = [Ruler, FileSpreadsheet, Building2];
   const useSplitLayout =
@@ -230,7 +289,7 @@ export const LoginView: React.FC<LoginViewProps> = ({
       >
         <img
           src={heroSrc}
-          alt={`Arquitetura e obra ${projectName}`}
+          alt="MaisObra — Gestão Executiva de Obras"
           referrerPolicy="no-referrer"
           onError={() => {
             if (heroSrc !== COVER_IMAGE_URL) setHeroSrc(COVER_IMAGE_URL);
@@ -250,17 +309,9 @@ export const LoginView: React.FC<LoginViewProps> = ({
         <header className="relative z-10 flex items-center justify-between gap-4">
           <div className="flex items-center gap-3">
             <BrandMark className="h-9 w-9 shrink-0" inverted />
-            <div className="flex items-center gap-2.5 min-w-0">
-              <span className="font-display text-xl font-bold tracking-tight text-white">
-                MaisObra
-              </span>
-              <span className="text-white/35" aria-hidden="true">
-                ·
-              </span>
-              <span className="text-xs font-medium text-slate-200/90 truncate max-w-[260px]">
-                {projectName}
-              </span>
-            </div>
+            <span className="font-display text-xl font-bold tracking-tight text-white">
+              MaisObra
+            </span>
           </div>
         </header>
 
@@ -379,7 +430,7 @@ export const LoginView: React.FC<LoginViewProps> = ({
             >
               <img
                 src={heroSrc}
-                alt={projectName}
+                alt="MaisObra — Gestão Executiva de Obras"
                 referrerPolicy="no-referrer"
                 onError={() => {
                   if (heroSrc !== COVER_IMAGE_URL) setHeroSrc(COVER_IMAGE_URL);
@@ -389,7 +440,7 @@ export const LoginView: React.FC<LoginViewProps> = ({
               <div className="absolute inset-0 bg-gradient-to-t from-slate-950/90 via-slate-950/35 to-transparent" />
               <div className="absolute bottom-3.5 left-4 right-4 text-white">
                 <p className="text-[11px] text-slate-300">{heroCopy.portalContext}</p>
-                <p className="text-sm sm:text-base font-semibold truncate">{projectName}</p>
+                <p className="text-sm sm:text-base font-semibold truncate">MaisObra</p>
               </div>
             </div>
           )}
@@ -405,7 +456,39 @@ export const LoginView: React.FC<LoginViewProps> = ({
             </p>
           </div>
 
-          <form onSubmit={handleSubmit} className="mt-7 space-y-5">
+          {/* 4-Profile Portal Selector Buttons */}
+          <div className="mt-6 space-y-2.5">
+            <span className="block text-xs font-semibold text-slate-700">
+              {selectorCopy.selectorLabel}
+            </span>
+            <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
+              {roleChoices.map((choice) => {
+                const Icon = choice.icon;
+                const active = selectedRole === choice.id;
+                return (
+                  <button
+                    key={choice.id}
+                    type="button"
+                    onClick={() => handleSelectRole(choice.id)}
+                    aria-pressed={active}
+                    className={`flex min-h-[44px] flex-col items-center justify-center gap-1 rounded-xl border px-2 py-2.5 text-center transition-colors ${
+                      active
+                        ? 'border-blue-700 bg-blue-50 text-blue-800 ring-1 ring-blue-700'
+                        : 'border-slate-200 bg-slate-50/70 text-slate-600 hover:bg-white hover:text-slate-900'
+                    }`}
+                  >
+                    <Icon className={`h-4 w-4 shrink-0 ${active ? 'text-blue-700' : 'text-slate-500'}`} />
+                    <span className="text-xs font-semibold whitespace-nowrap">{choice.label}</span>
+                  </button>
+                );
+              })}
+            </div>
+            <p className="text-xs text-slate-500 leading-relaxed">
+              {selectorCopy.descriptions[selectedRole]}
+            </p>
+          </div>
+
+          <form onSubmit={handleSubmit} className="mt-5 space-y-4">
             {mode === 'register' && (
               <div>
                 <label
@@ -510,12 +593,12 @@ export const LoginView: React.FC<LoginViewProps> = ({
                   ? 'Aguarde...'
                   : mode === 'register'
                     ? 'Criar Conta e Acessar'
-                    : copy.loginSubmitBtn}
+                    : `${selectorCopy.enterAsPrefix} ${roleLabels[selectedRole]}`}
               </span>
               <ArrowRight className="h-4 w-4" />
             </button>
 
-            {onRegister && (
+            {onRegister && selectedRole === 'gestor' && (
               <div className="text-center">
                 <button
                   type="button"
@@ -534,7 +617,7 @@ export const LoginView: React.FC<LoginViewProps> = ({
             )}
           </form>
 
-          {defaultHints.length > 0 && (
+          {selectedRole !== 'gestor' && defaultHints.length > 0 && (
             <div className="mt-7 border-t border-slate-100 pt-5 space-y-3">
               <button
                 type="button"
@@ -575,9 +658,7 @@ export const LoginView: React.FC<LoginViewProps> = ({
         {/* Quiet Footer */}
         <footer className="flex items-center justify-between gap-3 border-t border-slate-100 pt-4 text-[11px] text-slate-400">
           <span>{heroCopy.footerLine}</span>
-          <span className="hidden sm:inline truncate max-w-[180px] text-slate-500">
-            {projectName}
-          </span>
+          <span className="hidden sm:inline text-slate-500">{heroCopy.portalContext}</span>
         </footer>
       </section>
     </div>

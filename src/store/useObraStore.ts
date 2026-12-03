@@ -27,17 +27,31 @@ import {
   VisitanteEnvioItem,
 } from '../types';
 import { todayISO } from '../utils/format';
-import { isSupabaseConfigured, supabase } from '../lib/supabase';
+import { configuredSupabaseUrl, isSupabaseConfigured, supabase } from '../lib/supabase';
 import {
+  checkSupabaseHealth,
   deleteObraFromSupabase,
   fetchWorkspaceFromSupabase,
   RemoteWorkspaceSnapshot,
   signInSupabaseEmail,
   signOutSupabase,
   signUpSupabaseEmail,
+  SupabaseHealthResult,
   syncWorkspaceToSupabase,
   updateSupabaseUserPassword,
 } from '../lib/supabaseRepository';
+
+export interface SupabaseCloudStatus {
+  configured: boolean;
+  url: string;
+  userEmail: string | null;
+  isAuthenticated: boolean;
+  tablesReady: boolean | null;
+  missingTables: string[];
+  syncState: 'idle' | 'syncing' | 'synced' | 'error';
+  lastSyncAt: string | null;
+  lastError: string | null;
+}
 
 export const COVER_IMAGE_URL = '/src/assets/images/construction_site_cover_1796128864883.jpg';
 export const FIELD_PHOTO_PRESETS = [
@@ -290,6 +304,7 @@ export function createEmptyProject(overrides?: Partial<ObraProject>, suffix = ''
     projectProfiles: createDefaultProjectProfiles(),
     visitanteEmpresa: createEmptyVisitanteEmpresa(),
     visitanteEnvios: [],
+    apenasGestorEditaDiario: true,
     ...overrides,
   };
 }
@@ -374,6 +389,7 @@ function loadInitialState(): PersistedState {
                   ...(proj.visitanteEmpresa || {}),
                 },
                 visitanteEnvios: Array.isArray(proj.visitanteEnvios) ? proj.visitanteEnvios : [],
+                apenasGestorEditaDiario: proj.apenasGestorEditaDiario ?? true,
                 projectAccounts: {
                   construtor: {
                     ...defAcc.construtor,
@@ -482,6 +498,7 @@ function mergeRemoteSnapshot(
               ...(proj.visitanteEmpresa || {}),
             },
             visitanteEnvios: Array.isArray(proj.visitanteEnvios) ? proj.visitanteEnvios : [],
+            apenasGestorEditaDiario: proj.apenasGestorEditaDiario ?? true,
             projectAccounts: {
               construtor: { ...defAcc.construtor, ...(proj.projectAccounts?.construtor || {}), role: 'construtor' as const },
               cliente: { ...defAcc.cliente, ...(proj.projectAccounts?.cliente || {}), role: 'cliente' as const },
@@ -539,7 +556,23 @@ function mergeRemoteSnapshot(
 export function useObraStore() {
   const [state, setState] = useState<PersistedState>(loadInitialState);
   const [supabaseUserId, setSupabaseUserId] = useState<string | null>(null);
+  const [supabaseUserEmail, setSupabaseUserEmail] = useState<string | null>(null);
+  const [supabaseHealth, setSupabaseHealth] = useState<SupabaseHealthResult | null>(null);
+  const [supabaseSyncState, setSupabaseSyncState] = useState<'idle' | 'syncing' | 'synced' | 'error'>('idle');
+  const [supabaseLastSyncAt, setSupabaseLastSyncAt] = useState<string | null>(null);
+  const [supabaseLastError, setSupabaseLastError] = useState<string | null>(null);
   const remoteHydratedRef = useRef<boolean>(false);
+
+  const refreshSupabaseHealth = useCallback(async () => {
+    const res = await checkSupabaseHealth();
+    setSupabaseHealth(res);
+    if (res.error) {
+      setSupabaseLastError(res.error);
+    } else {
+      setSupabaseLastError(null);
+    }
+    return res;
+  }, []);
 
   useEffect(() => {
     try {
@@ -549,11 +582,18 @@ export function useObraStore() {
     }
   }, [state]);
 
-  // Hydrate existing Supabase Auth session and workspace on mount
+  // Hydrate existing Supabase Auth session, check schema health, and load workspace on mount
   useEffect(() => {
-    const client = supabase;
-    if (!isSupabaseConfigured || !client) return;
     let active = true;
+    void refreshSupabaseHealth();
+
+    const client = supabase;
+    if (!isSupabaseConfigured || !client) {
+      remoteHydratedRef.current = true;
+      return () => {
+        active = false;
+      };
+    }
 
     const hydrateSession = async () => {
       const { data } = await client.auth.getSession();
@@ -564,6 +604,7 @@ export function useObraStore() {
       }
 
       setSupabaseUserId(user.id);
+      setSupabaseUserEmail(user.email ?? null);
       const remote = await fetchWorkspaceFromSupabase(user.id);
       if (!active) return;
 
@@ -585,8 +626,10 @@ export function useObraStore() {
       if (!active) return;
       if (event === 'SIGNED_OUT' || !session?.user) {
         setSupabaseUserId(null);
+        setSupabaseUserEmail(null);
       } else if (session?.user) {
         setSupabaseUserId(session.user.id);
+        setSupabaseUserEmail(session.user.email ?? null);
       }
     });
 
@@ -594,37 +637,70 @@ export function useObraStore() {
       active = false;
       subscription.subscription.unsubscribe();
     };
-  }, []);
+  }, [refreshSupabaseHealth]);
+
+  const performSyncToSupabase = useCallback(
+    async (userId: string, snapshot: PersistedState) => {
+      setSupabaseSyncState('syncing');
+      const res = await syncWorkspaceToSupabase(userId, {
+        projects: snapshot.projects,
+        activeProjectId: snapshot.activeProjectId,
+        permissions: snapshot.permissions,
+        fornecedores: snapshot.fornecedores,
+        readAlertIds: snapshot.readAlertIds,
+        gestorProfile: snapshot.gestorProfile ?? DEFAULT_GESTOR_PROFILE,
+        gestorAccount: snapshot.gestorAccount ?? DEFAULT_GESTOR_ACCOUNT,
+        appSettings: snapshot.appSettings ?? DEFAULT_APP_SETTINGS,
+      });
+      if (res.ok) {
+        setSupabaseSyncState('synced');
+        setSupabaseLastSyncAt(new Date().toISOString());
+        setSupabaseLastError(null);
+        setSupabaseHealth((prev) =>
+          prev ? { ...prev, tablesReady: true, missingTables: [], error: undefined } : prev
+        );
+      } else {
+        setSupabaseSyncState('error');
+        setSupabaseLastError(res.error || 'Erro ao sincronizar com Supabase.');
+        if (res.missingTables) {
+          setSupabaseHealth((prev) =>
+            prev ? { ...prev, tablesReady: false } : prev
+          );
+        }
+      }
+      return res;
+    },
+    []
+  );
 
   // Sync state changes to Supabase PostgreSQL when authenticated via Supabase
   useEffect(() => {
     if (!isSupabaseConfigured || !supabaseUserId || !remoteHydratedRef.current) return;
 
     const timer = window.setTimeout(() => {
-      void syncWorkspaceToSupabase(supabaseUserId, {
-        projects: state.projects,
-        activeProjectId: state.activeProjectId,
-        permissions: state.permissions,
-        fornecedores: state.fornecedores,
-        readAlertIds: state.readAlertIds,
-        gestorProfile: state.gestorProfile ?? DEFAULT_GESTOR_PROFILE,
-        gestorAccount: state.gestorAccount ?? DEFAULT_GESTOR_ACCOUNT,
-        appSettings: state.appSettings ?? DEFAULT_APP_SETTINGS,
-      });
+      void performSyncToSupabase(supabaseUserId, state);
     }, 500);
 
     return () => window.clearTimeout(timer);
   }, [
     supabaseUserId,
-    state.projects,
-    state.activeProjectId,
-    state.permissions,
-    state.fornecedores,
-    state.readAlertIds,
-    state.gestorProfile,
-    state.gestorAccount,
-    state.appSettings,
+    state,
+    performSyncToSupabase,
   ]);
+
+  const syncNowToSupabase = useCallback(async () => {
+    const health = await refreshSupabaseHealth();
+    if (!health.configured || !health.tablesReady) {
+      return { ok: false, error: health.error || 'Tabelas pendentes no Supabase.' };
+    }
+    if (!supabaseUserId) {
+      return {
+        ok: false,
+        error: 'Entre com sua conta de Gestor por e-mail para sincronizar os dados na nuvem.',
+      };
+    }
+    return performSyncToSupabase(supabaseUserId, state);
+  }, [refreshSupabaseHealth, supabaseUserId, performSyncToSupabase, state]);
 
   const loggedInRole = state.loggedInRole ?? null;
   const loggedInProjectId = state.loggedInProjectId ?? null;
@@ -705,7 +781,41 @@ export function useObraStore() {
 
   const updateProjectDetails = useCallback(
     (patch: Partial<ObraProject>) => {
-      updateActiveProject((p) => ({ ...p, ...patch }));
+      updateActiveProject((p) => {
+        const nextTotal =
+          typeof patch.orcamentoTotalPrevisto === 'number'
+            ? patch.orcamentoTotalPrevisto
+            : p.orcamentoTotalPrevisto;
+
+        const nextEtapas =
+          patch.etapas ??
+          (typeof patch.orcamentoTotalPrevisto === 'number'
+            ? p.etapas.map((e) =>
+                typeof e.percentualOrcamento === 'number' && e.percentualOrcamento > 0
+                  ? {
+                      ...e,
+                      valorOrcado: Math.round(((nextTotal * e.percentualOrcamento) / 100) * 100) / 100,
+                    }
+                  : e
+              )
+            : p.etapas);
+
+        const nextLaborCost =
+          patch.custoEstimadoMaoDeObra !== undefined
+            ? patch.custoEstimadoMaoDeObra
+            : typeof patch.orcamentoTotalPrevisto === 'number' &&
+                typeof p.percentualMaoDeObra === 'number' &&
+                p.percentualMaoDeObra > 0
+              ? Math.round(((nextTotal * p.percentualMaoDeObra) / 100) * 100) / 100
+              : p.custoEstimadoMaoDeObra;
+
+        return {
+          ...p,
+          ...patch,
+          etapas: nextEtapas,
+          custoEstimadoMaoDeObra: nextLaborCost,
+        };
+      });
     },
     [updateActiveProject]
   );
@@ -803,19 +913,21 @@ export function useObraStore() {
   const login = useCallback(
     async (
       identifier: string,
-      password: string
+      password: string,
+      expectedRole?: UserRole
     ): Promise<{ ok: boolean; error?: string; role?: UserRole; projectId?: string }> => {
       const normalized = identifier.trim().toLowerCase();
       if (!normalized || !password) {
         return { ok: false, error: 'Informe usuário/e-mail e senha.' };
       }
 
-      // 0. If Supabase is configured and identifier is an email, try Supabase Auth first
-      if (isSupabaseConfigured && normalized.includes('@')) {
+      // 0. If Supabase is configured and identifier is an email, try Supabase Auth for Gestor
+      if (isSupabaseConfigured && normalized.includes('@') && (!expectedRole || expectedRole === 'gestor')) {
         const sbRes = await signInSupabaseEmail(identifier, password);
         if (sbRes.user) {
           const user = sbRes.user;
           setSupabaseUserId(user.id);
+          setSupabaseUserEmail(user.email ?? identifier.trim());
           const remote = await fetchWorkspaceFromSupabase(user.id);
           const metaName =
             typeof user.user_metadata?.full_name === 'string' ? user.user_metadata.full_name : '';
@@ -834,21 +946,18 @@ export function useObraStore() {
               activeRole: 'gestor',
             };
             if (!remote) {
-              void syncWorkspaceToSupabase(user.id, {
-                projects: nextState.projects,
-                activeProjectId: nextState.activeProjectId,
-                permissions: nextState.permissions,
-                fornecedores: nextState.fornecedores,
-                readAlertIds: nextState.readAlertIds,
-                gestorProfile: nextState.gestorProfile ?? DEFAULT_GESTOR_PROFILE,
-                gestorAccount: nextState.gestorAccount ?? DEFAULT_GESTOR_ACCOUNT,
-                appSettings: nextState.appSettings ?? DEFAULT_APP_SETTINGS,
-              });
+              void performSyncToSupabase(user.id, nextState);
             }
             return nextState;
           });
           remoteHydratedRef.current = true;
           return { ok: true, role: 'gestor' };
+        }
+        if (sbRes.error && /email not confirmed/i.test(sbRes.error)) {
+          return {
+            ok: false,
+            error: 'Confirme seu e-mail no link enviado pelo Supabase antes de entrar.',
+          };
         }
       }
 
@@ -861,6 +970,12 @@ export function useObraStore() {
         gAcc.password === password;
 
       if (matchGestor) {
+        if (expectedRole && expectedRole !== 'gestor') {
+          return {
+            ok: false,
+            error: 'Estas credenciais pertencem ao portal Gestor. Selecione Gestor acima.',
+          };
+        }
         if (!gAcc.ativo) {
           return { ok: false, error: 'Conta do gestor desativada.' };
         }
@@ -873,18 +988,23 @@ export function useObraStore() {
         return { ok: true, role: 'gestor' };
       }
 
-      // 2. Check per-project linked accounts (construtor, cliente, visitante)
-      const projectRoles: ('construtor' | 'cliente' | 'visitante')[] = [
+      // 2. Check per-project linked accounts (construtor, cliente, visitante), prioritizing expectedRole first
+      const allProjectRoles: ('construtor' | 'cliente' | 'visitante')[] = [
         'construtor',
         'cliente',
         'visitante',
       ];
+      const orderedRoles =
+        expectedRole && expectedRole !== 'gestor'
+          ? [expectedRole, ...allProjectRoles.filter((r) => r !== expectedRole)]
+          : allProjectRoles;
 
-      for (const proj of state.projects) {
-        const pAccounts = proj.projectAccounts ?? createDefaultProjectAccounts();
-        const pProfiles = proj.projectProfiles ?? createDefaultProjectProfiles();
+      let mismatchedRole: ('construtor' | 'cliente' | 'visitante') | null = null;
 
-        for (const role of projectRoles) {
+      for (const role of orderedRoles) {
+        for (const proj of state.projects) {
+          const pAccounts = proj.projectAccounts ?? createDefaultProjectAccounts();
+          const pProfiles = proj.projectProfiles ?? createDefaultProjectProfiles();
           const acc = pAccounts[role];
           const prof = pProfiles[role];
           const matchUser =
@@ -892,6 +1012,10 @@ export function useObraStore() {
             (prof.email && prof.email.trim().toLowerCase() === normalized);
 
           if (matchUser && acc.password === password) {
+            if (expectedRole && expectedRole !== role) {
+              mismatchedRole = role;
+              continue;
+            }
             if (!acc.ativo) {
               return {
                 ok: false,
@@ -918,6 +1042,18 @@ export function useObraStore() {
             return { ok: true, role, projectId: proj.id };
           }
         }
+      }
+
+      if (mismatchedRole) {
+        const labelMap: Record<'construtor' | 'cliente' | 'visitante', string> = {
+          construtor: 'Construtor',
+          cliente: 'Cliente',
+          visitante: 'Visitante',
+        };
+        return {
+          ok: false,
+          error: `Estas credenciais pertencem ao portal ${labelMap[mismatchedRole]}. Selecione ${labelMap[mismatchedRole]} acima.`,
+        };
       }
 
       return { ok: false, error: 'Usuário ou senha inválidos.' };
@@ -953,6 +1089,7 @@ export function useObraStore() {
       if (res.user) {
         const user = res.user;
         setSupabaseUserId(user.id);
+        setSupabaseUserEmail(user.email ?? email.trim());
         setState((prev) => {
           const nextState: PersistedState = {
             ...prev,
@@ -965,27 +1102,19 @@ export function useObraStore() {
             loggedInProjectId: null,
             activeRole: 'gestor',
           };
-          void syncWorkspaceToSupabase(user.id, {
-            projects: nextState.projects,
-            activeProjectId: nextState.activeProjectId,
-            permissions: nextState.permissions,
-            fornecedores: nextState.fornecedores,
-            readAlertIds: nextState.readAlertIds,
-            gestorProfile: nextState.gestorProfile ?? DEFAULT_GESTOR_PROFILE,
-            gestorAccount: nextState.gestorAccount ?? DEFAULT_GESTOR_ACCOUNT,
-            appSettings: nextState.appSettings ?? DEFAULT_APP_SETTINGS,
-          });
+          void performSyncToSupabase(user.id, nextState);
           return nextState;
         });
         remoteHydratedRef.current = true;
       }
       return { ok: true };
     },
-    []
+    [performSyncToSupabase]
   );
 
   const logout = useCallback(() => {
     setSupabaseUserId(null);
+    setSupabaseUserEmail(null);
     void signOutSupabase();
     setState((prev) => ({
       ...prev,
@@ -1512,22 +1641,50 @@ export function useObraStore() {
     (entry: Omit<DiarioEntry, 'id'>) => {
       const created: DiarioEntry = {
         ...entry,
+        criadoPor: entry.criadoPor ?? currentRole,
         id: `rdo_${Date.now()}_${Math.random().toString(36).slice(2, 5)}`,
       };
       updateActiveProject((p) => ({ ...p, diarios: [created, ...p.diarios] }));
       return created;
     },
-    [updateActiveProject]
+    [updateActiveProject, currentRole]
+  );
+
+  const updateDiario = useCallback(
+    (id: string, patch: Partial<DiarioEntry>): boolean => {
+      if (activeProject.apenasGestorEditaDiario !== false && currentRole !== 'gestor') {
+        return false;
+      }
+      updateActiveProject((p) => ({
+        ...p,
+        diarios: p.diarios.map((d) =>
+          d.id === id
+            ? {
+                ...d,
+                ...patch,
+                id: d.id,
+                editadoPor: currentRole,
+                editadoEm: new Date().toISOString(),
+              }
+            : d
+        ),
+      }));
+      return true;
+    },
+    [updateActiveProject, activeProject.apenasGestorEditaDiario, currentRole]
   );
 
   const deleteDiario = useCallback(
     (id: string) => {
+      if (activeProject.apenasGestorEditaDiario !== false && currentRole !== 'gestor') {
+        return;
+      }
       updateActiveProject((p) => ({
         ...p,
         diarios: p.diarios.filter((d) => d.id !== id),
       }));
     },
-    [updateActiveProject]
+    [updateActiveProject, activeProject.apenasGestorEditaDiario, currentRole]
   );
 
   // Fotos
@@ -1879,6 +2036,28 @@ export function useObraStore() {
     return alerts;
   }, [activeProject, state.readAlertIds]);
 
+  const supabaseStatus: SupabaseCloudStatus = useMemo(
+    () => ({
+      configured: isSupabaseConfigured,
+      url: configuredSupabaseUrl,
+      userEmail: supabaseUserEmail,
+      isAuthenticated: Boolean(supabaseUserId),
+      tablesReady: supabaseHealth ? supabaseHealth.tablesReady : null,
+      missingTables: supabaseHealth?.missingTables ?? [],
+      syncState: supabaseSyncState,
+      lastSyncAt: supabaseLastSyncAt,
+      lastError: supabaseLastError,
+    }),
+    [
+      supabaseUserEmail,
+      supabaseUserId,
+      supabaseHealth,
+      supabaseSyncState,
+      supabaseLastSyncAt,
+      supabaseLastError,
+    ]
+  );
+
   return {
     projects: visibleProjects,
     allProjects: state.projects,
@@ -1896,6 +2075,9 @@ export function useObraStore() {
     rolePermissions,
     fornecedores: state.fornecedores,
     criticalAlerts,
+    supabaseStatus,
+    refreshSupabaseHealth,
+    syncNowToSupabase,
     hasPermission,
     login,
     registerSupabaseAccount,
@@ -1935,6 +2117,7 @@ export function useObraStore() {
     addDocumentoCompra,
     deleteDocumentoCompra,
     addDiario,
+    updateDiario,
     deleteDiario,
     addFoto,
     deleteFoto,

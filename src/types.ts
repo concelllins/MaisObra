@@ -122,6 +122,14 @@ export type UnitMeasure = 'm²' | 'm³' | 'm' | 'un' | 'vb' | 'kg' | 'sc' | 'L';
 
 export type StageStatus = 'nao_iniciada' | 'em_andamento' | 'concluida' | 'atrasada';
 
+export interface EtapaSemanaLog {
+  id: string;
+  semanaLabel: string;
+  dataRegistro: string;
+  avancoAdicionado: number;
+  observacao: string;
+}
+
 export interface Etapa {
   id: string;
   nome: string;
@@ -129,8 +137,12 @@ export interface Etapa {
   metragemPrevista: number;
   metragemExecutada: number;
   valorOrcado: number;
+  percentualOrcamento?: number;
   dataInicio: string;
   dataFim: string;
+  dataRealInicio?: string;
+  dataRealFim?: string;
+  andamentoSemanal?: EtapaSemanaLog[];
   responsavel: string;
   status: StageStatus;
 }
@@ -215,6 +227,9 @@ export interface DiarioEntry {
   ocorrencias: string;
   responsavel: string;
   fotoIds: string[];
+  criadoPor?: UserRole;
+  editadoPor?: UserRole;
+  editadoEm?: string;
 }
 
 export interface FotoRelatorio {
@@ -338,6 +353,8 @@ export interface ObraProject {
   responsavelTecnico: string;
   areaTotalPrevista: number;
   orcamentoTotalPrevisto: number;
+  custoEstimadoMaoDeObra?: number;
+  percentualMaoDeObra?: number;
   dataInicio: string;
   dataPrevisaoFim: string;
   capaUrl: string;
@@ -357,6 +374,7 @@ export interface ObraProject {
   projectProfiles: ProjectProfiles;
   visitanteEmpresa: VisitanteEmpresaCadastro;
   visitanteEnvios: VisitanteEnvioItem[];
+  apenasGestorEditaDiario?: boolean;
   arquivada?: boolean;
   arquivadaEm?: string;
 }
