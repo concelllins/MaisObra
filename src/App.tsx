@@ -16,6 +16,7 @@ import {
   MessageCircle,
   Monitor,
   Package,
+  PieChart,
   Plus,
   Send,
   Settings,
@@ -23,14 +24,17 @@ import {
   ShoppingCart,
   Smartphone,
   User,
+  Users,
   X,
 } from 'lucide-react';
 import { useObraStore } from './store/useObraStore';
 import { useDeviceProfile } from './hooks/useDeviceProfile';
 import { PermissionKey, TabId } from './types';
 import { DashboardView } from './components/DashboardView';
+import { ResumoView } from './components/ResumoView';
 import { CronogramaView } from './components/CronogramaView';
 import { DiarioView } from './components/DiarioView';
+import { ColaboradoresView } from './components/ColaboradoresView';
 import { FotosView } from './components/FotosView';
 import { AssinaturasView } from './components/AssinaturasView';
 import { FinanceiroView } from './components/FinanceiroView';
@@ -57,9 +61,11 @@ interface NavItemDef {
 
 const NAV_ITEM_DEFS: NavItemDef[] = [
   { id: 'dashboard', icon: LayoutDashboard, permission: 'verDashboard' },
+  { id: 'resumo', icon: PieChart, permission: 'verDashboard' },
   { id: 'visitante_portal', icon: Send, permission: 'verDashboard' },
   { id: 'cronograma', icon: Calendar, permission: 'verCronograma' },
   { id: 'diario', icon: ClipboardList, permission: 'registrarDiario' },
+  { id: 'colaboradores', icon: Users, permission: 'gerenciarEquipe' },
   { id: 'fotos', icon: Camera, permission: 'verFotos' },
   { id: 'assinaturas', icon: FileSignature, permission: 'assinarDocumentos' },
   { id: 'financeiro', icon: DollarSign, permission: 'verFinanceiro' },
@@ -197,6 +203,17 @@ export function App() {
             onOpenWhatsApp={(msg) => openWhatsApp(msg)}
           />
         );
+      case 'resumo':
+        return (
+          <ResumoView
+            project={store.activeProject}
+            canSeeFinance={store.hasPermission('verFinanceiro')}
+            canEdit={store.hasPermission('registrarDiario') || store.hasPermission('editarEtapas')}
+            onNavigate={handleNavigate}
+            onAddDiaParado={store.addDiaParado}
+            onDeleteDiaParado={store.deleteDiaParado}
+          />
+        );
       case 'cronograma':
         return (
           <CronogramaView
@@ -227,6 +244,19 @@ export function App() {
               store.addAssinaturaDoc(doc);
               setActiveTab('assinaturas');
             }}
+          />
+        );
+      case 'colaboradores':
+        return (
+          <ColaboradoresView
+            project={store.activeProject}
+            canManage={store.hasPermission('gerenciarEquipe')}
+            onAddColaborador={store.addColaborador}
+            onUpdateColaborador={store.updateColaborador}
+            onDeleteColaborador={store.deleteColaborador}
+            onAddFalta={store.addColaboradorFalta}
+            onDeleteFalta={store.deleteColaboradorFalta}
+            onOpenWhatsApp={(msg, phone, label) => openWhatsApp(msg, phone, label)}
           />
         );
       case 'fotos':

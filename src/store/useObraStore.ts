@@ -3,8 +3,11 @@ import {
   AppSettings,
   AuthAccount,
   AutoReportConfig,
+  ColaboradorFalta,
+  ColaboradorItem,
   CompraItem,
   CriticalAlert,
+  DiaParadoItem,
   DiarioEntry,
   DocumentoAssinatura,
   DocumentoCompraAnexo,
@@ -84,6 +87,7 @@ export const DEFAULT_PERMISSIONS: RolePermissions = {
     verFotos: true,
     enviarRelatorios: true,
     assinarDocumentos: true,
+    gerenciarEquipe: true,
     gerenciarPermissoes: true,
   },
   construtor: {
@@ -100,6 +104,7 @@ export const DEFAULT_PERMISSIONS: RolePermissions = {
     verFotos: true,
     enviarRelatorios: true,
     assinarDocumentos: true,
+    gerenciarEquipe: true,
     gerenciarPermissoes: false,
   },
   cliente: {
@@ -116,6 +121,7 @@ export const DEFAULT_PERMISSIONS: RolePermissions = {
     verFotos: true,
     enviarRelatorios: false,
     assinarDocumentos: true,
+    gerenciarEquipe: false,
     gerenciarPermissoes: false,
   },
   visitante: {
@@ -132,6 +138,7 @@ export const DEFAULT_PERMISSIONS: RolePermissions = {
     verFotos: true,
     enviarRelatorios: false,
     assinarDocumentos: false,
+    gerenciarEquipe: false,
     gerenciarPermissoes: false,
   },
 };
@@ -284,6 +291,8 @@ export function createEmptyProject(overrides?: Partial<ObraProject>, suffix = ''
     estoque: [],
     perdas: [],
     assinaturas: [],
+    colaboradores: [],
+    diasParados: [],
     autoReportConfig: {
       ativo: true,
       frequencia: 'semanal',
@@ -384,6 +393,8 @@ function loadInitialState(): PersistedState {
                 ...proj,
                 documentosCompra: Array.isArray(proj.documentosCompra) ? proj.documentosCompra : [],
                 galeriaFotos: Array.isArray(proj.galeriaFotos) ? proj.galeriaFotos : [],
+                colaboradores: Array.isArray(proj.colaboradores) ? proj.colaboradores : [],
+                diasParados: Array.isArray(proj.diasParados) ? proj.diasParados : [],
                 visitanteEmpresa: {
                   ...createEmptyVisitanteEmpresa(),
                   ...(proj.visitanteEmpresa || {}),
@@ -493,6 +504,8 @@ function mergeRemoteSnapshot(
             ...proj,
             documentosCompra: Array.isArray(proj.documentosCompra) ? proj.documentosCompra : [],
             galeriaFotos: Array.isArray(proj.galeriaFotos) ? proj.galeriaFotos : [],
+            colaboradores: Array.isArray(proj.colaboradores) ? proj.colaboradores : [],
+            diasParados: Array.isArray(proj.diasParados) ? proj.diasParados : [],
             visitanteEmpresa: {
               ...createEmptyVisitanteEmpresa(),
               ...(proj.visitanteEmpresa || {}),
@@ -1902,6 +1915,120 @@ export function useObraStore() {
     [updateActiveProject]
   );
 
+  // Funcionarios & Prestadores de Servico
+  const addColaborador = useCallback(
+    (
+      item: Omit<ColaboradorItem, 'id' | 'criadoEm' | 'faltas'> & {
+        faltas?: ColaboradorFalta[];
+      }
+    ) => {
+      const created: ColaboradorItem = {
+        ...item,
+        id: `col_${Date.now()}_${Math.random().toString(36).slice(2, 5)}`,
+        faltas: Array.isArray(item.faltas) ? item.faltas : [],
+        criadoEm: new Date().toISOString(),
+      };
+      updateActiveProject((p) => ({
+        ...p,
+        colaboradores: [created, ...(p.colaboradores || [])],
+      }));
+      return created;
+    },
+    [updateActiveProject]
+  );
+
+  const updateColaborador = useCallback(
+    (id: string, patch: Partial<ColaboradorItem>) => {
+      updateActiveProject((p) => ({
+        ...p,
+        colaboradores: (p.colaboradores || []).map((c) =>
+          c.id === id ? { ...c, ...patch, id: c.id } : c
+        ),
+      }));
+    },
+    [updateActiveProject]
+  );
+
+  const deleteColaborador = useCallback(
+    (id: string) => {
+      updateActiveProject((p) => ({
+        ...p,
+        colaboradores: (p.colaboradores || []).filter((c) => c.id !== id),
+      }));
+    },
+    [updateActiveProject]
+  );
+
+  const addColaboradorFalta = useCallback(
+    (colaboradorId: string, falta: Omit<ColaboradorFalta, 'id'>) => {
+      const createdFalta: ColaboradorFalta = {
+        ...falta,
+        id: `flt_${Date.now()}_${Math.random().toString(36).slice(2, 5)}`,
+      };
+      updateActiveProject((p) => ({
+        ...p,
+        colaboradores: (p.colaboradores || []).map((c) =>
+          c.id === colaboradorId
+            ? {
+                ...c,
+                faltas: [createdFalta, ...(c.faltas || [])].sort((a, b) =>
+                  b.data.localeCompare(a.data)
+                ),
+              }
+            : c
+        ),
+      }));
+      return createdFalta;
+    },
+    [updateActiveProject]
+  );
+
+  const deleteColaboradorFalta = useCallback(
+    (colaboradorId: string, faltaId: string) => {
+      updateActiveProject((p) => ({
+        ...p,
+        colaboradores: (p.colaboradores || []).map((c) =>
+          c.id === colaboradorId
+            ? {
+                ...c,
+                faltas: (c.faltas || []).filter((f) => f.id !== faltaId),
+              }
+            : c
+        ),
+      }));
+    },
+    [updateActiveProject]
+  );
+
+  // Dias Parados
+  const addDiaParado = useCallback(
+    (item: Omit<DiaParadoItem, 'id' | 'criadoEm'>) => {
+      const created: DiaParadoItem = {
+        ...item,
+        id: `dpar_${Date.now()}_${Math.random().toString(36).slice(2, 5)}`,
+        criadoEm: new Date().toISOString(),
+      };
+      updateActiveProject((p) => ({
+        ...p,
+        diasParados: [created, ...(p.diasParados || [])].sort((a, b) =>
+          b.data.localeCompare(a.data)
+        ),
+      }));
+      return created;
+    },
+    [updateActiveProject]
+  );
+
+  const deleteDiaParado = useCallback(
+    (id: string) => {
+      updateActiveProject((p) => ({
+        ...p,
+        diasParados: (p.diasParados || []).filter((d) => d.id !== id),
+      }));
+    },
+    [updateActiveProject]
+  );
+
   const updateAutoReportConfig = useCallback(
     (patch: Partial<AutoReportConfig>) => {
       updateActiveProject((p) => ({
@@ -2132,6 +2259,13 @@ export function useObraStore() {
     addAssinaturaDoc,
     signDocumento,
     deleteAssinaturaDoc,
+    addColaborador,
+    updateColaborador,
+    deleteColaborador,
+    addColaboradorFalta,
+    deleteColaboradorFalta,
+    addDiaParado,
+    deleteDiaParado,
     updateAutoReportConfig,
     updatePushPreferences,
     markAlertRead,

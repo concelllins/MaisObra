@@ -14,14 +14,17 @@ export type PermissionKey =
   | 'verFotos'
   | 'enviarRelatorios'
   | 'assinarDocumentos'
+  | 'gerenciarEquipe'
   | 'gerenciarPermissoes';
 
 export type RolePermissions = Record<UserRole, Record<PermissionKey, boolean>>;
 
 export type TabId =
   | 'dashboard'
+  | 'resumo'
   | 'cronograma'
   | 'diario'
+  | 'colaboradores'
   | 'fotos'
   | 'assinaturas'
   | 'financeiro'
@@ -232,6 +235,54 @@ export interface DiarioEntry {
   editadoEm?: string;
 }
 
+export type ColaboradorModalidade = 'contratado' | 'diarista' | 'empreita';
+
+export type ColaboradorStatus = 'ativo' | 'inativo';
+
+export interface ColaboradorFalta {
+  id: string;
+  data: string;
+  periodo: 'dia_inteiro' | 'meio_periodo';
+  motivo: string;
+}
+
+export interface ColaboradorItem {
+  id: string;
+  nome: string;
+  funcao: string;
+  modalidade: ColaboradorModalidade;
+  dataInicio: string;
+  horarioEntrada: string;
+  horarioSaida: string;
+  horarioIntervalo: string;
+  diasTrabalho: string[];
+  etapaId?: string;
+  telefone?: string;
+  documento?: string;
+  valorReferencia?: number;
+  observacoes?: string;
+  status: ColaboradorStatus;
+  faltas: ColaboradorFalta[];
+  criadoEm: string;
+}
+
+export type DiaParadoCategoria =
+  | 'Chuva / Clima'
+  | 'Falta de Material'
+  | 'Aguardando Projeto / Liberação'
+  | 'Feriado / Folga'
+  | 'Manutenção / Equipamento'
+  | 'Outro';
+
+export interface DiaParadoItem {
+  id: string;
+  data: string;
+  categoria: DiaParadoCategoria;
+  motivo: string;
+  etapaId?: string;
+  criadoEm: string;
+}
+
 export interface FotoRelatorio {
   id: string;
   dataHora: string;
@@ -368,6 +419,8 @@ export interface ObraProject {
   estoque: EstoqueItem[];
   perdas: PerdaRetrabalho[];
   assinaturas: DocumentoAssinatura[];
+  colaboradores?: ColaboradorItem[];
+  diasParados?: DiaParadoItem[];
   autoReportConfig: AutoReportConfig;
   pushPreferences: PushPreferences;
   projectAccounts: ProjectAccounts;

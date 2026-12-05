@@ -3,8 +3,10 @@ import { AppLanguage, TabId, UserRole } from '../types';
 export const NAV_LABELS: Record<AppLanguage, Record<TabId, { label: string; short: string }>> = {
   pt: {
     dashboard: { label: 'Painel Geral', short: 'Painel' },
+    resumo: { label: 'Resumo', short: 'Resumo' },
     cronograma: { label: 'Cronograma & Etapas', short: 'Etapas' },
     diario: { label: 'Diário de Obra', short: 'Diário' },
+    colaboradores: { label: 'Funcionários & Prestadores', short: 'Equipe' },
     fotos: { label: 'Relatórios Fotográficos', short: 'Fotos' },
     assinaturas: { label: 'Assinatura Digital', short: 'Assinar' },
     financeiro: { label: 'Financeiro & Gráficos', short: 'Finanças' },
@@ -18,8 +20,10 @@ export const NAV_LABELS: Record<AppLanguage, Record<TabId, { label: string; shor
   },
   en: {
     dashboard: { label: 'Overview Dashboard', short: 'Overview' },
+    resumo: { label: 'Summary', short: 'Summary' },
     cronograma: { label: 'Schedule & Stages', short: 'Stages' },
     diario: { label: 'Daily Site Log', short: 'Daily Log' },
+    colaboradores: { label: 'Staff & Contractors', short: 'Team' },
     fotos: { label: 'Photo Reports', short: 'Photos' },
     assinaturas: { label: 'Digital Signatures', short: 'Sign' },
     financeiro: { label: 'Finance & Charts', short: 'Finance' },
@@ -33,8 +37,10 @@ export const NAV_LABELS: Record<AppLanguage, Record<TabId, { label: string; shor
   },
   es: {
     dashboard: { label: 'Panel General', short: 'Panel' },
+    resumo: { label: 'Resumen', short: 'Resumen' },
     cronograma: { label: 'Cronograma & Etapas', short: 'Etapas' },
     diario: { label: 'Diario de Obra', short: 'Diario' },
+    colaboradores: { label: 'Personal & Contratistas', short: 'Equipo' },
     fotos: { label: 'Informes Fotográficos', short: 'Fotos' },
     assinaturas: { label: 'Firma Digital', short: 'Firmar' },
     financeiro: { label: 'Finanzas & Gráficos', short: 'Finanzas' },

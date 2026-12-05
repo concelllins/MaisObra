@@ -37,6 +37,11 @@ const PERMISSION_LABELS: { key: PermissionKey; label: string; desc: string }[] =
   { key: 'verFotos', label: 'Ver Relatórios Fotográficos', desc: 'Acessar galeria e imprimir relatórios' },
   { key: 'enviarRelatorios', label: 'Enviar Relatórios & Fotos', desc: 'Fazer upload e disparar entregas automáticas' },
   { key: 'assinarDocumentos', label: 'Assinatura Digital', desc: 'Assinar medições e termos de entrega' },
+  {
+    key: 'gerenciarEquipe',
+    label: 'Funcionários & Prestadores',
+    desc: 'Cadastrar equipe, modalidades (contratado/diarista/empreita), horários e faltas',
+  },
   { key: 'gerenciarPermissoes', label: 'Gerenciar Portais & Permissões', desc: 'Alterar matriz de acesso por perfil' },
 ];
 
