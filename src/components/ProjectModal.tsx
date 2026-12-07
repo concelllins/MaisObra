@@ -436,7 +436,7 @@ export const ProjectModal: React.FC<ProjectModalProps> = ({
               {mode === 'create' ? 'Cadastrar Nova Obra' : 'Editar Obra — Parâmetros, Custos e Etapas (%)'}
             </h3>
             <p className="text-xs text-slate-500">
-              Configure orçamento total, custo estimado de mão de obra e percentual de cada etapa da obra
+              Configure o custo total da obra, custo total de mão de obra e percentual de cada etapa da obra
             </p>
           </div>
           <button
@@ -456,7 +456,7 @@ export const ProjectModal: React.FC<ProjectModalProps> = ({
               <div className="rounded-xl border border-slate-200 bg-slate-50 p-3.5">
                 <div className="flex items-center gap-1.5 text-xs font-semibold text-slate-600">
                   <DollarSign className="h-3.5 w-3.5 text-blue-700 shrink-0" />
-                  <span>Valor Total da Obra</span>
+                  <span>Custo Total da Obra</span>
                 </div>
                 <p className="mt-1.5 font-mono text-base font-bold text-slate-900 tabular-nums">
                   {formatCurrency(totalBudgetValue)}
@@ -466,7 +466,7 @@ export const ProjectModal: React.FC<ProjectModalProps> = ({
               <div className="rounded-xl border border-blue-200 bg-blue-50 p-3.5">
                 <div className="flex items-center gap-1.5 text-xs font-semibold text-blue-800">
                   <HardHat className="h-3.5 w-3.5 text-blue-700 shrink-0" />
-                  <span>Custo Est. Mão de Obra</span>
+                  <span>Custo Total de Mão de Obra</span>
                 </div>
                 <p className="mt-1.5 font-mono text-base font-bold text-slate-900 tabular-nums">
                   {formatCurrency(laborCostValue)}
@@ -532,7 +532,7 @@ export const ProjectModal: React.FC<ProjectModalProps> = ({
               <div className="flex items-center gap-2 border-b border-slate-100 pb-3">
                 <Briefcase className="h-4 w-4 text-blue-700 shrink-0" />
                 <h4 className="text-sm font-semibold text-slate-900">
-                  Dados da Obra & Orçamento Base
+                  Dados da Obra & Custo Total da Obra
                 </h4>
               </div>
 
@@ -601,7 +601,7 @@ export const ProjectModal: React.FC<ProjectModalProps> = ({
 
                 <div>
                   <label className="mb-1 block text-xs font-semibold text-slate-700">
-                    Valor Total da Obra / Orçamento Previsto (R$)
+                    Custo Total da Obra (R$)
                   </label>
                   <input
                     type="number"
@@ -617,7 +617,7 @@ export const ProjectModal: React.FC<ProjectModalProps> = ({
                 {/* Custo Estimado de Mão de Obra */}
                 <div>
                   <label className="mb-1 block text-xs font-semibold text-slate-700">
-                    Custo Estimado de Mão de Obra (R$)
+                    Custo Total de Mão de Obra (R$)
                   </label>
                   <input
                     type="number"

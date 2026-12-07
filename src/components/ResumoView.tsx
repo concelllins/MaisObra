@@ -19,6 +19,7 @@ import {
   TabId,
 } from '../types';
 import { formatCurrency, formatDateBR, formatNumber, todayISO } from '../utils/format';
+import { computeProjectLaborSummary } from '../utils/viability';
 
 interface ResumoViewProps {
   project: ObraProject;
@@ -370,6 +371,8 @@ export const ResumoView: React.FC<ResumoViewProps> = ({
       diasRestantes,
     };
   }, [project, today]);
+
+  const laborSummary = useMemo(() => computeProjectLaborSummary(project), [project]);
 
   const handleAddParadoSubmit = (e: React.FormEvent) => {
     e.preventDefault();
@@ -1264,20 +1267,34 @@ export const ResumoView: React.FC<ResumoViewProps> = ({
             </div>
 
             {canSeeFinance && (
-              <div className="flex items-center justify-between px-4 py-2.5">
-                <dt className="text-slate-600">Financeiro executado vs. orçado</dt>
-                <dd className="font-mono font-semibold text-slate-900 tabular-nums">
-                  {formatCurrency(projectSnapshot.totalGasto)} /{' '}
-                  {formatCurrency(projectSnapshot.orcamentoBase)}{' '}
-                  <span
-                    className={
-                      projectSnapshot.pctFinanceiro > 100 ? 'text-red-600' : 'text-emerald-700'
-                    }
-                  >
-                    ({formatNumber(projectSnapshot.pctFinanceiro, 1)}%)
-                  </span>
-                </dd>
-              </div>
+              <>
+                <div className="flex items-center justify-between px-4 py-2.5">
+                  <dt className="text-slate-600">Financeiro executado vs. custo total da obra</dt>
+                  <dd className="font-mono font-semibold text-slate-900 tabular-nums">
+                    {formatCurrency(projectSnapshot.totalGasto)} /{' '}
+                    {formatCurrency(projectSnapshot.orcamentoBase)}{' '}
+                    <span
+                      className={
+                        projectSnapshot.pctFinanceiro > 100 ? 'text-red-600' : 'text-emerald-700'
+                      }
+                    >
+                      ({formatNumber(projectSnapshot.pctFinanceiro, 1)}%)
+                    </span>
+                  </dd>
+                </div>
+                <div className="flex items-center justify-between px-4 py-2.5">
+                  <dt className="text-slate-600">Custo total de mão de obra</dt>
+                  <dd className="font-mono font-semibold text-slate-900 tabular-nums">
+                    {formatCurrency(laborSummary.custoTotalMaoDeObra)}{' '}
+                    <span className="text-amber-700">
+                      ({formatNumber(laborSummary.percentualSobreOrcamento, 1)}%)
+                    </span>
+                    <span className="ml-1.5 text-[11px] font-normal text-slate-500">
+                      · Paga: {formatCurrency(laborSummary.maoDeObraPagaTotal)}
+                    </span>
+                  </dd>
+                </div>
+              </>
             )}
 
             <div className="flex items-center justify-between px-4 py-2.5">

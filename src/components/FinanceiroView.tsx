@@ -7,6 +7,7 @@ import {
   ObraProject,
 } from '../types';
 import { downloadCSV, formatCurrency, formatDateBR, formatNumber, todayISO } from '../utils/format';
+import { computeProjectLaborSummary } from '../utils/viability';
 
 interface FinanceiroViewProps {
   project: ObraProject;
@@ -74,6 +75,8 @@ export const FinanceiroView: React.FC<FinanceiroViewProps> = ({
       desvioPct,
     };
   }, [project]);
+
+  const laborSummary = useMemo(() => computeProjectLaborSummary(project), [project]);
 
   const categoryBreakdown = useMemo(() => {
     const map: Record<string, number> = {};
@@ -195,11 +198,17 @@ export const FinanceiroView: React.FC<FinanceiroViewProps> = ({
       {/* 4 Financial KPIs */}
       <section className="grid grid-cols-1 gap-4 sm:grid-cols-2 xl:grid-cols-4">
         <div className="rounded-xl border border-slate-200 bg-white p-5">
-          <span className="text-xs text-slate-500">Orçamento Previsto</span>
+          <span className="text-xs text-slate-500">Custo Total da Obra</span>
           <p className="mt-2 font-mono text-2xl font-semibold text-slate-900 tabular-nums">
             {formatCurrency(summary.orcamentoPrevisto)}
           </p>
-          <p className="mt-2 text-xs text-slate-500">Base do projeto / soma de etapas</p>
+          <p className="mt-2 text-xs text-slate-500 tabular-nums">
+            Mão de Obra Total:{' '}
+            <strong className="text-slate-700">
+              {formatCurrency(laborSummary.custoTotalMaoDeObra)}
+            </strong>{' '}
+            ({formatNumber(laborSummary.percentualSobreOrcamento, 1)}%)
+          </p>
         </div>
 
         <div className="rounded-xl border border-slate-200 bg-white p-5">
@@ -208,7 +217,8 @@ export const FinanceiroView: React.FC<FinanceiroViewProps> = ({
             {formatCurrency(summary.totalDespesas)}
           </p>
           <p className="mt-2 text-xs text-slate-500 tabular-nums">
-            Liquidado (Pago): <strong>{formatCurrency(summary.totalPago)}</strong>
+            Pago: <strong>{formatCurrency(summary.totalPago)}</strong> · MO lançada:{' '}
+            <strong>{formatCurrency(laborSummary.maoDeObraRealizadaFin)}</strong>
           </p>
         </div>
 
@@ -260,7 +270,14 @@ export const FinanceiroView: React.FC<FinanceiroViewProps> = ({
             {categoryBreakdown.map((item) => (
               <div key={item.categoria} className="space-y-1">
                 <div className="flex items-center justify-between text-xs">
-                  <span className="font-medium text-slate-700">{item.categoria}</span>
+                  <span className="font-medium text-slate-700">
+                    {item.categoria}
+                    {item.categoria === 'Mão de Obra' && laborSummary.custoTotalMaoDeObra > 0 && (
+                      <span className="ml-1.5 font-mono text-[11px] font-normal text-amber-700 tabular-nums">
+                        (Total obra: {formatCurrency(laborSummary.custoTotalMaoDeObra)})
+                      </span>
+                    )}
+                  </span>
                   <span className="font-mono text-slate-900 tabular-nums">
                     {formatCurrency(item.total)}{' '}
                     <span className="text-slate-400">({formatNumber(item.pctOfTotal, 1)}%)</span>

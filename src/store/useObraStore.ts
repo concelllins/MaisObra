@@ -26,6 +26,7 @@ import {
   RolePermissions,
   UserProfile,
   UserRole,
+  ViabilidadeConfig,
   VisitanteEmpresaCadastro,
   VisitanteEnvioItem,
 } from '../types';
@@ -278,6 +279,24 @@ export function createEmptyVisitanteEmpresa(): VisitanteEmpresaCadastro {
   };
 }
 
+export function createDefaultViabilidadeConfig(): ViabilidadeConfig {
+  return {
+    metaModo: 'percentual',
+    escopoAtivo: 'total',
+    lucroTotalMetaValor: 0,
+    lucroTotalMetaPct: 20,
+    lucroMensalMetaValor: 0,
+    lucroMensalMetaPct: 20,
+    lucroEtapaMetaValor: {},
+    lucroEtapaMetaPct: {},
+    maoDeObraEtapaOrcada: {},
+    maoDeObraEtapaPrevista: {},
+    maoDeObraEtapaPaga: {},
+    outrosCustosEtapaPrevisto: {},
+    margemMinimaViavelPct: 15,
+  };
+}
+
 export function createEmptyProject(overrides?: Partial<ObraProject>, suffix = ''): ObraProject {
   const start = todayISO();
   const endDate = new Date();
@@ -309,6 +328,7 @@ export function createEmptyProject(overrides?: Partial<ObraProject>, suffix = ''
     assinaturas: [],
     colaboradores: [],
     diasParados: [],
+    viabilidadeConfig: createDefaultViabilidadeConfig(),
     autoReportConfig: {
       ativo: true,
       frequencia: 'semanal',
@@ -413,6 +433,16 @@ function loadInitialState(): PersistedState {
                 galeriaFotos: Array.isArray(proj.galeriaFotos) ? proj.galeriaFotos : [],
                 colaboradores: Array.isArray(proj.colaboradores) ? proj.colaboradores : [],
                 diasParados: Array.isArray(proj.diasParados) ? proj.diasParados : [],
+                viabilidadeConfig: {
+                  ...createDefaultViabilidadeConfig(),
+                  ...(proj.viabilidadeConfig || {}),
+                  lucroEtapaMetaValor: { ...(proj.viabilidadeConfig?.lucroEtapaMetaValor || {}) },
+                  lucroEtapaMetaPct: { ...(proj.viabilidadeConfig?.lucroEtapaMetaPct || {}) },
+                  maoDeObraEtapaOrcada: { ...(proj.viabilidadeConfig?.maoDeObraEtapaOrcada || {}) },
+                  maoDeObraEtapaPrevista: { ...(proj.viabilidadeConfig?.maoDeObraEtapaPrevista || {}) },
+                  maoDeObraEtapaPaga: { ...(proj.viabilidadeConfig?.maoDeObraEtapaPaga || {}) },
+                  outrosCustosEtapaPrevisto: { ...(proj.viabilidadeConfig?.outrosCustosEtapaPrevisto || {}) },
+                },
                 visitanteEmpresa: {
                   ...createEmptyVisitanteEmpresa(),
                   ...(proj.visitanteEmpresa || {}),
@@ -532,6 +562,16 @@ function mergeRemoteSnapshot(
       galeriaFotos: Array.isArray(proj.galeriaFotos) ? proj.galeriaFotos : [],
       colaboradores: Array.isArray(proj.colaboradores) ? proj.colaboradores : [],
       diasParados: Array.isArray(proj.diasParados) ? proj.diasParados : [],
+      viabilidadeConfig: {
+        ...createDefaultViabilidadeConfig(),
+        ...(proj.viabilidadeConfig || {}),
+        lucroEtapaMetaValor: { ...(proj.viabilidadeConfig?.lucroEtapaMetaValor || {}) },
+        lucroEtapaMetaPct: { ...(proj.viabilidadeConfig?.lucroEtapaMetaPct || {}) },
+        maoDeObraEtapaOrcada: { ...(proj.viabilidadeConfig?.maoDeObraEtapaOrcada || {}) },
+        maoDeObraEtapaPrevista: { ...(proj.viabilidadeConfig?.maoDeObraEtapaPrevista || {}) },
+        maoDeObraEtapaPaga: { ...(proj.viabilidadeConfig?.maoDeObraEtapaPaga || {}) },
+        outrosCustosEtapaPrevisto: { ...(proj.viabilidadeConfig?.outrosCustosEtapaPrevisto || {}) },
+      },
       visitanteEmpresa: {
         ...createEmptyVisitanteEmpresa(),
         ...(proj.visitanteEmpresa || {}),
@@ -1503,9 +1543,15 @@ export function useObraStore() {
   const updateProjectDetails = useCallback(
     (patch: Partial<ObraProject>) => {
       const changedKeys = Object.keys(patch);
+      const shouldSyncLaborBudget =
+        patch.custoEstimadoMaoDeObra !== undefined ||
+        typeof patch.orcamentoTotalPrevisto === 'number';
       if (typeof patch.orcamentoTotalPrevisto === 'number') {
         if (!changedKeys.includes('etapas')) changedKeys.push('etapas');
         if (!changedKeys.includes('custoEstimadoMaoDeObra')) changedKeys.push('custoEstimadoMaoDeObra');
+      }
+      if (shouldSyncLaborBudget && !changedKeys.includes('viabilidadeConfig')) {
+        changedKeys.push('viabilidadeConfig');
       }
       updateActiveProject((p) => {
         const nextTotal =
@@ -1535,11 +1581,20 @@ export function useObraStore() {
               ? Math.round(((nextTotal * p.percentualMaoDeObra) / 100) * 100) / 100
               : p.custoEstimadoMaoDeObra;
 
+        const nextViabilidadeConfig =
+          shouldSyncLaborBudget && typeof nextLaborCost === 'number'
+            ? {
+                ...(patch.viabilidadeConfig ?? p.viabilidadeConfig ?? createDefaultViabilidadeConfig()),
+                maoDeObraTotalOrcada: nextLaborCost,
+              }
+            : (patch.viabilidadeConfig ?? p.viabilidadeConfig);
+
         return {
           ...p,
           ...patch,
           etapas: nextEtapas,
           custoEstimadoMaoDeObra: nextLaborCost,
+          ...(nextViabilidadeConfig ? { viabilidadeConfig: nextViabilidadeConfig } : {}),
         };
       }, changedKeys);
     },
@@ -3249,6 +3304,34 @@ export function useObraStore() {
     [updateActiveProject]
   );
 
+  const updateViabilidadeConfig = useCallback(
+    (patch: Partial<ViabilidadeConfig>) => {
+      updateActiveProject(
+        (p) => {
+          const base = {
+            ...createDefaultViabilidadeConfig(),
+            ...(p.viabilidadeConfig || {}),
+          };
+          return {
+            ...p,
+            viabilidadeConfig: {
+              ...base,
+              ...patch,
+              lucroEtapaMetaValor: patch.lucroEtapaMetaValor ?? base.lucroEtapaMetaValor,
+              lucroEtapaMetaPct: patch.lucroEtapaMetaPct ?? base.lucroEtapaMetaPct,
+              maoDeObraEtapaOrcada: patch.maoDeObraEtapaOrcada ?? base.maoDeObraEtapaOrcada,
+              maoDeObraEtapaPrevista: patch.maoDeObraEtapaPrevista ?? base.maoDeObraEtapaPrevista,
+              maoDeObraEtapaPaga: patch.maoDeObraEtapaPaga ?? base.maoDeObraEtapaPaga,
+              outrosCustosEtapaPrevisto: patch.outrosCustosEtapaPrevisto ?? base.outrosCustosEtapaPrevisto,
+            },
+          };
+        },
+        ['viabilidadeConfig']
+      );
+    },
+    [updateActiveProject]
+  );
+
   const updateAutoReportConfig = useCallback(
     (patch: Partial<AutoReportConfig>) => {
       updateActiveProject(
@@ -3534,6 +3617,7 @@ export function useObraStore() {
     deleteColaboradorFalta,
     addDiaParado,
     deleteDiaParado,
+    updateViabilidadeConfig,
     updateAutoReportConfig,
     updatePushPreferences,
     markAlertRead,

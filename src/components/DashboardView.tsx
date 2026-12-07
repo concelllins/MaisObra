@@ -17,6 +17,7 @@ import {
 } from 'lucide-react';
 import { CriticalAlert, FinanceCategory, ObraProject, TabId, UserRole } from '../types';
 import { formatCurrency, formatDateBR, formatNumber } from '../utils/format';
+import { computeProjectLaborSummary } from '../utils/viability';
 
 interface DashboardViewProps {
   project: ObraProject;
@@ -159,6 +160,8 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
     };
   }, [project]);
 
+  const laborSummary = useMemo(() => computeProjectLaborSummary(project), [project]);
+
   const stageChartRows = useMemo(() => {
     let runningSpent = 0;
     return project.etapas.map((etp, idx) => {
@@ -200,7 +203,7 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
   const summaryWhatsAppMessage = `Resumo da Obra: *${project.nome}*
 Avanço Físico: ${formatNumber(metrics.avancoFisico, 1)}%
 Metragem executada: ${formatNumber(metrics.metragensM2Exec)} m² de ${formatNumber(metrics.metragensM2Prev)} m²
-${canSeeFinance ? `Executado Financeiro: ${formatCurrency(metrics.totalGasto)} / ${formatCurrency(metrics.orcamentoBase)}\n` : ''}Etapas cadastradas: ${project.etapas.length} · Fotos registradas: ${project.fotos.length}
+${canSeeFinance ? `Executado Financeiro: ${formatCurrency(metrics.totalGasto)} / Custo Total da Obra: ${formatCurrency(metrics.orcamentoBase)}\nCusto Total Mão de Obra: ${formatCurrency(laborSummary.custoTotalMaoDeObra)} (${formatNumber(laborSummary.percentualSobreOrcamento, 1)}%)\n` : ''}Etapas cadastradas: ${project.etapas.length} · Fotos registradas: ${project.fotos.length}
 Atualizado em ${formatDateBR(new Date().toISOString())}`;
 
   const needsInitialSetup =
@@ -657,7 +660,13 @@ Atualizado em ${formatDateBR(new Date().toISOString())}`;
               {formatCurrency(metrics.totalGasto)}
             </p>
             <p className="mt-3 text-xs text-slate-500 tabular-nums">
-              Orçamento: <span className="font-medium text-slate-700">{formatCurrency(metrics.orcamentoBase)}</span>
+              Custo Total da Obra: <span className="font-medium text-slate-700">{formatCurrency(metrics.orcamentoBase)}</span>
+            </p>
+            <p className="mt-1 text-xs text-slate-500 tabular-nums">
+              Mão de obra:{' '}
+              <span className="font-medium text-amber-700">
+                {formatCurrency(laborSummary.custoTotalMaoDeObra)} ({formatNumber(laborSummary.percentualSobreOrcamento, 1)}%)
+              </span>
             </p>
             <button
               type="button"
@@ -740,7 +749,10 @@ Atualizado em ${formatDateBR(new Date().toISOString())}`;
                     {totalGastoEtapas !== metrics.totalGasto
                       ? `Etapas: ${formatCurrency(totalGastoEtapas)} · `
                       : ''}
-                    {formatNumber(metrics.avancoFinanceiro, 1)}% do orçamento
+                    {formatNumber(metrics.avancoFinanceiro, 1)}% do custo total da obra
+                  </span>
+                  <span className="block font-mono text-[11px] text-amber-700 tabular-nums">
+                    Mão de obra: {formatCurrency(laborSummary.custoTotalMaoDeObra)} ({formatNumber(laborSummary.percentualSobreOrcamento, 1)}%)
                   </span>
                 </div>
               ) : (

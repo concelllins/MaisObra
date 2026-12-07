@@ -21,6 +21,7 @@ export type RolePermissions = Record<UserRole, Record<PermissionKey, boolean>>;
 
 export type TabId =
   | 'dashboard'
+  | 'viabilidade'
   | 'resumo'
   | 'cronograma'
   | 'diario'
@@ -394,6 +395,25 @@ export interface CriticalAlert {
   lida: boolean;
 }
 
+export interface ViabilidadeConfig {
+  metaModo: 'valor' | 'percentual';
+  escopoAtivo: 'total' | 'mensal' | 'etapa';
+  lucroTotalMetaValor: number;
+  lucroTotalMetaPct: number;
+  lucroMensalMetaValor: number;
+  lucroMensalMetaPct: number;
+  lucroEtapaMetaValor: Record<string, number>;
+  lucroEtapaMetaPct: Record<string, number>;
+  maoDeObraTotalOrcada?: number;
+  maoDeObraTotalPrevista?: number;
+  maoDeObraTotalPaga?: number;
+  maoDeObraEtapaOrcada?: Record<string, number>;
+  maoDeObraEtapaPrevista: Record<string, number>;
+  maoDeObraEtapaPaga?: Record<string, number>;
+  outrosCustosEtapaPrevisto: Record<string, number>;
+  margemMinimaViavelPct: number;
+}
+
 export interface ObraProject {
   id: string;
   nome: string;
@@ -421,6 +441,7 @@ export interface ObraProject {
   assinaturas: DocumentoAssinatura[];
   colaboradores?: ColaboradorItem[];
   diasParados?: DiaParadoItem[];
+  viabilidadeConfig?: ViabilidadeConfig;
   autoReportConfig: AutoReportConfig;
   pushPreferences: PushPreferences;
   projectAccounts: ProjectAccounts;

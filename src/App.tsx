@@ -23,6 +23,7 @@ import {
   Shield,
   ShoppingCart,
   Smartphone,
+  TrendingUp,
   User,
   Users,
   X,
@@ -31,6 +32,7 @@ import { useObraStore } from './store/useObraStore';
 import { useDeviceProfile } from './hooks/useDeviceProfile';
 import { PermissionKey, TabId } from './types';
 import { DashboardView } from './components/DashboardView';
+import { ViabilidadeView } from './components/ViabilidadeView';
 import { ResumoView } from './components/ResumoView';
 import { CronogramaView } from './components/CronogramaView';
 import { DiarioView } from './components/DiarioView';
@@ -61,6 +63,7 @@ interface NavItemDef {
 
 const NAV_ITEM_DEFS: NavItemDef[] = [
   { id: 'dashboard', icon: LayoutDashboard, permission: 'verDashboard' },
+  { id: 'viabilidade', icon: TrendingUp, permission: 'verFinanceiro' },
   { id: 'resumo', icon: PieChart, permission: 'verDashboard' },
   { id: 'visitante_portal', icon: Send, permission: 'verDashboard' },
   { id: 'cronograma', icon: Calendar, permission: 'verCronograma' },
@@ -201,6 +204,21 @@ export function App() {
             onUpdateCover={(capaUrl) => store.updateProjectDetails({ capaUrl })}
             onOpenGallery={() => setGalleryOpen(true)}
             onOpenWhatsApp={(msg) => openWhatsApp(msg)}
+          />
+        );
+      case 'viabilidade':
+        return (
+          <ViabilidadeView
+            project={store.activeProject}
+            canEdit={
+              store.activeRole === 'gestor' ||
+              store.hasPermission('lancarFinanceiro') ||
+              store.hasPermission('editarEtapas')
+            }
+            onUpdateViabilidade={store.updateViabilidadeConfig}
+            onUpdateProjectDetails={store.updateProjectDetails}
+            onEditProject={() => setProjectModal({ open: true, mode: 'edit' })}
+            onNavigate={handleNavigate}
           />
         );
       case 'resumo':

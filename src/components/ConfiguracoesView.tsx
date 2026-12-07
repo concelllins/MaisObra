@@ -471,6 +471,12 @@ export const ConfiguracoesView: React.FC<ConfiguracoesViewProps> = ({
   const [pOrcamento, setPOrcamento] = useState(
     project.orcamentoTotalPrevisto ? String(project.orcamentoTotalPrevisto) : ''
   );
+  const [pMaoDeObra, setPMaoDeObra] = useState(
+    project.custoEstimadoMaoDeObra ? String(project.custoEstimadoMaoDeObra) : ''
+  );
+  const [pMaoDeObraPct, setPMaoDeObraPct] = useState(
+    project.percentualMaoDeObra ? String(project.percentualMaoDeObra) : ''
+  );
   const [pInicio, setPInicio] = useState(project.dataInicio);
   const [pFim, setPFim] = useState(project.dataPrevisaoFim);
   const [projSaved, setProjSaved] = useState(false);
@@ -494,6 +500,20 @@ export const ConfiguracoesView: React.FC<ConfiguracoesViewProps> = ({
     setPOrcamento(
       project.orcamentoTotalPrevisto ? String(project.orcamentoTotalPrevisto) : ''
     );
+    const derivedLaborCost =
+      project.custoEstimadoMaoDeObra && project.custoEstimadoMaoDeObra > 0
+        ? project.custoEstimadoMaoDeObra
+        : project.orcamentoTotalPrevisto > 0 && project.percentualMaoDeObra
+          ? Math.round(((project.orcamentoTotalPrevisto * project.percentualMaoDeObra) / 100) * 100) / 100
+          : 0;
+    const derivedLaborPct =
+      project.percentualMaoDeObra && project.percentualMaoDeObra > 0
+        ? project.percentualMaoDeObra
+        : project.orcamentoTotalPrevisto > 0 && derivedLaborCost > 0
+          ? Math.round(((derivedLaborCost / project.orcamentoTotalPrevisto) * 100) * 100) / 100
+          : 0;
+    setPMaoDeObra(derivedLaborCost ? String(derivedLaborCost) : '');
+    setPMaoDeObraPct(derivedLaborPct ? String(derivedLaborPct) : '');
     setPInicio(project.dataInicio);
     setPFim(project.dataPrevisaoFim);
   }, [project]);
@@ -528,13 +548,21 @@ export const ConfiguracoesView: React.FC<ConfiguracoesViewProps> = ({
 
   const handleSaveProjectSummary = (e: React.FormEvent) => {
     e.preventDefault();
+    const totalOrc = Math.max(0, Number(pOrcamento) || 0);
+    const laborVal = Math.max(0, Number(pMaoDeObra) || 0);
+    const laborPct =
+      totalOrc > 0 && laborVal > 0
+        ? Math.round(((laborVal / totalOrc) * 100) * 100) / 100
+        : Math.max(0, Number(pMaoDeObraPct) || 0);
     onUpdateProjectDetails({
       nome: pNome.trim() || project.nome,
       endereco: pEndereco.trim(),
       responsavelTecnico: pResp.trim(),
       clienteNome: pCliente.trim(),
       areaTotalPrevista: Math.max(0, Number(pArea) || 0),
-      orcamentoTotalPrevisto: Math.max(0, Number(pOrcamento) || 0),
+      orcamentoTotalPrevisto: totalOrc,
+      custoEstimadoMaoDeObra: laborVal,
+      percentualMaoDeObra: laborPct,
       dataInicio: pInicio,
       dataPrevisaoFim: pFim,
     });
@@ -1135,7 +1163,18 @@ export const ConfiguracoesView: React.FC<ConfiguracoesViewProps> = ({
                   step="0.01"
                   min="0"
                   value={pOrcamento}
-                  onChange={(e) => setPOrcamento(e.target.value)}
+                  onChange={(e) => {
+                    const nextRaw = e.target.value;
+                    setPOrcamento(nextRaw);
+                    const nextTotal = Math.max(0, Number(nextRaw) || 0);
+                    const pct = Math.max(0, Number(pMaoDeObraPct) || 0);
+                    const mo = Math.max(0, Number(pMaoDeObra) || 0);
+                    if (pct > 0 && nextTotal > 0) {
+                      setPMaoDeObra(String(Math.round(((nextTotal * pct) / 100) * 100) / 100));
+                    } else if (mo > 0 && nextTotal > 0) {
+                      setPMaoDeObraPct(String(Math.round(((mo / nextTotal) * 100) * 100) / 100));
+                    }
+                  }}
                   placeholder="0,00"
                   className="w-full rounded-lg border border-slate-200 px-3 py-2 text-sm tabular-nums focus:border-blue-600 focus:outline-none"
                 />
@@ -1164,11 +1203,65 @@ export const ConfiguracoesView: React.FC<ConfiguracoesViewProps> = ({
               </div>
             </div>
 
-            <div className="flex items-center justify-between pt-2">
+            <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+              <div>
+                <label className="mb-1 block text-xs font-medium text-slate-700">
+                  {copy.projectLaborCost}
+                </label>
+                <input
+                  type="number"
+                  step="0.01"
+                  min="0"
+                  value={pMaoDeObra}
+                  onChange={(e) => {
+                    const nextRaw = e.target.value;
+                    setPMaoDeObra(nextRaw);
+                    const totalOrc = Math.max(0, Number(pOrcamento) || 0);
+                    const mo = Math.max(0, Number(nextRaw) || 0);
+                    if (totalOrc > 0) {
+                      setPMaoDeObraPct(
+                        mo > 0 ? String(Math.round(((mo / totalOrc) * 100) * 100) / 100) : '0'
+                      );
+                    }
+                  }}
+                  placeholder="0,00"
+                  className="w-full rounded-lg border border-slate-200 px-3 py-2 text-sm tabular-nums focus:border-blue-600 focus:outline-none"
+                />
+              </div>
+              <div>
+                <label className="mb-1 block text-xs font-medium text-slate-700">
+                  {copy.projectLaborPct}
+                </label>
+                <input
+                  type="number"
+                  step="0.01"
+                  min="0"
+                  max="100"
+                  value={pMaoDeObraPct}
+                  onChange={(e) => {
+                    const nextRaw = e.target.value;
+                    setPMaoDeObraPct(nextRaw);
+                    const totalOrc = Math.max(0, Number(pOrcamento) || 0);
+                    const pct = Math.max(0, Number(nextRaw) || 0);
+                    if (totalOrc > 0) {
+                      setPMaoDeObra(
+                        pct > 0 ? String(Math.round(((totalOrc * pct) / 100) * 100) / 100) : '0'
+                      );
+                    }
+                  }}
+                  placeholder="0"
+                  className="w-full rounded-lg border border-slate-200 px-3 py-2 text-sm tabular-nums focus:border-blue-600 focus:outline-none"
+                />
+              </div>
+            </div>
+
+            <div className="flex flex-wrap items-center justify-between gap-2 pt-2">
               <div className="text-[11px] font-mono text-slate-500 tabular-nums">
                 {project.areaTotalPrevista > 0 && `${formatNumber(project.areaTotalPrevista)} m²`}
                 {project.areaTotalPrevista > 0 && project.orcamentoTotalPrevisto > 0 && ' · '}
                 {project.orcamentoTotalPrevisto > 0 && formatCurrency(project.orcamentoTotalPrevisto)}
+                {(project.custoEstimadoMaoDeObra || 0) > 0 &&
+                  ` · MO: ${formatCurrency(project.custoEstimadoMaoDeObra || 0)}`}
                 {projSaved && (
                   <span className="ml-2 font-sans font-medium text-emerald-700">
                     · {copy.savedFeedback}

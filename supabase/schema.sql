@@ -5,7 +5,13 @@
 -- ============================================================================
 
 -- 1. Extensão criptográfica para hash seguro de senhas e tokens de sessão
-create extension if not exists pgcrypto with schema extensions;
+create schema if not exists extensions;
+do $$
+begin
+  create extension if not exists pgcrypto with schema extensions;
+exception when others then
+  create extension if not exists pgcrypto;
+end $$;
 
 -- 2. Funções utilitárias de timestamp e conversão segura
 create or replace function public.set_updated_at()
@@ -83,6 +89,56 @@ exception when others then
 end;
 $$;
 
+create or replace function public.safe_boolean(val text, fallback boolean default false)
+returns boolean
+language plpgsql
+immutable
+set search_path = ''
+as $$
+declare
+  v text := lower(btrim(coalesce(val, '')));
+begin
+  if v = '' then
+    return fallback;
+  end if;
+  if v in ('true', 't', '1', 'yes', 'sim', 'on') then
+    return true;
+  end if;
+  if v in ('false', 'f', '0', 'no', 'nao', 'não', 'off') then
+    return false;
+  end if;
+  return fallback;
+end;
+$$;
+
+create or replace function public.safe_jsonb_array(val jsonb)
+returns jsonb
+language plpgsql
+immutable
+set search_path = ''
+as $$
+begin
+  if val is null or jsonb_typeof(val) <> 'array' then
+    return '[]'::jsonb;
+  end if;
+  return val;
+end;
+$$;
+
+create or replace function public.safe_jsonb_object(val jsonb)
+returns jsonb
+language plpgsql
+immutable
+set search_path = ''
+as $$
+begin
+  if val is null or jsonb_typeof(val) <> 'object' then
+    return '{}'::jsonb;
+  end if;
+  return val;
+end;
+$$;
+
 -- 3. Tabela Global do Workspace (Configurações, Permissões, Fornecedores e Gestor)
 create table if not exists public.workspace_state (
   workspace_id text primary key default 'default',
@@ -104,40 +160,99 @@ create table if not exists public.workspace_state (
   constraint workspace_state_alerts_is_arr check (jsonb_typeof(read_alert_ids) = 'array')
 );
 
--- Migração automática e segura da v1 (se já existia workspace_state com owner_id PK)
-do $$
-begin
-  if not exists (
-    select 1 from information_schema.columns
-    where table_schema = 'public' and table_name = 'workspace_state' and column_name = 'workspace_id'
-  ) then
-    alter table public.workspace_state add column workspace_id text;
-
-    -- Mantém o registro mais recente como workspace compartilhado 'default'
-    with ranked as (
-      select ctid, row_number() over (order by updated_at desc nulls last, created_at desc nulls last) as rn
-      from public.workspace_state
-    )
-    update public.workspace_state w
-    set workspace_id = case when r.rn = 1 then 'default' else 'ws_' || coalesce(w.owner_id::text, substr(md5(random()::text), 1, 8)) end
-    from ranked r
-    where w.ctid = r.ctid;
-
-    alter table public.workspace_state alter column workspace_id set not null;
-    alter table public.workspace_state alter column workspace_id set default 'default';
-    alter table public.workspace_state alter column owner_id drop not null;
-    alter table public.workspace_state drop constraint if exists workspace_state_pkey;
-    alter table public.workspace_state add constraint workspace_state_pkey primary key (workspace_id);
-  end if;
-end $$;
-
+-- Garante todas as colunas antes da migração automática da v1 (se já existia tabela anterior)
 alter table public.workspace_state
+  add column if not exists workspace_id text,
   add column if not exists owner_id uuid references auth.users(id) on delete set null,
+  add column if not exists active_project_id text,
+  add column if not exists permissions jsonb not null default '{}'::jsonb,
+  add column if not exists fornecedores jsonb not null default '[]'::jsonb,
+  add column if not exists read_alert_ids jsonb not null default '[]'::jsonb,
+  add column if not exists gestor_profile jsonb not null default '{}'::jsonb,
+  add column if not exists gestor_account jsonb not null default '{}'::jsonb,
   add column if not exists gestor_password_hash text,
+  add column if not exists app_settings jsonb not null default '{}'::jsonb,
   add column if not exists sync_version bigint not null default 1,
   add column if not exists updated_by_role text,
   add column if not exists created_at timestamptz not null default now(),
   add column if not exists updated_at timestamptz not null default now();
+
+do $$
+declare
+  v_pk_name text;
+  v_pk_cols text;
+begin
+  -- Remove NOT NULL legado de owner_id se existir
+  begin
+    alter table public.workspace_state alter column owner_id drop not null;
+  exception when others then
+    null;
+  end;
+
+  -- Saneia campos JSON eventualmente nulos/escalares de versões anteriores
+  update public.workspace_state
+  set
+    permissions = public.safe_jsonb_object(permissions),
+    fornecedores = public.safe_jsonb_array(fornecedores),
+    read_alert_ids = public.safe_jsonb_array(read_alert_ids),
+    gestor_profile = public.safe_jsonb_object(gestor_profile),
+    gestor_account = public.safe_jsonb_object(gestor_account),
+    app_settings = public.safe_jsonb_object(app_settings)
+  where jsonb_typeof(permissions) is distinct from 'object'
+     or jsonb_typeof(fornecedores) is distinct from 'array'
+     or jsonb_typeof(read_alert_ids) is distinct from 'array'
+     or jsonb_typeof(gestor_profile) is distinct from 'object'
+     or jsonb_typeof(gestor_account) is distinct from 'object'
+     or jsonb_typeof(app_settings) is distinct from 'object';
+
+  -- Garante workspace_id preenchido mantendo o registro mais recente como 'default'
+  if exists (select 1 from public.workspace_state where workspace_id is null or btrim(workspace_id) = '') then
+    with ranked as (
+      select
+        ctid,
+        row_number() over (
+          order by
+            case when workspace_id = 'default' then 0 else 1 end,
+            updated_at desc nulls last,
+            created_at desc nulls last
+        ) as rn
+      from public.workspace_state
+    )
+    update public.workspace_state w
+    set workspace_id = case
+      when r.rn = 1 and not exists (select 1 from public.workspace_state w2 where w2.workspace_id = 'default' and w2.ctid <> w.ctid) then 'default'
+      else 'ws_' || coalesce(w.owner_id::text, substr(md5(random()::text || w.ctid::text), 1, 8))
+    end
+    from ranked r
+    where w.ctid = r.ctid
+      and (w.workspace_id is null or btrim(w.workspace_id) = '');
+  end if;
+
+  alter table public.workspace_state alter column workspace_id set not null;
+  alter table public.workspace_state alter column workspace_id set default 'default';
+
+  -- Garante que a chave primária esteja exatamente em (workspace_id) antes das FKs
+  select
+    c.conname,
+    string_agg(a.attname, ',' order by k.ord)
+  into v_pk_name, v_pk_cols
+  from pg_constraint c
+  join pg_class t on t.oid = c.conrelid
+  join pg_namespace n on n.oid = t.relnamespace
+  cross join lateral unnest(c.conkey) with ordinality as k(attnum, ord)
+  join pg_attribute a on a.attrelid = t.oid and a.attnum = k.attnum
+  where n.nspname = 'public'
+    and t.relname = 'workspace_state'
+    and c.contype = 'p'
+  group by c.conname;
+
+  if v_pk_cols is distinct from 'workspace_id' then
+    if v_pk_name is not null then
+      execute format('alter table public.workspace_state drop constraint %I cascade;', v_pk_name);
+    end if;
+    alter table public.workspace_state add constraint workspace_state_pkey primary key (workspace_id);
+  end if;
+end $$;
 
 comment on table public.workspace_state is
   'Estado global compartilhado do workspace MaisObra: permissões por perfil, fornecedores, gestor e preferências.';
@@ -200,6 +315,8 @@ end $$;
 
 alter table public.obras
   add column if not exists workspace_id text not null default 'default',
+  add column if not exists owner_id uuid references auth.users(id) on delete set null,
+  add column if not exists nome text not null default 'Obra',
   add column if not exists endereco text not null default '',
   add column if not exists cliente_nome text not null default '',
   add column if not exists cliente_whatsapp text not null default '',
@@ -213,11 +330,15 @@ alter table public.obras
   add column if not exists data_previsao_fim date,
   add column if not exists capa_url text,
   add column if not exists apenas_gestor_edita_diario boolean not null default true,
+  add column if not exists arquivada boolean not null default false,
   add column if not exists arquivada_em timestamptz,
   add column if not exists auto_report_config jsonb not null default '{}'::jsonb,
   add column if not exists push_preferences jsonb not null default '{}'::jsonb,
+  add column if not exists data jsonb not null default '{}'::jsonb,
   add column if not exists sync_version bigint not null default 1,
-  add column if not exists updated_by_role text;
+  add column if not exists updated_by_role text,
+  add column if not exists created_at timestamptz not null default now(),
+  add column if not exists updated_at timestamptz not null default now();
 
 create index if not exists idx_obras_owner_id on public.obras (owner_id);
 create index if not exists idx_obras_workspace_id on public.obras (workspace_id);
@@ -511,6 +632,65 @@ create table if not exists public.obra_visitante_envios (
 );
 create index if not exists idx_obra_visitante_envios_obra on public.obra_visitante_envios (obra_id, status);
 
+-- Garante colunas incrementais nas tabelas normalizadas caso já existissem de versões anteriores
+alter table public.obra_portal_acessos
+  add column if not exists expira_em date,
+  add column if not exists observacoes text not null default '',
+  add column if not exists profile jsonb not null default '{}'::jsonb;
+
+alter table public.obra_etapas
+  add column if not exists percentual_orcamento numeric,
+  add column if not exists data_real_inicio date,
+  add column if not exists data_real_fim date,
+  add column if not exists andamento_semanal jsonb not null default '[]'::jsonb;
+
+alter table public.obra_compras
+  add column if not exists tipo_comprovante text,
+  add column if not exists estoque_item_id text,
+  add column if not exists alimentar_estoque boolean not null default false,
+  add column if not exists estoque_alimentado boolean not null default false;
+
+alter table public.obra_documentos_compra
+  add column if not exists adicionado_por_perfil text,
+  add column if not exists adicionado_em timestamptz;
+
+alter table public.obra_diarios
+  add column if not exists criado_por text,
+  add column if not exists editado_por text,
+  add column if not exists editado_em timestamptz;
+
+alter table public.obra_colaboradores
+  add column if not exists horario_entrada text not null default '07:00',
+  add column if not exists horario_saida text not null default '17:00',
+  add column if not exists horario_intervalo text not null default '12:00 - 13:00',
+  add column if not exists dias_trabalho jsonb not null default '[]'::jsonb,
+  add column if not exists etapa_id text,
+  add column if not exists telefone text,
+  add column if not exists documento text,
+  add column if not exists valor_referencia numeric,
+  add column if not exists observacoes text,
+  add column if not exists criado_em timestamptz;
+
+alter table public.obra_dias_parados
+  add column if not exists etapa_id text,
+  add column if not exists criado_em timestamptz;
+
+alter table public.obra_assinaturas
+  add column if not exists metragem_referencia numeric not null default 0,
+  add column if not exists unidade_referencia text not null default 'm²',
+  add column if not exists assinante_nome text,
+  add column if not exists assinante_documento text,
+  add column if not exists assinante_perfil text,
+  add column if not exists assinado_em timestamptz,
+  add column if not exists assinatura_data_url text,
+  add column if not exists hash_verificacao text;
+
+alter table public.obra_visitante_envios
+  add column if not exists categoria text not null default 'Outros / Geral',
+  add column if not exists observacoes_gestor text,
+  add column if not exists fotos_urls jsonb not null default '[]'::jsonb,
+  add column if not exists empresa_snapshot jsonb not null default '{}'::jsonb;
+
 -- 7. Tabelas de Sessões de Portal e Barramento Realtime (Sem dados sensíveis)
 create table if not exists public.portal_sessions (
   token_hash text primary key,
@@ -544,7 +724,7 @@ begin
   where workspace_id = new.workspace_id
     and id not in (
       select f->>'id'
-      from jsonb_array_elements(coalesce(new.fornecedores, '[]'::jsonb)) as f
+      from jsonb_array_elements(public.safe_jsonb_array(new.fornecedores)) as f
       where coalesce(f->>'id', '') <> ''
     );
 
@@ -562,7 +742,7 @@ begin
     coalesce(f->>'cidade', ''),
     coalesce(f->>'observacoes', ''),
     now()
-  from jsonb_array_elements(coalesce(new.fornecedores, '[]'::jsonb)) as f
+  from jsonb_array_elements(public.safe_jsonb_array(new.fornecedores)) as f
   where coalesce(f->>'id', '') <> ''
   order by f->>'id'
   on conflict (id) do update set
@@ -597,26 +777,25 @@ set search_path = public
 as $$
 begin
   new.updated_at := now();
-  if new.data is not null and jsonb_typeof(new.data) = 'object' then
-    new.nome := coalesce(nullif(btrim(new.data->>'nome'), ''), new.nome, 'Obra');
-    new.endereco := coalesce(new.data->>'endereco', new.endereco, '');
-    new.cliente_nome := coalesce(new.data->>'clienteNome', new.cliente_nome, '');
-    new.cliente_whatsapp := coalesce(new.data->>'clienteWhatsapp', new.cliente_whatsapp, '');
-    new.mestre_whatsapp := coalesce(new.data->>'mestreWhatsapp', new.mestre_whatsapp, '');
-    new.responsavel_tecnico := coalesce(new.data->>'responsavelTecnico', new.responsavel_tecnico, '');
-    new.area_total_prevista := public.safe_numeric(new.data->>'areaTotalPrevista', coalesce(new.area_total_prevista, 0));
-    new.orcamento_total_previsto := public.safe_numeric(new.data->>'orcamentoTotalPrevisto', coalesce(new.orcamento_total_previsto, 0));
-    new.custo_estimado_mao_de_obra := public.safe_numeric(new.data->>'custoEstimadoMaoDeObra', null);
-    new.percentual_mao_de_obra := public.safe_numeric(new.data->>'percentualMaoDeObra', null);
-    new.data_inicio := public.safe_date(new.data->>'dataInicio');
-    new.data_previsao_fim := public.safe_date(new.data->>'dataPrevisaoFim');
-    new.capa_url := coalesce(new.data->>'capaUrl', new.capa_url);
-    new.apenas_gestor_edita_diario := coalesce((new.data->>'apenasGestorEditaDiario')::boolean, true);
-    new.arquivada := coalesce((new.data->>'arquivada')::boolean, new.arquivada, false);
-    new.arquivada_em := public.safe_timestamptz(new.data->>'arquivadaEm');
-    new.auto_report_config := coalesce(new.data->'autoReportConfig', '{}'::jsonb);
-    new.push_preferences := coalesce(new.data->'pushPreferences', '{}'::jsonb);
-  end if;
+  new.data := public.safe_jsonb_object(new.data);
+  new.nome := coalesce(nullif(btrim(new.data->>'nome'), ''), nullif(btrim(new.nome), ''), 'Obra');
+  new.endereco := coalesce(new.data->>'endereco', new.endereco, '');
+  new.cliente_nome := coalesce(new.data->>'clienteNome', new.cliente_nome, '');
+  new.cliente_whatsapp := coalesce(new.data->>'clienteWhatsapp', new.cliente_whatsapp, '');
+  new.mestre_whatsapp := coalesce(new.data->>'mestreWhatsapp', new.mestre_whatsapp, '');
+  new.responsavel_tecnico := coalesce(new.data->>'responsavelTecnico', new.responsavel_tecnico, '');
+  new.area_total_prevista := public.safe_numeric(new.data->>'areaTotalPrevista', coalesce(new.area_total_prevista, 0));
+  new.orcamento_total_previsto := public.safe_numeric(new.data->>'orcamentoTotalPrevisto', coalesce(new.orcamento_total_previsto, 0));
+  new.custo_estimado_mao_de_obra := public.safe_numeric(new.data->>'custoEstimadoMaoDeObra', null);
+  new.percentual_mao_de_obra := public.safe_numeric(new.data->>'percentualMaoDeObra', null);
+  new.data_inicio := public.safe_date(new.data->>'dataInicio');
+  new.data_previsao_fim := public.safe_date(new.data->>'dataPrevisaoFim');
+  new.capa_url := coalesce(new.data->>'capaUrl', new.capa_url);
+  new.apenas_gestor_edita_diario := public.safe_boolean(new.data->>'apenasGestorEditaDiario', true);
+  new.arquivada := public.safe_boolean(new.data->>'arquivada', coalesce(new.arquivada, false));
+  new.arquivada_em := public.safe_timestamptz(new.data->>'arquivadaEm');
+  new.auto_report_config := public.safe_jsonb_object(new.data->'autoReportConfig');
+  new.push_preferences := public.safe_jsonb_object(new.data->'pushPreferences');
   return new;
 end;
 $$;
@@ -683,10 +862,10 @@ begin
           v_role,
           coalesce(nullif(btrim(v_acc->>'username'), ''), v_role),
           v_pass_hash,
-          coalesce((v_acc->>'ativo')::boolean, v_role <> 'visitante'),
+          public.safe_boolean(v_acc->>'ativo', v_role <> 'visitante'),
           public.safe_date(v_acc->>'expiraEm'),
           coalesce(v_acc->>'observacoes', ''),
-          v_prof,
+          public.safe_jsonb_object(v_prof),
           now()
         )
         on conflict (obra_id, role) do update set
@@ -723,10 +902,10 @@ begin
       public.safe_date(e.val->>'dataFim'),
       public.safe_date(e.val->>'dataRealInicio'),
       public.safe_date(e.val->>'dataRealFim'),
-      coalesce(e.val->'andamentoSemanal', '[]'::jsonb),
+      public.safe_jsonb_array(e.val->'andamentoSemanal'),
       coalesce(e.val->>'responsavel', ''),
       coalesce(e.val->>'status', 'nao_iniciada')
-    from jsonb_array_elements(coalesce(new.data->'etapas', '[]'::jsonb)) with ordinality as e(val, idx)
+    from jsonb_array_elements(public.safe_jsonb_array(new.data->'etapas')) with ordinality as e(val, idx)
     where coalesce(e.val->>'id', '') <> ''
     order by e.val->>'id', e.idx desc
     on conflict (id) do update set
@@ -763,7 +942,7 @@ begin
       coalesce(f->>'descricao', ''),
       public.safe_numeric(f->>'valor', 0),
       coalesce(f->>'status', 'previsto')
-    from jsonb_array_elements(coalesce(new.data->'financeiro', '[]'::jsonb)) as f
+    from jsonb_array_elements(public.safe_jsonb_array(new.data->'financeiro')) as f
     where coalesce(f->>'id', '') <> ''
     order by f->>'id'
     on conflict (id) do update set
@@ -800,9 +979,9 @@ begin
       c->>'tipoComprovante',
       coalesce(c->>'status', 'cotacao'),
       c->>'estoqueItemId',
-      coalesce((c->>'alimentarEstoque')::boolean, false),
-      coalesce((c->>'estoqueAlimentado')::boolean, false)
-    from jsonb_array_elements(coalesce(new.data->'compras', '[]'::jsonb)) as c
+      public.safe_boolean(c->>'alimentarEstoque', false),
+      public.safe_boolean(c->>'estoqueAlimentado', false)
+    from jsonb_array_elements(public.safe_jsonb_array(new.data->'compras')) as c
     where coalesce(c->>'id', '') <> ''
     order by c->>'id'
     on conflict (id) do update set
@@ -843,7 +1022,7 @@ begin
       public.safe_date(dc->>'dataEmissao'),
       dc->>'adicionadoPorPerfil',
       public.safe_timestamptz(dc->>'adicionadoEm')
-    from jsonb_array_elements(coalesce(new.data->'documentosCompra', '[]'::jsonb)) as dc
+    from jsonb_array_elements(public.safe_jsonb_array(new.data->'documentosCompra')) as dc
     where coalesce(dc->>'id', '') <> ''
     order by dc->>'id'
     on conflict (id) do update set
@@ -882,11 +1061,11 @@ begin
       coalesce(d->>'atividades', ''),
       coalesce(d->>'ocorrencias', ''),
       coalesce(d->>'responsavel', ''),
-      coalesce(d->'fotoIds', '[]'::jsonb),
+      public.safe_jsonb_array(d->'fotoIds'),
       d->>'criadoPor',
       d->>'editadoPor',
       public.safe_timestamptz(d->>'editadoEm')
-    from jsonb_array_elements(coalesce(new.data->'diarios', '[]'::jsonb)) as d
+    from jsonb_array_elements(public.safe_jsonb_array(new.data->'diarios')) as d
     where coalesce(d->>'id', '') <> ''
     order by d->>'id'
     on conflict (id) do update set
@@ -929,7 +1108,7 @@ begin
       coalesce(col->>'horarioEntrada', '07:00'),
       coalesce(col->>'horarioSaida', '17:00'),
       coalesce(col->>'horarioIntervalo', '12:00 - 13:00'),
-      coalesce(col->'diasTrabalho', '[]'::jsonb),
+      public.safe_jsonb_array(col->'diasTrabalho'),
       col->>'etapaId',
       col->>'telefone',
       col->>'documento',
@@ -937,7 +1116,7 @@ begin
       col->>'observacoes',
       case when col->>'status' in ('ativo', 'inativo') then col->>'status' else 'ativo' end,
       public.safe_timestamptz(col->>'criadoEm')
-    from jsonb_array_elements(coalesce(new.data->'colaboradores', '[]'::jsonb)) as col
+    from jsonb_array_elements(public.safe_jsonb_array(new.data->'colaboradores')) as col
     where coalesce(col->>'id', '') <> ''
     order by col->>'id'
     on conflict (id) do update set
@@ -969,8 +1148,8 @@ begin
       public.safe_date(flt->>'data'),
       case when flt->>'periodo' in ('dia_inteiro', 'meio_periodo') then flt->>'periodo' else 'dia_inteiro' end,
       coalesce(flt->>'motivo', '')
-    from jsonb_array_elements(coalesce(new.data->'colaboradores', '[]'::jsonb)) as col
-    cross join lateral jsonb_array_elements(coalesce(col->'faltas', '[]'::jsonb)) as flt
+    from jsonb_array_elements(public.safe_jsonb_array(new.data->'colaboradores')) as col
+    cross join lateral jsonb_array_elements(public.safe_jsonb_array(col->'faltas')) as flt
     where coalesce(col->>'id', '') <> '' and coalesce(flt->>'id', '') <> ''
     order by flt->>'id'
     on conflict (id) do update set
@@ -995,7 +1174,7 @@ begin
       coalesce(dp->>'motivo', ''),
       dp->>'etapaId',
       public.safe_timestamptz(dp->>'criadoEm')
-    from jsonb_array_elements(coalesce(new.data->'diasParados', '[]'::jsonb)) as dp
+    from jsonb_array_elements(public.safe_jsonb_array(new.data->'diasParados')) as dp
     where coalesce(dp->>'id', '') <> ''
     order by dp->>'id'
     on conflict (id) do update set
@@ -1024,7 +1203,7 @@ begin
       coalesce(ft->>'unidade', 'm²'),
       coalesce(ft->>'imageUrl', ''),
       coalesce(ft->>'autor', '')
-    from jsonb_array_elements(coalesce(new.data->'fotos', '[]'::jsonb)) as ft
+    from jsonb_array_elements(public.safe_jsonb_array(new.data->'fotos')) as ft
     where coalesce(ft->>'id', '') <> ''
     order by ft->>'id'
     on conflict (id) do update set
@@ -1051,7 +1230,7 @@ begin
       coalesce(gf->>'titulo', ''),
       coalesce(gf->>'descricao', ''),
       coalesce(gf->>'imageUrl', '')
-    from jsonb_array_elements(coalesce(new.data->'galeriaFotos', '[]'::jsonb)) as gf
+    from jsonb_array_elements(public.safe_jsonb_array(new.data->'galeriaFotos')) as gf
     where coalesce(gf->>'id', '') <> ''
     order by gf->>'id'
     on conflict (id) do update set
@@ -1076,7 +1255,7 @@ begin
       public.safe_numeric(est->>'quantidadeAtual', 0),
       public.safe_numeric(est->>'estoqueMinimo', 0),
       public.safe_numeric(est->>'custoUnitario', 0)
-    from jsonb_array_elements(coalesce(new.data->'estoque', '[]'::jsonb)) as est
+    from jsonb_array_elements(public.safe_jsonb_array(new.data->'estoque')) as est
     where coalesce(est->>'id', '') <> ''
     order by est->>'id'
     on conflict (id) do update set
@@ -1100,8 +1279,8 @@ begin
       public.safe_numeric(mov->>'quantidade', 0),
       coalesce(mov->>'etapaId', ''),
       coalesce(mov->>'observacao', '')
-    from jsonb_array_elements(coalesce(new.data->'estoque', '[]'::jsonb)) as est
-    cross join lateral jsonb_array_elements(coalesce(est->'movimentos', '[]'::jsonb)) as mov
+    from jsonb_array_elements(public.safe_jsonb_array(new.data->'estoque')) as est
+    cross join lateral jsonb_array_elements(public.safe_jsonb_array(est->'movimentos')) as mov
     where coalesce(est->>'id', '') <> '' and coalesce(mov->>'id', '') <> ''
     order by mov->>'id'
     on conflict (id) do update set
@@ -1134,7 +1313,7 @@ begin
       coalesce(pr->>'causaRaiz', 'Outro'),
       coalesce(pr->>'acaoCorretiva', ''),
       coalesce(pr->>'status', 'aberta')
-    from jsonb_array_elements(coalesce(new.data->'perdas', '[]'::jsonb)) as pr
+    from jsonb_array_elements(public.safe_jsonb_array(new.data->'perdas')) as pr
     where coalesce(pr->>'id', '') <> ''
     order by pr->>'id'
     on conflict (id) do update set
@@ -1178,7 +1357,7 @@ begin
       public.safe_timestamptz(asg->>'assinadoEm'),
       asg->>'assinaturaDataUrl',
       asg->>'hashVerificacao'
-    from jsonb_array_elements(coalesce(new.data->'assinaturas', '[]'::jsonb)) as asg
+    from jsonb_array_elements(public.safe_jsonb_array(new.data->'assinaturas')) as asg
     where coalesce(asg->>'id', '') <> ''
     order by asg->>'id'
     on conflict (id) do update set
@@ -1203,7 +1382,7 @@ begin
 
   -- 13. Empresa Visitante e Envios/Orçamentos
   if TG_OP = 'INSERT' or (new.data->'visitanteEmpresa' is distinct from old.data->'visitanteEmpresa') then
-    v_emp := coalesce(new.data->'visitanteEmpresa', '{}'::jsonb);
+    v_emp := public.safe_jsonb_object(new.data->'visitanteEmpresa');
     insert into public.obra_visitante_empresas (
       obra_id, razao_social, cnpj, responsavel, telefone, email, especialidade, cidade, observacoes, atualizado_em
     )
@@ -1251,12 +1430,12 @@ begin
       ve->>'condicoesPagamento',
       ve->>'arquivoNome',
       ve->>'arquivoDataUrl',
-      coalesce(ve->'fotosUrls', '[]'::jsonb),
-      coalesce(ve->'empresaSnapshot', '{}'::jsonb),
+      public.safe_jsonb_array(ve->'fotosUrls'),
+      public.safe_jsonb_object(ve->'empresaSnapshot'),
       coalesce(ve->>'status', 'recebida'),
       ve->>'observacoesGestor',
       public.safe_timestamptz(ve->>'criadoEm')
-    from jsonb_array_elements(coalesce(new.data->'visitanteEnvios', '[]'::jsonb)) as ve
+    from jsonb_array_elements(public.safe_jsonb_array(new.data->'visitanteEnvios')) as ve
     where coalesce(ve->>'id', '') <> ''
     order by ve->>'id'
     on conflict (id) do update set
@@ -1298,6 +1477,24 @@ begin
 end $$;
 
 -- 9. Funções Internas de Autorização & Escopo por Portal (Premissas do MaisObra)
+-- Remove assinaturas antigas de RPCs maisobra_* para evitar erro 42P13 / 42725 em reexecuções
+do $$
+declare
+  v_proc record;
+begin
+  for v_proc in
+    select
+      n.nspname as schema_name,
+      p.proname as func_name,
+      pg_get_function_identity_arguments(p.oid) as identity_args
+    from pg_proc p
+    join pg_namespace n on n.oid = p.pronamespace
+    where n.nspname = 'public'
+      and p.proname like 'maisobra\_%' escape '\'
+  loop
+    execute format('drop function if exists %I.%I(%s) cascade;', v_proc.schema_name, v_proc.func_name, v_proc.identity_args);
+  end loop;
+end $$;
 
 create or replace function public.maisobra_emit_sync_event(
   p_workspace_id text,
@@ -1369,7 +1566,7 @@ begin
 
     if found then
       if v_sess.role = 'gestor' then
-        if coalesce((select coalesce((gestor_account->>'ativo')::boolean, true) from public.workspace_state ws where ws.workspace_id = v_sess.workspace_id), true) then
+        if coalesce((select public.safe_boolean(gestor_account->>'ativo', true) from public.workspace_state ws where ws.workspace_id = v_sess.workspace_id), true) then
           return query select true, 'gestor'::text, null::text, v_sess.workspace_id;
           return;
         end if;
@@ -1399,13 +1596,13 @@ create or replace function public.maisobra_sanitize_obra_for_role(
 returns jsonb
 language plpgsql
 immutable
-set search_path = ''
+set search_path = public
 as $$
 declare
-  v_out jsonb := p_obra;
-  v_role_perms jsonb := coalesce(p_permissions->p_role, '{}'::jsonb);
-  v_can_fin boolean := coalesce((v_role_perms->>'verFinanceiro')::boolean, false);
-  v_can_fotos boolean := coalesce((v_role_perms->>'verFotos')::boolean, true);
+  v_out jsonb := public.safe_jsonb_object(p_obra);
+  v_role_perms jsonb := public.safe_jsonb_object(p_permissions->p_role);
+  v_can_fin boolean := public.safe_boolean(v_role_perms->>'verFinanceiro', false);
+  v_can_fotos boolean := public.safe_boolean(v_role_perms->>'verFotos', true);
 begin
   if p_role = 'gestor' then
     return v_out;
@@ -1439,7 +1636,7 @@ begin
           'responsavel', coalesce(e->'responsavel', '""'::jsonb),
           'status', coalesce(e->'status', '"nao_iniciada"'::jsonb)
         ))
-        from jsonb_array_elements(coalesce(v_out->'etapas', '[]'::jsonb)) as e
+        from jsonb_array_elements(public.safe_jsonb_array(v_out->'etapas')) as e
       ), '[]'::jsonb),
       'financeiro', '[]'::jsonb,
       'compras', '[]'::jsonb,
@@ -1533,7 +1730,7 @@ begin
       'role', 'gestor',
       'username', coalesce(nullif(btrim(v_ws_gestor_account->>'username'), ''), 'gestor'),
       'password', '',
-      'ativo', coalesce((v_ws_gestor_account->>'ativo')::boolean, true)
+      'ativo', public.safe_boolean(v_ws_gestor_account->>'ativo', true)
     );
   else
     select coalesce(jsonb_agg(
@@ -1630,7 +1827,7 @@ declare
   v_token_hash text;
   v_pass_hash text;
   v_obra_id text;
-  v_item jsonb;
+  v_item record;
   v_item_id text;
 begin
   select owner_id, gestor_password_hash
@@ -1662,10 +1859,10 @@ begin
     'default',
     v_uid,
     coalesce(p_workspace_patch->>'activeProjectId', p_initial_obra->>'id'),
-    coalesce(p_workspace_patch->'permissions', '{}'::jsonb),
-    coalesce(p_workspace_patch->'fornecedores', '[]'::jsonb),
-    coalesce(p_workspace_patch->'readAlertIds', '[]'::jsonb),
-    coalesce(p_workspace_patch->'gestorProfile', '{}'::jsonb),
+    public.safe_jsonb_object(p_workspace_patch->'permissions'),
+    public.safe_jsonb_array(p_workspace_patch->'fornecedores'),
+    public.safe_jsonb_array(p_workspace_patch->'readAlertIds'),
+    public.safe_jsonb_object(p_workspace_patch->'gestorProfile'),
     jsonb_build_object(
       'role', 'gestor',
       'username', coalesce(nullif(btrim(p_username), ''), 'gestor'),
@@ -1673,7 +1870,7 @@ begin
       'ativo', true
     ),
     v_pass_hash,
-    coalesce(p_workspace_patch->'appSettings', '{}'::jsonb),
+    public.safe_jsonb_object(p_workspace_patch->'appSettings'),
     1,
     'gestor'
   )
@@ -1692,23 +1889,25 @@ begin
     updated_at = now();
 
   if p_initial_obras is not null and jsonb_typeof(p_initial_obras) = 'array' then
-    for v_item in select val from jsonb_array_elements(p_initial_obras) as val loop
-      v_item_id := coalesce(v_item->>'id', '');
-      if v_item_id <> '' then
-        if v_obra_id is null then
-          v_obra_id := v_item_id;
+    for v_item in select t.elem from jsonb_array_elements(p_initial_obras) as t(elem) loop
+      if jsonb_typeof(v_item.elem) = 'object' then
+        v_item_id := btrim(coalesce(v_item.elem->>'id', ''));
+        if v_item_id <> '' then
+          if v_obra_id is null then
+            v_obra_id := v_item_id;
+          end if;
+          insert into public.obras (id, workspace_id, owner_id, nome, data, sync_version, updated_by_role)
+          values (
+            v_item_id,
+            'default',
+            v_uid,
+            coalesce(nullif(btrim(v_item.elem->>'nome'), ''), 'Obra Principal'),
+            v_item.elem,
+            1,
+            'gestor'
+          )
+          on conflict (id) do nothing;
         end if;
-        insert into public.obras (id, workspace_id, owner_id, nome, data, sync_version, updated_by_role)
-        values (
-          v_item_id,
-          'default',
-          v_uid,
-          coalesce(nullif(btrim(v_item->>'nome'), ''), 'Obra Principal'),
-          v_item,
-          1,
-          'gestor'
-        )
-        on conflict (id) do nothing;
       end if;
     end loop;
   end if;
@@ -1787,7 +1986,7 @@ begin
   if v_ws_found and v_ws_hash is not null then
     v_g_user := lower(btrim(coalesce(v_ws_g_acc->>'username', 'gestor')));
     v_g_email := lower(btrim(coalesce(v_ws_g_prof->>'email', '')));
-    v_g_ativo := coalesce((v_ws_g_acc->>'ativo')::boolean, true);
+    v_g_ativo := public.safe_boolean(v_ws_g_acc->>'ativo', true);
 
     if (v_ident = v_g_user or (v_g_email <> '' and v_ident = v_g_email))
        and crypt(v_pass, v_ws_hash) = v_ws_hash then
@@ -2019,7 +2218,7 @@ begin
   v_ws_found := found;
 
   if v_actor.role <> 'gestor' then
-    v_can_forn := v_ws_found and coalesce((v_ws_perms->v_actor.role->>'gerenciarFornecedores')::boolean, false);
+    v_can_forn := v_ws_found and public.safe_boolean(v_ws_perms->v_actor.role->>'gerenciarFornecedores', false);
     if v_can_forn and jsonb_typeof(p_payload->'fornecedores') = 'array' then
       update public.workspace_state
       set
@@ -2045,7 +2244,7 @@ begin
         'role', 'gestor',
         'username', coalesce(nullif(btrim(p_payload->'gestorAccount'->>'username'), ''), coalesce(nullif(btrim(v_ws_g_acc->>'username'), ''), 'gestor')),
         'password', '',
-        'ativo', coalesce((p_payload->'gestorAccount'->>'ativo')::boolean, true)
+        'ativo', public.safe_boolean(p_payload->'gestorAccount'->>'ativo', true)
       )
     else coalesce(v_ws_g_acc, '{}'::jsonb)
   end;
@@ -2059,13 +2258,13 @@ begin
     v_actor.workspace_id,
     auth.uid(),
     p_payload->>'activeProjectId',
-    coalesce(p_payload->'permissions', '{}'::jsonb),
-    coalesce(p_payload->'fornecedores', '[]'::jsonb),
-    coalesce(p_payload->'readAlertIds', '[]'::jsonb),
-    coalesce(p_payload->'gestorProfile', '{}'::jsonb),
+    public.safe_jsonb_object(p_payload->'permissions'),
+    public.safe_jsonb_array(p_payload->'fornecedores'),
+    public.safe_jsonb_array(p_payload->'readAlertIds'),
+    public.safe_jsonb_object(p_payload->'gestorProfile'),
     v_sanitized_g_acc,
     v_g_hash,
-    coalesce(p_payload->'appSettings', '{}'::jsonb),
+    public.safe_jsonb_object(p_payload->'appSettings'),
     1,
     'gestor'
   )
@@ -2109,7 +2308,7 @@ declare
   v_existing_data jsonb := '{}'::jsonb;
   v_existing_sync_ver bigint := 0;
   v_perms jsonb;
-  v_clean_obra jsonb := p_obra - '_syncVersion';
+  v_clean_obra jsonb := public.safe_jsonb_object(p_obra) - '_syncVersion';
   v_merged jsonb;
   v_r text;
   v_k text;
@@ -2138,7 +2337,7 @@ begin
   where workspace_id = v_actor.workspace_id;
   v_ws_found := found;
 
-  select owner_id, coalesce(data, '{}'::jsonb), coalesce(sync_version, 0)
+  select owner_id, public.safe_jsonb_object(data), coalesce(sync_version, 0)
   into v_existing_owner, v_existing_data, v_existing_sync_ver
   from public.obras
   where id = v_obra_id and workspace_id = v_actor.workspace_id
@@ -2178,7 +2377,7 @@ begin
         if v_k = 'arquivadaEm' and (not (v_clean_obra ? 'arquivadaEm') or jsonb_typeof(v_clean_obra->'arquivadaEm') = 'null') then
           v_merged := v_merged - 'arquivadaEm';
         elsif v_clean_obra ? v_k then
-          v_merged := jsonb_set(v_merged, array[v_k], v_clean_obra->v_k, true);
+          v_merged := jsonb_set(v_merged, array[v_k], coalesce(v_clean_obra->v_k, 'null'::jsonb), true);
         end if;
       end loop;
     else
@@ -2226,21 +2425,21 @@ begin
     end if;
   else
     -- Construtor / Cliente respeitam RolePermissions e trava de Diário de Obra (apenasGestorEditaDiario)
-    v_perms := coalesce(v_ws_perms->v_actor.role, '{}'::jsonb);
+    v_perms := public.safe_jsonb_object(v_ws_perms->v_actor.role);
 
     if (not v_partial or 'etapas' = any(p_changed_keys))
-       and coalesce((v_perms->>'editarEtapas')::boolean, false)
+       and public.safe_boolean(v_perms->>'editarEtapas', false)
        and jsonb_typeof(v_clean_obra->'etapas') = 'array' then
       v_merged := jsonb_set(v_merged, '{etapas}', v_clean_obra->'etapas', true);
     end if;
 
     if (not v_partial or 'financeiro' = any(p_changed_keys))
-       and coalesce((v_perms->>'lancarFinanceiro')::boolean, false)
+       and public.safe_boolean(v_perms->>'lancarFinanceiro', false)
        and jsonb_typeof(v_clean_obra->'financeiro') = 'array' then
       v_merged := jsonb_set(v_merged, '{financeiro}', v_clean_obra->'financeiro', true);
     end if;
 
-    if coalesce((v_perms->>'verCompras')::boolean, false) then
+    if public.safe_boolean(v_perms->>'verCompras', false) then
       if (not v_partial or 'compras' = any(p_changed_keys)) and jsonb_typeof(v_clean_obra->'compras') = 'array' then
         v_merged := jsonb_set(v_merged, '{compras}', v_clean_obra->'compras', true);
       end if;
@@ -2253,36 +2452,36 @@ begin
     end if;
 
     if (not v_partial or 'estoque' = any(p_changed_keys))
-       and coalesce((v_perms->>'gerenciarEstoque')::boolean, false)
+       and public.safe_boolean(v_perms->>'gerenciarEstoque', false)
        and jsonb_typeof(v_clean_obra->'estoque') = 'array' then
       v_merged := jsonb_set(v_merged, '{estoque}', v_clean_obra->'estoque', true);
     end if;
 
     if (not v_partial or 'perdas' = any(p_changed_keys))
-       and coalesce((v_perms->>'registrarPerdas')::boolean, false)
+       and public.safe_boolean(v_perms->>'registrarPerdas', false)
        and jsonb_typeof(v_clean_obra->'perdas') = 'array' then
       v_merged := jsonb_set(v_merged, '{perdas}', v_clean_obra->'perdas', true);
     end if;
 
     if (not v_partial or 'colaboradores' = any(p_changed_keys))
-       and coalesce((v_perms->>'gerenciarEquipe')::boolean, false)
+       and public.safe_boolean(v_perms->>'gerenciarEquipe', false)
        and jsonb_typeof(v_clean_obra->'colaboradores') = 'array' then
       v_merged := jsonb_set(v_merged, '{colaboradores}', v_clean_obra->'colaboradores', true);
     end if;
 
     if (not v_partial or 'diasParados' = any(p_changed_keys))
-       and (coalesce((v_perms->>'registrarDiario')::boolean, false) or coalesce((v_perms->>'editarEtapas')::boolean, false))
+       and (public.safe_boolean(v_perms->>'registrarDiario', false) or public.safe_boolean(v_perms->>'editarEtapas', false))
        and jsonb_typeof(v_clean_obra->'diasParados') = 'array' then
       v_merged := jsonb_set(v_merged, '{diasParados}', v_clean_obra->'diasParados', true);
     end if;
 
     if (not v_partial or 'assinaturas' = any(p_changed_keys))
-       and coalesce((v_perms->>'assinarDocumentos')::boolean, false)
+       and public.safe_boolean(v_perms->>'assinarDocumentos', false)
        and jsonb_typeof(v_clean_obra->'assinaturas') = 'array' then
       v_merged := jsonb_set(v_merged, '{assinaturas}', v_clean_obra->'assinaturas', true);
     end if;
 
-    if coalesce((v_perms->>'enviarRelatorios')::boolean, false) or coalesce((v_perms->>'registrarDiario')::boolean, false) then
+    if public.safe_boolean(v_perms->>'enviarRelatorios', false) or public.safe_boolean(v_perms->>'registrarDiario', false) then
       if (not v_partial or 'fotos' = any(p_changed_keys)) and jsonb_typeof(v_clean_obra->'fotos') = 'array' then
         v_merged := jsonb_set(v_merged, '{fotos}', v_clean_obra->'fotos', true);
       end if;
@@ -2292,12 +2491,12 @@ begin
     end if;
 
     if (not v_partial or 'diarios' = any(p_changed_keys))
-       and coalesce((v_perms->>'registrarDiario')::boolean, false)
+       and public.safe_boolean(v_perms->>'registrarDiario', false)
        and jsonb_typeof(v_clean_obra->'diarios') = 'array' then
-      v_existing_diarios := coalesce(v_existing_data->'diarios', '[]'::jsonb);
-      v_incoming_diarios := v_clean_obra->'diarios';
+      v_existing_diarios := public.safe_jsonb_array(v_existing_data->'diarios');
+      v_incoming_diarios := public.safe_jsonb_array(v_clean_obra->'diarios');
 
-      if coalesce((v_existing_data->>'apenasGestorEditaDiario')::boolean, true) then
+      if public.safe_boolean(v_existing_data->>'apenasGestorEditaDiario', true) then
         -- Trava RDO: mantém todos os registros existentes intactos e apenas adiciona novos RDOs
         select coalesce(jsonb_agg(item), '[]'::jsonb) || v_existing_diarios
         into v_merged_diarios
@@ -2320,28 +2519,28 @@ begin
     -- Construtor pode atualizar metadados básicos da obra e preferências de relatório/push
     if v_actor.role = 'construtor' then
       if not v_partial or 'nome' = any(p_changed_keys) then
-        v_merged := jsonb_set(v_merged, '{nome}', to_jsonb(coalesce(nullif(btrim(v_clean_obra->>'nome'), ''), v_merged->>'nome')), true);
+        v_merged := jsonb_set(v_merged, '{nome}', to_jsonb(coalesce(nullif(btrim(v_clean_obra->>'nome'), ''), nullif(btrim(v_merged->>'nome'), ''), 'Obra')), true);
       end if;
       if not v_partial or 'endereco' = any(p_changed_keys) then
-        v_merged := jsonb_set(v_merged, '{endereco}', coalesce(v_clean_obra->'endereco', '""'::jsonb), true);
+        v_merged := jsonb_set(v_merged, '{endereco}', coalesce(nullif(v_clean_obra->'endereco', 'null'::jsonb), '""'::jsonb), true);
       end if;
       if not v_partial or 'responsavelTecnico' = any(p_changed_keys) then
-        v_merged := jsonb_set(v_merged, '{responsavelTecnico}', coalesce(v_clean_obra->'responsavelTecnico', '""'::jsonb), true);
+        v_merged := jsonb_set(v_merged, '{responsavelTecnico}', coalesce(nullif(v_clean_obra->'responsavelTecnico', 'null'::jsonb), '""'::jsonb), true);
       end if;
       if not v_partial or 'clienteNome' = any(p_changed_keys) then
-        v_merged := jsonb_set(v_merged, '{clienteNome}', coalesce(v_clean_obra->'clienteNome', '""'::jsonb), true);
+        v_merged := jsonb_set(v_merged, '{clienteNome}', coalesce(nullif(v_clean_obra->'clienteNome', 'null'::jsonb), '""'::jsonb), true);
       end if;
       if not v_partial or 'areaTotalPrevista' = any(p_changed_keys) then
-        v_merged := jsonb_set(v_merged, '{areaTotalPrevista}', coalesce(v_clean_obra->'areaTotalPrevista', '0'::jsonb), true);
+        v_merged := jsonb_set(v_merged, '{areaTotalPrevista}', coalesce(nullif(v_clean_obra->'areaTotalPrevista', 'null'::jsonb), '0'::jsonb), true);
       end if;
       if not v_partial or 'dataInicio' = any(p_changed_keys) then
-        v_merged := jsonb_set(v_merged, '{dataInicio}', coalesce(v_clean_obra->'dataInicio', '""'::jsonb), true);
+        v_merged := jsonb_set(v_merged, '{dataInicio}', coalesce(nullif(v_clean_obra->'dataInicio', 'null'::jsonb), '""'::jsonb), true);
       end if;
       if not v_partial or 'dataPrevisaoFim' = any(p_changed_keys) then
-        v_merged := jsonb_set(v_merged, '{dataPrevisaoFim}', coalesce(v_clean_obra->'dataPrevisaoFim', '""'::jsonb), true);
+        v_merged := jsonb_set(v_merged, '{dataPrevisaoFim}', coalesce(nullif(v_clean_obra->'dataPrevisaoFim', 'null'::jsonb), '""'::jsonb), true);
       end if;
       if not v_partial or 'capaUrl' = any(p_changed_keys) then
-        v_merged := jsonb_set(v_merged, '{capaUrl}', coalesce(v_clean_obra->'capaUrl', '""'::jsonb), true);
+        v_merged := jsonb_set(v_merged, '{capaUrl}', coalesce(nullif(v_clean_obra->'capaUrl', 'null'::jsonb), '""'::jsonb), true);
       end if;
       if (not v_partial or 'autoReportConfig' = any(p_changed_keys)) and jsonb_typeof(v_clean_obra->'autoReportConfig') = 'object' then
         v_merged := jsonb_set(v_merged, '{autoReportConfig}', v_clean_obra->'autoReportConfig', true);
@@ -2554,8 +2753,9 @@ create policy "workspace_fornecedores_owner_select"
   using (exists (select 1 from public.workspace_state ws where ws.workspace_id = public.workspace_fornecedores.workspace_id and ws.owner_id = auth.uid()));
 
 -- 12. Views Relacionais Completas (Dashboard & Auditoria no Supabase)
+-- Compatível com PostgreSQL 14+ (aplica security_invoker = true automaticamente no PostgreSQL 15+)
 drop view if exists public.vw_obras_resumo cascade;
-create view public.vw_obras_resumo with (security_invoker = true) as
+create view public.vw_obras_resumo as
 select
   o.id as obra_id,
   o.workspace_id,
@@ -2579,7 +2779,7 @@ select
 from public.obras o;
 
 drop view if exists public.vw_etapas_obra cascade;
-create view public.vw_etapas_obra with (security_invoker = true) as
+create view public.vw_etapas_obra as
 select
   e.obra_id,
   o.nome as obra_nome,
@@ -2602,7 +2802,7 @@ from public.obra_etapas e
 join public.obras o on o.id = e.obra_id;
 
 drop view if exists public.vw_lancamentos_financeiros cascade;
-create view public.vw_lancamentos_financeiros with (security_invoker = true) as
+create view public.vw_lancamentos_financeiros as
 select
   f.obra_id,
   o.nome as obra_nome,
@@ -2618,7 +2818,7 @@ from public.obra_financeiro f
 join public.obras o on o.id = f.obra_id;
 
 drop view if exists public.vw_compras_obra cascade;
-create view public.vw_compras_obra with (security_invoker = true) as
+create view public.vw_compras_obra as
 select
   c.obra_id,
   o.nome as obra_nome,
@@ -2638,7 +2838,7 @@ from public.obra_compras c
 join public.obras o on o.id = c.obra_id;
 
 drop view if exists public.vw_diarios_obra cascade;
-create view public.vw_diarios_obra with (security_invoker = true) as
+create view public.vw_diarios_obra as
 select
   d.obra_id,
   o.nome as obra_nome,
@@ -2660,7 +2860,7 @@ from public.obra_diarios d
 join public.obras o on o.id = d.obra_id;
 
 drop view if exists public.vw_colaboradores_obra cascade;
-create view public.vw_colaboradores_obra with (security_invoker = true) as
+create view public.vw_colaboradores_obra as
 select
   c.obra_id,
   o.nome as obra_nome,
@@ -2680,7 +2880,7 @@ from public.obra_colaboradores c
 join public.obras o on o.id = c.obra_id;
 
 drop view if exists public.vw_faltas_colaboradores cascade;
-create view public.vw_faltas_colaboradores with (security_invoker = true) as
+create view public.vw_faltas_colaboradores as
 select
   fl.obra_id,
   o.nome as obra_nome,
@@ -2696,7 +2896,7 @@ join public.obra_colaboradores c on c.id = fl.colaborador_id
 join public.obras o on o.id = fl.obra_id;
 
 drop view if exists public.vw_dias_parados_obra cascade;
-create view public.vw_dias_parados_obra with (security_invoker = true) as
+create view public.vw_dias_parados_obra as
 select
   dp.obra_id,
   o.nome as obra_nome,
@@ -2709,7 +2909,7 @@ from public.obra_dias_parados dp
 join public.obras o on o.id = dp.obra_id;
 
 drop view if exists public.vw_estoque_obra cascade;
-create view public.vw_estoque_obra with (security_invoker = true) as
+create view public.vw_estoque_obra as
 select
   es.obra_id,
   o.nome as obra_nome,
@@ -2724,7 +2924,7 @@ from public.obra_estoque_itens es
 join public.obras o on o.id = es.obra_id;
 
 drop view if exists public.vw_perdas_obra cascade;
-create view public.vw_perdas_obra with (security_invoker = true) as
+create view public.vw_perdas_obra as
 select
   p.obra_id,
   o.nome as obra_nome,
@@ -2742,7 +2942,7 @@ from public.obra_perdas p
 join public.obras o on o.id = p.obra_id;
 
 drop view if exists public.vw_assinaturas_obra cascade;
-create view public.vw_assinaturas_obra with (security_invoker = true) as
+create view public.vw_assinaturas_obra as
 select
   a.obra_id,
   o.nome as obra_nome,
@@ -2760,7 +2960,7 @@ from public.obra_assinaturas a
 join public.obras o on o.id = a.obra_id;
 
 drop view if exists public.vw_visitante_envios_obra cascade;
-create view public.vw_visitante_envios_obra with (security_invoker = true) as
+create view public.vw_visitante_envios_obra as
 select
   v.obra_id,
   o.nome as obra_nome,
@@ -2776,6 +2976,30 @@ select
   v.criado_em
 from public.obra_visitante_envios v
 join public.obras o on o.id = v.obra_id;
+
+do $$
+declare
+  v_view text;
+begin
+  if current_setting('server_version_num')::integer >= 150000 then
+    foreach v_view in array array[
+      'vw_obras_resumo',
+      'vw_etapas_obra',
+      'vw_lancamentos_financeiros',
+      'vw_compras_obra',
+      'vw_diarios_obra',
+      'vw_colaboradores_obra',
+      'vw_faltas_colaboradores',
+      'vw_dias_parados_obra',
+      'vw_estoque_obra',
+      'vw_perdas_obra',
+      'vw_assinaturas_obra',
+      'vw_visitante_envios_obra'
+    ] loop
+      execute format('alter view public.%I set (security_invoker = true);', v_view);
+    end loop;
+  end if;
+end $$;
 
 -- 13. Permissões de Acesso & Publicação Realtime
 grant usage on schema public to anon, authenticated;
@@ -2835,7 +3059,12 @@ alter table public.sync_events replica identity full;
 
 do $$
 begin
-  if exists (select 1 from pg_publication where pubname = 'supabase_realtime')
+  if exists (
+       select 1
+       from pg_publication
+       where pubname = 'supabase_realtime'
+         and not puballtables
+     )
      and not exists (
        select 1
        from pg_publication_tables
@@ -2843,7 +3072,11 @@ begin
          and schemaname = 'public'
          and tablename = 'sync_events'
      ) then
-    alter publication supabase_realtime add table public.sync_events;
+    begin
+      alter publication supabase_realtime add table public.sync_events;
+    exception when others then
+      null;
+    end;
   end if;
 end $$;
 

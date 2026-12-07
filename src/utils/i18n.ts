@@ -3,6 +3,7 @@ import { AppLanguage, TabId, UserRole } from '../types';
 export const NAV_LABELS: Record<AppLanguage, Record<TabId, { label: string; short: string }>> = {
   pt: {
     dashboard: { label: 'Painel Geral', short: 'Painel' },
+    viabilidade: { label: 'Viabilidade', short: 'Viabil.' },
     resumo: { label: 'Resumo', short: 'Resumo' },
     cronograma: { label: 'Cronograma & Etapas', short: 'Etapas' },
     diario: { label: 'Diário de Obra', short: 'Diário' },
@@ -20,6 +21,7 @@ export const NAV_LABELS: Record<AppLanguage, Record<TabId, { label: string; shor
   },
   en: {
     dashboard: { label: 'Overview Dashboard', short: 'Overview' },
+    viabilidade: { label: 'Viability', short: 'Viability' },
     resumo: { label: 'Summary', short: 'Summary' },
     cronograma: { label: 'Schedule & Stages', short: 'Stages' },
     diario: { label: 'Daily Site Log', short: 'Daily Log' },
@@ -37,6 +39,7 @@ export const NAV_LABELS: Record<AppLanguage, Record<TabId, { label: string; shor
   },
   es: {
     dashboard: { label: 'Panel General', short: 'Panel' },
+    viabilidade: { label: 'Viabilidad', short: 'Viabil.' },
     resumo: { label: 'Resumen', short: 'Resumen' },
     cronograma: { label: 'Cronograma & Etapas', short: 'Etapas' },
     diario: { label: 'Diario de Obra', short: 'Diario' },
@@ -94,6 +97,8 @@ export const UI_COPY: Record<
     projectClient: string;
     projectArea: string;
     projectBudget: string;
+    projectLaborCost: string;
+    projectLaborPct: string;
     projectStart: string;
     projectEnd: string;
     saveProjectSummary: string;
@@ -171,7 +176,9 @@ export const UI_COPY: Record<
     projectTechLead: 'Responsável Técnico',
     projectClient: 'Cliente / Proprietário',
     projectArea: 'Área Prevista (m²)',
-    projectBudget: 'Orçamento Previsto (R$)',
+    projectBudget: 'Custo Total da Obra (R$)',
+    projectLaborCost: 'Custo Total Mão de Obra (R$)',
+    projectLaborPct: '% Mão de Obra',
     projectStart: 'Data de Início',
     projectEnd: 'Previsão de Entrega',
     saveProjectSummary: 'Atualizar Parâmetros',
@@ -251,7 +258,9 @@ export const UI_COPY: Record<
     projectTechLead: 'Technical Lead',
     projectClient: 'Client / Owner',
     projectArea: 'Planned Area (m²)',
-    projectBudget: 'Planned Budget',
+    projectBudget: 'Total Project Cost ($)',
+    projectLaborCost: 'Total Labor Cost ($)',
+    projectLaborPct: 'Labor %',
     projectStart: 'Start Date',
     projectEnd: 'Target Completion',
     saveProjectSummary: 'Update Parameters',
@@ -331,7 +340,9 @@ export const UI_COPY: Record<
     projectTechLead: 'Responsable Técnico',
     projectClient: 'Cliente / Propietario',
     projectArea: 'Superficie Prevista (m²)',
-    projectBudget: 'Presupuesto Previsto',
+    projectBudget: 'Costo Total de la Obra',
+    projectLaborCost: 'Costo Total Mano de Obra',
+    projectLaborPct: '% Mano de Obra',
     projectStart: 'Fecha de Inicio',
     projectEnd: 'Entrega Prevista',
     saveProjectSummary: 'Actualizar Parámetros',
