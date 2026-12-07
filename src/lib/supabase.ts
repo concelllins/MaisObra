@@ -5,8 +5,9 @@ export const configuredSupabaseUrl = rawSupabaseUrl
   .replace(/\/rest\/v1\/?$/i, '')
   .replace(/\/+$/, '');
 const supabaseUrl = configuredSupabaseUrl;
-const supabaseAnonKey =
+export const configuredSupabaseAnonKey =
   (import.meta.env.VITE_SUPABASE_ANON_KEY as string | undefined)?.trim() ?? '';
+const supabaseAnonKey = configuredSupabaseAnonKey;
 
 export const isSupabaseConfigured =
   supabaseUrl.length > 0 &&

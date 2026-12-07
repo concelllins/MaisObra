@@ -1,5 +1,11 @@
 import type { User } from '@supabase/supabase-js';
-import { configuredSupabaseUrl, isSupabaseConfigured, supabase } from './supabase';
+import schemaSql from '../../supabase/schema.sql?raw';
+import {
+  configuredSupabaseAnonKey,
+  configuredSupabaseUrl,
+  isSupabaseConfigured,
+  supabase,
+} from './supabase';
 import {
   AppSettings,
   AuthAccount,
@@ -7,241 +13,23 @@ import {
   ObraProject,
   RolePermissions,
   UserProfile,
+  UserRole,
 } from '../types';
 
-export const SUPABASE_SCHEMA_SQL = `-- ============================================================================
--- MaisObra — Script SQL Completo e Detalhado para Supabase (PostgreSQL)
--- ============================================================================
+export const SUPABASE_SCHEMA_SQL = schemaSql;
 
-create or replace function public.set_updated_at()
-returns trigger
-language plpgsql
-set search_path = ''
-as $$
-begin
-  new.updated_at = now();
-  return new;
-end;
-$$;
-
-create table if not exists public.workspace_state (
-  owner_id uuid primary key references auth.users(id) on delete cascade,
-  active_project_id text,
-  permissions jsonb not null default '{}'::jsonb,
-  fornecedores jsonb not null default '[]'::jsonb,
-  read_alert_ids jsonb not null default '[]'::jsonb,
-  gestor_profile jsonb not null default '{}'::jsonb,
-  gestor_account jsonb not null default '{}'::jsonb,
-  app_settings jsonb not null default '{}'::jsonb,
-  created_at timestamptz not null default now(),
-  updated_at timestamptz not null default now(),
-  constraint workspace_state_permissions_is_obj check (jsonb_typeof(permissions) = 'object'),
-  constraint workspace_state_fornecedores_is_arr check (jsonb_typeof(fornecedores) = 'array'),
-  constraint workspace_state_alerts_is_arr check (jsonb_typeof(read_alert_ids) = 'array')
-);
-
-alter table public.workspace_state
-  add column if not exists created_at timestamptz not null default now();
-
-create table if not exists public.obras (
-  id text primary key,
-  owner_id uuid not null references auth.users(id) on delete cascade,
-  nome text not null,
-  arquivada boolean not null default false,
-  data jsonb not null default '{}'::jsonb,
-  created_at timestamptz not null default now(),
-  updated_at timestamptz not null default now(),
-  constraint obras_nome_not_empty check (length(trim(nome)) > 0),
-  constraint obras_data_is_obj check (jsonb_typeof(data) = 'object')
-);
-
-create index if not exists idx_obras_owner_id on public.obras (owner_id);
-create index if not exists idx_obras_owner_arquivada on public.obras (owner_id, arquivada);
-create index if not exists idx_obras_data_gin on public.obras using gin (data);
-
-drop trigger if exists trg_workspace_state_updated_at on public.workspace_state;
-create trigger trg_workspace_state_updated_at
-  before update on public.workspace_state
-  for each row execute function public.set_updated_at();
-
-drop trigger if exists trg_obras_updated_at on public.obras;
-create trigger trg_obras_updated_at
-  before update on public.obras
-  for each row execute function public.set_updated_at();
-
-alter table public.workspace_state enable row level security;
-alter table public.obras enable row level security;
-
-drop policy if exists "workspace_state_owner_select" on public.workspace_state;
-create policy "workspace_state_owner_select"
-  on public.workspace_state for select
-  to authenticated
-  using (auth.uid() = owner_id);
-
-drop policy if exists "workspace_state_owner_insert" on public.workspace_state;
-create policy "workspace_state_owner_insert"
-  on public.workspace_state for insert
-  to authenticated
-  with check (auth.uid() = owner_id);
-
-drop policy if exists "workspace_state_owner_update" on public.workspace_state;
-create policy "workspace_state_owner_update"
-  on public.workspace_state for update
-  to authenticated
-  using (auth.uid() = owner_id)
-  with check (auth.uid() = owner_id);
-
-drop policy if exists "workspace_state_owner_delete" on public.workspace_state;
-create policy "workspace_state_owner_delete"
-  on public.workspace_state for delete
-  to authenticated
-  using (auth.uid() = owner_id);
-
-drop policy if exists "obras_owner_select" on public.obras;
-create policy "obras_owner_select"
-  on public.obras for select
-  to authenticated
-  using (auth.uid() = owner_id);
-
-drop policy if exists "obras_owner_insert" on public.obras;
-create policy "obras_owner_insert"
-  on public.obras for insert
-  to authenticated
-  with check (auth.uid() = owner_id);
-
-drop policy if exists "obras_owner_update" on public.obras;
-create policy "obras_owner_update"
-  on public.obras for update
-  to authenticated
-  using (auth.uid() = owner_id)
-  with check (auth.uid() = owner_id);
-
-drop policy if exists "obras_owner_delete" on public.obras;
-create policy "obras_owner_delete"
-  on public.obras for delete
-  to authenticated
-  using (auth.uid() = owner_id);
-
-create or replace view public.vw_obras_resumo
-with (security_invoker = true) as
-select
-  o.id as obra_id,
-  o.owner_id,
-  o.nome as obra_nome,
-  o.arquivada,
-  o.data->>'endereco' as endereco,
-  o.data->>'clienteNome' as cliente_nome,
-  o.data->>'responsavelTecnico' as responsavel_tecnico,
-  coalesce(nullif(o.data->>'areaTotalPrevista', '')::numeric, 0) as area_total_prevista_m2,
-  coalesce(nullif(o.data->>'orcamentoTotalPrevisto', '')::numeric, 0) as orcamento_total_previsto,
-  coalesce(nullif(o.data->>'custoEstimadoMaoDeObra', '')::numeric, 0) as custo_estimado_mao_de_obra,
-  coalesce(nullif(o.data->>'percentualMaoDeObra', '')::numeric, 0) as percentual_mao_de_obra,
-  nullif(o.data->>'dataInicio', '')::date as data_inicio,
-  nullif(o.data->>'dataPrevisaoFim', '')::date as data_previsao_fim,
-  jsonb_array_length(coalesce(o.data->'etapas', '[]'::jsonb)) as total_etapas,
-  o.created_at,
-  o.updated_at
-from public.obras o;
-
-create or replace view public.vw_etapas_obra
-with (security_invoker = true) as
-select
-  o.id as obra_id,
-  o.owner_id,
-  o.nome as obra_nome,
-  e->>'id' as etapa_id,
-  e->>'nome' as etapa_nome,
-  e->>'unidade' as unidade,
-  coalesce(nullif(e->>'metragemPrevista', '')::numeric, 0) as metragem_prevista,
-  coalesce(nullif(e->>'metragemExecutada', '')::numeric, 0) as metragem_executada,
-  coalesce(nullif(e->>'valorOrcado', '')::numeric, 0) as valor_orcado,
-  coalesce(nullif(e->>'percentualOrcamento', '')::numeric, 0) as percentual_orcamento,
-  nullif(e->>'dataInicio', '')::date as data_inicio_prevista,
-  nullif(e->>'dataFim', '')::date as data_fim_prevista,
-  nullif(e->>'dataRealInicio', '')::date as data_real_inicio,
-  nullif(e->>'dataRealFim', '')::date as data_real_fim,
-  e->>'responsavel' as responsavel,
-  e->>'status' as status
-from public.obras o
-cross join lateral jsonb_array_elements(coalesce(o.data->'etapas', '[]'::jsonb)) as e;
-
-create or replace view public.vw_lancamentos_financeiros
-with (security_invoker = true) as
-select
-  o.id as obra_id,
-  o.owner_id,
-  o.nome as obra_nome,
-  f->>'id' as lancamento_id,
-  nullif(f->>'data', '')::date as data_lancamento,
-  f->>'tipo' as tipo,
-  f->>'categoria' as categoria,
-  f->>'etapaId' as etapa_id,
-  f->>'descricao' as descricao,
-  coalesce(nullif(f->>'valor', '')::numeric, 0) as valor,
-  f->>'status' as status
-from public.obras o
-cross join lateral jsonb_array_elements(coalesce(o.data->'financeiro', '[]'::jsonb)) as f;
-
-create or replace view public.vw_compras_obra
-with (security_invoker = true) as
-select
-  o.id as obra_id,
-  o.owner_id,
-  o.nome as obra_nome,
-  c->>'id' as compra_id,
-  nullif(c->>'data', '')::date as data_compra,
-  c->>'fornecedorId' as fornecedor_id,
-  c->>'etapaId' as etapa_id,
-  c->>'material' as material,
-  c->>'unidade' as unidade,
-  coalesce(nullif(c->>'quantidade', '')::numeric, 0) as quantidade,
-  coalesce(nullif(c->>'valorUnitario', '')::numeric, 0) as valor_unitario,
-  coalesce(nullif(c->>'valorTotal', '')::numeric, 0) as valor_total,
-  c->>'notaFiscal' as documento_numero,
-  c->>'tipoComprovante' as tipo_comprovante,
-  c->>'status' as status
-from public.obras o
-cross join lateral jsonb_array_elements(coalesce(o.data->'compras', '[]'::jsonb)) as c;
-
-create or replace view public.vw_diarios_obra
-with (security_invoker = true) as
-select
-  o.id as obra_id,
-  o.owner_id,
-  o.nome as obra_nome,
-  d->>'id' as diario_id,
-  nullif(d->>'data', '')::date as data_rdo,
-  d->>'etapaId' as etapa_id,
-  d->>'climaManha' as clima_manha,
-  d->>'climaTarde' as clima_tarde,
-  coalesce(nullif(d->>'efetivoProprio', '')::integer, 0) as efetivo_proprio,
-  coalesce(nullif(d->>'efetivoTerceiro', '')::integer, 0) as efetivo_terceiro,
-  coalesce(nullif(d->>'metragemDia', '')::numeric, 0) as metragem_dia,
-  d->>'unidadeDia' as unidade_dia,
-  d->>'atividades' as atividades,
-  d->>'ocorrencias' as ocorrencias,
-  d->>'responsavel' as responsavel
-from public.obras o
-cross join lateral jsonb_array_elements(coalesce(o.data->'diarios', '[]'::jsonb)) as d;
-
-grant usage on schema public to authenticated;
-grant select, insert, update, delete on public.workspace_state to authenticated;
-grant select, insert, update, delete on public.obras to authenticated;
-grant select on
-  public.vw_obras_resumo,
-  public.vw_etapas_obra,
-  public.vw_lancamentos_financeiros,
-  public.vw_compras_obra,
-  public.vw_diarios_obra
-to authenticated;
-
-notify pgrst, 'reload schema';`;
+export type SupabaseSchemaVersion = 'v2_multiuser' | 'v1_legacy' | 'missing';
 
 export interface SupabaseHealthResult {
   configured: boolean;
   url: string;
   authReachable: boolean;
   tablesReady: boolean;
+  multiUserReady: boolean;
+  schemaVersion: SupabaseSchemaVersion;
+  workspaceInitialized: boolean;
+  obrasCount: number;
+  syncVersion?: number;
   missingTables: string[];
   error?: string;
 }
@@ -249,7 +37,49 @@ export interface SupabaseHealthResult {
 export interface SupabaseSyncResult {
   ok: boolean;
   missingTables?: boolean;
+  syncVersion?: number;
   error?: string;
+}
+
+export interface RemoteWorkspaceSnapshot {
+  projects: ObraProject[];
+  activeProjectId: string | null;
+  permissions: Partial<RolePermissions> | null;
+  fornecedores: Fornecedor[];
+  readAlertIds: string[];
+  gestorProfile: Partial<UserProfile> | null;
+  gestorAccount: Partial<AuthAccount> | null;
+  appSettings: Partial<AppSettings> | null;
+  syncVersion?: number;
+}
+
+export interface PortalAuthResult {
+  ok: boolean;
+  role?: UserRole;
+  projectId?: string | null;
+  sessionToken?: string;
+  snapshot?: RemoteWorkspaceSnapshot;
+  error?: string;
+}
+
+function buildObraPayload(
+  obra: ObraProject,
+  changedKeys?: string[],
+  allowPartialPayload = false
+): Record<string, unknown> {
+  if (!allowPartialPayload || !changedKeys || changedKeys.length === 0 || changedKeys.includes('__all__')) {
+    return obra as unknown as Record<string, unknown>;
+  }
+  const payload: Record<string, unknown> = {
+    id: obra.id,
+    nome: obra.nome,
+  };
+  const source = obra as unknown as Record<string, unknown>;
+  for (const key of changedKeys) {
+    if (key === 'id' || key === 'nome') continue;
+    payload[key] = source[key] === undefined ? null : source[key];
+  }
+  return payload;
 }
 
 function isMissingTableError(error: { code?: string; message?: string } | null | undefined): boolean {
@@ -262,9 +92,47 @@ function isMissingTableError(error: { code?: string; message?: string } | null |
   );
 }
 
+function isMissingRpcError(error: { code?: string; message?: string } | null | undefined): boolean {
+  if (!error) return false;
+  return (
+    error.code === 'PGRST202' ||
+    error.code === '42883' ||
+    /could not find the function/i.test(error.message || '') ||
+    /does not exist/i.test(error.message || '')
+  );
+}
+
 function isRlsProtectedError(error: { code?: string; message?: string } | null | undefined): boolean {
   if (!error) return false;
   return error.code === '42501' || /permission denied/i.test(error.message || '');
+}
+
+function normalizeSnapshot(raw: unknown): RemoteWorkspaceSnapshot | undefined {
+  if (!raw || typeof raw !== 'object') return undefined;
+  const obj = raw as Record<string, unknown>;
+  return {
+    projects: Array.isArray(obj.projects) ? (obj.projects as ObraProject[]) : [],
+    activeProjectId: typeof obj.activeProjectId === 'string' ? obj.activeProjectId : null,
+    permissions:
+      obj.permissions && typeof obj.permissions === 'object'
+        ? (obj.permissions as Partial<RolePermissions>)
+        : null,
+    fornecedores: Array.isArray(obj.fornecedores) ? (obj.fornecedores as Fornecedor[]) : [],
+    readAlertIds: Array.isArray(obj.readAlertIds) ? (obj.readAlertIds as string[]) : [],
+    gestorProfile:
+      obj.gestorProfile && typeof obj.gestorProfile === 'object'
+        ? (obj.gestorProfile as Partial<UserProfile>)
+        : null,
+    gestorAccount:
+      obj.gestorAccount && typeof obj.gestorAccount === 'object'
+        ? (obj.gestorAccount as Partial<AuthAccount>)
+        : null,
+    appSettings:
+      obj.appSettings && typeof obj.appSettings === 'object'
+        ? (obj.appSettings as Partial<AppSettings>)
+        : null,
+    syncVersion: typeof obj.syncVersion === 'number' ? obj.syncVersion : undefined,
+  };
 }
 
 export async function checkSupabaseHealth(): Promise<SupabaseHealthResult> {
@@ -274,14 +142,45 @@ export async function checkSupabaseHealth(): Promise<SupabaseHealthResult> {
       url: configuredSupabaseUrl,
       authReachable: false,
       tablesReady: false,
+      multiUserReady: false,
+      schemaVersion: 'missing',
+      workspaceInitialized: false,
+      obrasCount: 0,
       missingTables: ['workspace_state', 'obras'],
       error: 'Variáveis VITE_SUPABASE_URL e VITE_SUPABASE_ANON_KEY não configuradas.',
     };
   }
 
   try {
-    const [sessionRes, wsRes, obrasRes] = await Promise.all([
+    const [sessionRes, rpcRes] = await Promise.all([
       supabase.auth.getSession(),
+      supabase.rpc('maisobra_health_check'),
+    ]);
+
+    if (!rpcRes.error && rpcRes.data && typeof rpcRes.data === 'object') {
+      const info = rpcRes.data as {
+        ok?: boolean;
+        schema_version?: string;
+        workspace_initialized?: boolean;
+        obras_count?: number;
+        sync_version?: number;
+      };
+      return {
+        configured: true,
+        url: configuredSupabaseUrl,
+        authReachable: !sessionRes.error,
+        tablesReady: true,
+        multiUserReady: true,
+        schemaVersion: 'v2_multiuser',
+        workspaceInitialized: Boolean(info.workspace_initialized),
+        obrasCount: Number(info.obras_count) || 0,
+        syncVersion: typeof info.sync_version === 'number' ? info.sync_version : undefined,
+        missingTables: [],
+      };
+    }
+
+    // Fallback check for v1 legacy tables
+    const [wsRes, obrasRes] = await Promise.all([
       supabase.from('workspace_state').select('owner_id', { head: true, count: 'exact' }),
       supabase.from('obras').select('id', { head: true, count: 'exact' }),
     ]);
@@ -290,9 +189,13 @@ export async function checkSupabaseHealth(): Promise<SupabaseHealthResult> {
     if (isMissingTableError(wsRes.error)) missingTables.push('workspace_state');
     if (isMissingTableError(obrasRes.error)) missingTables.push('obras');
 
+    const schemaVersion: SupabaseSchemaVersion =
+      missingTables.length === 0 ? 'v1_legacy' : 'missing';
+
     const otherError =
       (!isMissingTableError(wsRes.error) && !isRlsProtectedError(wsRes.error) && wsRes.error?.message) ||
       (!isMissingTableError(obrasRes.error) && !isRlsProtectedError(obrasRes.error) && obrasRes.error?.message) ||
+      (!isMissingRpcError(rpcRes.error) && rpcRes.error?.message) ||
       sessionRes.error?.message;
 
     return {
@@ -300,11 +203,17 @@ export async function checkSupabaseHealth(): Promise<SupabaseHealthResult> {
       url: configuredSupabaseUrl,
       authReachable: !sessionRes.error,
       tablesReady: missingTables.length === 0,
+      multiUserReady: false,
+      schemaVersion,
+      workspaceInitialized: false,
+      obrasCount: 0,
       missingTables,
       error:
         missingTables.length > 0
           ? `Tabelas pendentes no Supabase: ${missingTables.join(', ')}. Execute o SQL no Supabase SQL Editor.`
-          : otherError || undefined,
+          : schemaVersion === 'v1_legacy'
+            ? 'Banco em versão anterior. Execute o novo Script SQL completo para ativar sincronização multi-usuário em tempo real.'
+            : otherError || undefined,
     };
   } catch (err) {
     return {
@@ -312,21 +221,14 @@ export async function checkSupabaseHealth(): Promise<SupabaseHealthResult> {
       url: configuredSupabaseUrl,
       authReachable: false,
       tablesReady: false,
+      multiUserReady: false,
+      schemaVersion: 'missing',
+      workspaceInitialized: false,
+      obrasCount: 0,
       missingTables: [],
       error: err instanceof Error ? err.message : 'Erro ao conectar ao Supabase.',
     };
   }
-}
-
-export interface RemoteWorkspaceSnapshot {
-  projects: ObraProject[];
-  activeProjectId: string | null;
-  permissions: Partial<RolePermissions> | null;
-  fornecedores: Fornecedor[];
-  readAlertIds: string[];
-  gestorProfile: Partial<UserProfile> | null;
-  gestorAccount: Partial<AuthAccount> | null;
-  appSettings: Partial<AppSettings> | null;
 }
 
 export async function getCurrentSupabaseUser(): Promise<User | null> {
@@ -388,6 +290,337 @@ export async function updateSupabaseUserPassword(
   if (error) return { ok: false, error: error.message };
   return { ok: true };
 }
+
+// ============================================================================
+// Multi-User & Portal Synchronized RPCs (v2_multiuser)
+// ============================================================================
+
+export async function claimInitialWorkspaceInSupabase(
+  username: string,
+  password: string,
+  initialObras: ObraProject[],
+  workspacePatch: {
+    activeProjectId?: string;
+    permissions: RolePermissions;
+    fornecedores: Fornecedor[];
+    readAlertIds: string[];
+    gestorProfile: UserProfile;
+    appSettings: AppSettings;
+  }
+): Promise<PortalAuthResult> {
+  if (!isSupabaseConfigured || !supabase) {
+    return { ok: false, error: 'Supabase não configurado.' };
+  }
+  const { data, error } = await supabase.rpc('maisobra_claim_initial_workspace', {
+    p_username: username,
+    p_password: password,
+    p_initial_obra: initialObras[0] ?? null,
+    p_workspace_patch: workspacePatch,
+    p_initial_obras: initialObras,
+  });
+
+  if (error) {
+    return { ok: false, error: error.message };
+  }
+  const res = (data ?? {}) as Record<string, unknown>;
+  if (!res.ok) {
+    return { ok: false, error: (res.error as string) || 'Não foi possível inicializar o workspace.' };
+  }
+  return {
+    ok: true,
+    role: (res.role as UserRole) || 'gestor',
+    projectId: null,
+    sessionToken: typeof res.session_token === 'string' ? res.session_token : undefined,
+    snapshot: normalizeSnapshot(res.snapshot),
+  };
+}
+
+export async function portalLoginInSupabase(
+  identifier: string,
+  password: string,
+  expectedRole?: UserRole
+): Promise<PortalAuthResult> {
+  if (!isSupabaseConfigured || !supabase) {
+    return { ok: false, error: 'Supabase não configurado.' };
+  }
+  const { data, error } = await supabase.rpc('maisobra_portal_login', {
+    p_identifier: identifier,
+    p_password: password,
+    p_expected_role: expectedRole ?? null,
+  });
+
+  if (error) {
+    return { ok: false, error: error.message };
+  }
+  const res = (data ?? {}) as Record<string, unknown>;
+  if (!res.ok) {
+    return { ok: false, error: (res.error as string) || 'Usuário ou senha inválidos.' };
+  }
+  return {
+    ok: true,
+    role: res.role as UserRole,
+    projectId: typeof res.project_id === 'string' ? res.project_id : null,
+    sessionToken: typeof res.session_token === 'string' ? res.session_token : undefined,
+    snapshot: normalizeSnapshot(res.snapshot),
+  };
+}
+
+export async function portalLogoutInSupabase(sessionToken: string | null): Promise<void> {
+  if (!isSupabaseConfigured || !supabase || !sessionToken) return;
+  await supabase.rpc('maisobra_portal_logout', { p_session_token: sessionToken });
+}
+
+export async function fetchPortalSnapshotFromSupabase(
+  sessionToken: string | null
+): Promise<PortalAuthResult> {
+  if (!isSupabaseConfigured || !supabase) {
+    return { ok: false, error: 'Supabase não configurado.' };
+  }
+  const { data, error } = await supabase.rpc('maisobra_fetch_portal_snapshot', {
+    p_session_token: sessionToken ?? null,
+  });
+  if (error) {
+    return { ok: false, error: error.message };
+  }
+  const res = (data ?? {}) as Record<string, unknown>;
+  if (!res.ok) {
+    return { ok: false, error: (res.error as string) || 'Sessão inválida.' };
+  }
+  return {
+    ok: true,
+    role: res.role as UserRole,
+    projectId: typeof res.project_id === 'string' ? res.project_id : null,
+    snapshot: normalizeSnapshot(res.snapshot),
+  };
+}
+
+export async function linkAuthOwnerInSupabase(
+  sessionToken: string | null
+): Promise<{ ok: boolean; error?: string }> {
+  if (!isSupabaseConfigured || !supabase) return { ok: false, error: 'Supabase não configurado.' };
+  const { data, error } = await supabase.rpc('maisobra_link_auth_owner', {
+    p_session_token: sessionToken ?? null,
+  });
+  if (error) return { ok: false, error: error.message };
+  const res = (data ?? {}) as Record<string, unknown>;
+  return { ok: Boolean(res.ok), error: res.error as string | undefined };
+}
+
+export async function saveWorkspaceToSupabase(
+  sessionToken: string | null,
+  payload: {
+    activeProjectId?: string;
+    permissions?: RolePermissions;
+    fornecedores?: Fornecedor[];
+    readAlertIds?: string[];
+    gestorProfile?: UserProfile;
+    gestorAccount?: AuthAccount;
+    appSettings?: AppSettings;
+  }
+): Promise<SupabaseSyncResult> {
+  if (!isSupabaseConfigured || !supabase) {
+    return { ok: false, error: 'Supabase não configurado.' };
+  }
+  const { data, error } = await supabase.rpc('maisobra_save_workspace', {
+    p_session_token: sessionToken ?? null,
+    p_payload: payload,
+  });
+  if (error) {
+    return { ok: false, missingTables: isMissingRpcError(error), error: error.message };
+  }
+  const res = (data ?? {}) as Record<string, unknown>;
+  if (!res.ok) {
+    return { ok: false, error: (res.error as string) || 'Erro ao salvar workspace.' };
+  }
+  return {
+    ok: true,
+    syncVersion: typeof res.sync_version === 'number' ? res.sync_version : undefined,
+  };
+}
+
+export async function saveObraToSupabase(
+  sessionToken: string | null,
+  obra: ObraProject,
+  changedKeys?: string[],
+  allowPartialPayload = false
+): Promise<SupabaseSyncResult> {
+  if (!isSupabaseConfigured || !supabase) {
+    return { ok: false, error: 'Supabase não configurado.' };
+  }
+  const usePartial =
+    allowPartialPayload &&
+    Boolean(changedKeys && changedKeys.length > 0 && !changedKeys.includes('__all__'));
+  const obraPayload = buildObraPayload(obra, changedKeys, usePartial);
+  const { data, error } = await supabase.rpc('maisobra_save_obra', {
+    p_session_token: sessionToken ?? null,
+    p_obra: obraPayload,
+    p_changed_keys: usePartial && changedKeys ? changedKeys : null,
+  });
+  if (error) {
+    return { ok: false, missingTables: isMissingRpcError(error), error: error.message };
+  }
+  const res = (data ?? {}) as Record<string, unknown>;
+  if (!res.ok) {
+    return { ok: false, error: (res.error as string) || 'Erro ao salvar obra.' };
+  }
+  return {
+    ok: true,
+    syncVersion: typeof res.sync_version === 'number' ? res.sync_version : undefined,
+  };
+}
+
+export async function deleteObraViaRpcFromSupabase(
+  sessionToken: string | null,
+  obraId: string
+): Promise<SupabaseSyncResult> {
+  if (!isSupabaseConfigured || !supabase || !obraId) {
+    return { ok: false, error: 'Supabase não configurado.' };
+  }
+  const { data, error } = await supabase.rpc('maisobra_delete_obra', {
+    p_session_token: sessionToken ?? null,
+    p_obra_id: obraId,
+  });
+  if (error) {
+    return { ok: false, error: error.message };
+  }
+  const res = (data ?? {}) as Record<string, unknown>;
+  return { ok: Boolean(res.ok), error: res.error as string | undefined };
+}
+
+export async function changeOwnPasswordInSupabase(
+  sessionToken: string | null,
+  currentPassword: string,
+  newPassword: string
+): Promise<{ ok: boolean; error?: string }> {
+  if (!isSupabaseConfigured || !supabase) return { ok: true };
+  const { data, error } = await supabase.rpc('maisobra_change_own_password', {
+    p_session_token: sessionToken ?? null,
+    p_current_password: currentPassword,
+    p_new_password: newPassword,
+  });
+  if (error) return { ok: false, error: error.message };
+  const res = (data ?? {}) as Record<string, unknown>;
+  return { ok: Boolean(res.ok), error: res.error as string | undefined };
+}
+
+export function flushObraKeepaliveToSupabase(
+  sessionToken: string | null,
+  authAccessToken: string | null,
+  obra: ObraProject,
+  changedKeys?: string[],
+  allowPartialPayload = false
+): void {
+  if (!isSupabaseConfigured || !configuredSupabaseUrl || !configuredSupabaseAnonKey) return;
+  try {
+    const usePartial =
+      allowPartialPayload &&
+      Boolean(changedKeys && changedKeys.length > 0 && !changedKeys.includes('__all__'));
+    const obraPayload = buildObraPayload(obra, changedKeys, usePartial);
+    const bodyStr = JSON.stringify({
+      p_session_token: sessionToken ?? null,
+      p_obra: obraPayload,
+      p_changed_keys: usePartial && changedKeys ? changedKeys : null,
+    });
+    void fetch(`${configuredSupabaseUrl}/rest/v1/rpc/maisobra_save_obra`, {
+      method: 'POST',
+      keepalive: bodyStr.length <= 60000,
+      headers: {
+        'Content-Type': 'application/json',
+        apikey: configuredSupabaseAnonKey,
+        Authorization: `Bearer ${authAccessToken || configuredSupabaseAnonKey}`,
+      },
+      body: bodyStr,
+    }).catch(() => {});
+  } catch {
+    // Ignore keepalive unload errors
+  }
+}
+
+export function flushWorkspaceKeepaliveToSupabase(
+  sessionToken: string | null,
+  authAccessToken: string | null,
+  payload: {
+    activeProjectId?: string;
+    permissions?: RolePermissions;
+    fornecedores?: Fornecedor[];
+    readAlertIds?: string[];
+    gestorProfile?: UserProfile;
+    gestorAccount?: AuthAccount;
+    appSettings?: AppSettings;
+  }
+): void {
+  if (!isSupabaseConfigured || !configuredSupabaseUrl || !configuredSupabaseAnonKey) return;
+  try {
+    const bodyStr = JSON.stringify({
+      p_session_token: sessionToken ?? null,
+      p_payload: payload,
+    });
+    void fetch(`${configuredSupabaseUrl}/rest/v1/rpc/maisobra_save_workspace`, {
+      method: 'POST',
+      keepalive: bodyStr.length <= 60000,
+      headers: {
+        'Content-Type': 'application/json',
+        apikey: configuredSupabaseAnonKey,
+        Authorization: `Bearer ${authAccessToken || configuredSupabaseAnonKey}`,
+      },
+      body: bodyStr,
+    }).catch(() => {});
+  } catch {
+    // Ignore keepalive unload errors
+  }
+}
+
+export function subscribeWorkspaceRealtime(
+  onSyncEvent: (payload: {
+    version: number;
+    actorRole: string;
+    lastObraId: string | null;
+    lastEntity: string;
+  }) => void,
+  onStatusChange?: (connected: boolean) => void
+): () => void {
+  if (!isSupabaseConfigured || !supabase) {
+    return () => {};
+  }
+
+  const client = supabase;
+  const channel = client
+    .channel('maisobra_sync_events_channel')
+    .on(
+      'postgres_changes',
+      {
+        event: '*',
+        schema: 'public',
+        table: 'sync_events',
+        filter: 'workspace_id=eq.default',
+      },
+      (payload) => {
+        const row = (payload.new || {}) as {
+          version?: number;
+          actor_role?: string;
+          last_obra_id?: string | null;
+          last_entity?: string;
+        };
+        onSyncEvent({
+          version: Number(row.version) || 0,
+          actorRole: row.actor_role || 'gestor',
+          lastObraId: row.last_obra_id ?? null,
+          lastEntity: row.last_entity || 'obra',
+        });
+      }
+    )
+    .subscribe((status) => {
+      onStatusChange?.(status === 'SUBSCRIBED');
+    });
+
+  return () => {
+    void client.removeChannel(channel);
+  };
+}
+
+// ============================================================================
+// Legacy v1 Compat Helpers (when user has not executed v2 SQL yet)
+// ============================================================================
 
 export async function fetchWorkspaceFromSupabase(
   ownerId: string
@@ -453,7 +686,6 @@ export async function syncWorkspaceToSupabase(
     return { ok: false, error: 'Sessão Supabase não iniciada.' };
   }
 
-  // Never store plaintext gestor password inside workspace_state JSON
   const sanitizedGestorAccount: AuthAccount = {
     ...payload.gestorAccount,
     password: '',
