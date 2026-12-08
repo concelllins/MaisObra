@@ -202,7 +202,7 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
 
   const summaryWhatsAppMessage = `Resumo da Obra: *${project.nome}*
 Avanço Físico: ${formatNumber(metrics.avancoFisico, 1)}%
-Metragem executada: ${formatNumber(metrics.metragensM2Exec)} m² de ${formatNumber(metrics.metragensM2Prev)} m²
+Metragem do Imóvel: ${formatNumber(metrics.metragensM2Prev)} m²
 ${canSeeFinance ? `Executado Financeiro: ${formatCurrency(metrics.totalGasto)} / Custo Total da Obra: ${formatCurrency(metrics.orcamentoBase)}\nCusto Total Mão de Obra: ${formatCurrency(laborSummary.custoTotalMaoDeObra)} (${formatNumber(laborSummary.percentualSobreOrcamento, 1)}%)\n` : ''}Etapas cadastradas: ${project.etapas.length} · Fotos registradas: ${project.fotos.length}
 Atualizado em ${formatDateBR(new Date().toISOString())}`;
 
@@ -626,22 +626,32 @@ Atualizado em ${formatDateBR(new Date().toISOString())}`;
 
         <div className="rounded-2xl border border-slate-200 bg-white p-5">
           <div className="flex items-center justify-between text-xs text-slate-500">
-            <span className="font-medium">Metragem Executada (m²)</span>
+            <span className="font-medium">Metragem do Imóvel</span>
             <Ruler className="h-4 w-4 text-slate-600" />
           </div>
           <p className="mt-2.5 font-mono text-2xl sm:text-[26px] font-semibold tracking-tight text-slate-900 tabular-nums">
-            {formatNumber(metrics.metragensM2Exec)} m²
+            {formatNumber(metrics.metragensM2Prev)} m²
           </p>
           <p className="mt-3 text-xs text-slate-500 tabular-nums">
-            Previsto: <span className="font-medium text-slate-700">{formatNumber(metrics.metragensM2Prev)} m²</span>
+            Metragem prevista do imóvel
           </p>
-          <button
-            type="button"
-            onClick={() => onNavigate('cronograma')}
-            className="mt-2 inline-flex items-center gap-1 text-xs font-medium text-blue-700 hover:text-blue-800"
-          >
-            Apontar medições <ArrowUpRight className="h-3.5 w-3.5" />
-          </button>
+          {canEditStages ? (
+            <button
+              type="button"
+              onClick={onEditProject}
+              className="mt-2 inline-flex items-center gap-1 text-xs font-medium text-blue-700 hover:text-blue-800"
+            >
+              Ajustar metragem prevista <ArrowUpRight className="h-3.5 w-3.5" />
+            </button>
+          ) : (
+            <button
+              type="button"
+              onClick={() => onNavigate('cronograma')}
+              className="mt-2 inline-flex items-center gap-1 text-xs font-medium text-blue-700 hover:text-blue-800"
+            >
+              Ver cronograma <ArrowUpRight className="h-3.5 w-3.5" />
+            </button>
+          )}
         </div>
 
         {canSeeFinance ? (

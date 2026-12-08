@@ -56,7 +56,6 @@ export const ViabilidadeView: React.FC<ViabilidadeViewProps> = ({
   const [editingRowId, setEditingRowId] = useState<string | null>(null);
   const [rowMoOrcadaInput, setRowMoOrcadaInput] = useState('');
   const [rowMoPrevistaInput, setRowMoPrevistaInput] = useState('');
-  const [rowMoPagaInput, setRowMoPagaInput] = useState('');
   const [rowMetaInput, setRowMetaInput] = useState('');
 
   const analysis = useMemo(() => computeProjectViability(project), [project]);
@@ -64,7 +63,7 @@ export const ViabilidadeView: React.FC<ViabilidadeViewProps> = ({
   const activeStageForProjection =
     analysis.stageRows.find((s) => s.id === selectedStageId) ?? analysis.stageRows[0] ?? null;
 
-  // Global Labor Pointing Handlers (Orçada, Prevista, Paga)
+  // Global Labor Pointing Handlers (Mão de Obra Orçada & Custo da Mão de Obra)
   const handleGlobalMoOrcadaChange = (raw: string) => {
     const val = roundTwo(Math.max(0, Number(raw.replace(',', '.')) || 0));
     const pct =
@@ -101,34 +100,11 @@ export const ViabilidadeView: React.FC<ViabilidadeViewProps> = ({
     });
   };
 
-  const handleGlobalMoPagaChange = (raw: string) => {
-    const val = roundTwo(Math.max(0, Number(raw.replace(',', '.')) || 0));
-    onUpdateViabilidade({
-      maoDeObraTotalPaga: val,
-      maoDeObraEtapaPaga: {},
-    });
-  };
-
   const handleApplyTeamToPrevista = () => {
     const val = roundTwo(analysis.maoDeObraEquipeRef);
     onUpdateViabilidade({
       maoDeObraTotalPrevista: val,
       maoDeObraEtapaPrevista: {},
-    });
-  };
-
-  const handleApplyPaidToCusto = () => {
-    const val = roundTwo(analysis.maoDeObraPagaTotal);
-    onUpdateViabilidade({
-      maoDeObraTotalPrevista: val,
-      maoDeObraEtapaPrevista: {},
-    });
-  };
-
-  const handleSyncPagaFromFinanceiro = () => {
-    onUpdateViabilidade({
-      maoDeObraTotalPaga: undefined,
-      maoDeObraEtapaPaga: {},
     });
   };
 
@@ -231,12 +207,11 @@ export const ViabilidadeView: React.FC<ViabilidadeViewProps> = ({
     });
   };
 
-  // Per-Stage Inline Edit Handlers (MO Orçada, MO Prevista, MO Paga, Meta)
+  // Per-Stage Inline Edit Handlers (MO Orçada, Custo da MO, Meta)
   const handleStartEditRow = (row: (typeof analysis.stageRows)[number]) => {
     setEditingRowId(row.id);
     setRowMoOrcadaInput(String(roundTwo(row.maoDeObraOrcada)));
     setRowMoPrevistaInput(String(roundTwo(row.maoDeObraPrevista)));
-    setRowMoPagaInput(String(roundTwo(row.maoDeObraPaga)));
     setRowMetaInput(
       cfg.metaModo === 'valor'
         ? String(roundTwo(row.metaLucroValor))
@@ -247,12 +222,10 @@ export const ViabilidadeView: React.FC<ViabilidadeViewProps> = ({
   const handleSaveRow = (row: (typeof analysis.stageRows)[number]) => {
     const moOrcada = roundTwo(Math.max(0, Number(rowMoOrcadaInput.replace(',', '.')) || 0));
     const moPrevista = roundTwo(Math.max(0, Number(rowMoPrevistaInput.replace(',', '.')) || 0));
-    const moPaga = roundTwo(Math.max(0, Number(rowMoPagaInput.replace(',', '.')) || 0));
     const metaNum = Math.max(0, Number(rowMetaInput.replace(',', '.')) || 0);
 
     const nextMoOrcada = { ...(cfg.maoDeObraEtapaOrcada || {}), [row.id]: moOrcada };
     const nextMoPrevista = { ...cfg.maoDeObraEtapaPrevista, [row.id]: moPrevista };
-    const nextMoPaga = { ...(cfg.maoDeObraEtapaPaga || {}), [row.id]: moPaga };
     const nextMetaVals = { ...cfg.lucroEtapaMetaValor };
     const nextMetaPcts = { ...cfg.lucroEtapaMetaPct };
 
@@ -268,7 +241,6 @@ export const ViabilidadeView: React.FC<ViabilidadeViewProps> = ({
     onUpdateViabilidade({
       maoDeObraEtapaOrcada: nextMoOrcada,
       maoDeObraEtapaPrevista: nextMoPrevista,
-      maoDeObraEtapaPaga: nextMoPaga,
       lucroEtapaMetaValor: nextMetaVals,
       lucroEtapaMetaPct: nextMetaPcts,
     });
@@ -322,8 +294,7 @@ export const ViabilidadeView: React.FC<ViabilidadeViewProps> = ({
 
   const hasStageOverrides =
     Object.keys(cfg.maoDeObraEtapaOrcada || {}).length > 0 ||
-    Object.keys(cfg.maoDeObraEtapaPrevista || {}).length > 0 ||
-    Object.keys(cfg.maoDeObraEtapaPaga || {}).length > 0;
+    Object.keys(cfg.maoDeObraEtapaPrevista || {}).length > 0;
 
   return (
     <div className="space-y-6">
@@ -400,10 +371,7 @@ export const ViabilidadeView: React.FC<ViabilidadeViewProps> = ({
             <strong className="text-slate-800">
               {formatNumber(analysis.moCustoPctSobreMoOrcada, 1)}%
             </strong>{' '}
-            da MO Orçada · Paga:{' '}
-            <strong className={analysis.pagoExcedeuPrevisto ? 'text-red-600' : 'text-emerald-700'}>
-              {formatCurrency(analysis.maoDeObraPagaTotal)}
-            </strong>
+            da Mão de Obra Orçada
           </p>
         </div>
 
@@ -437,14 +405,14 @@ export const ViabilidadeView: React.FC<ViabilidadeViewProps> = ({
         </div>
       </section>
 
-      {/* Dedicated Pointing Section: Mão de Obra Orçada, Custo da Mão de Obra e Mão de Obra Paga */}
+      {/* Dedicated Pointing Section: Mão de Obra Orçada e Custo da Mão de Obra */}
       <section className="rounded-xl border border-slate-200 bg-white p-5 space-y-4">
         <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-100 pb-3">
           <div className="flex items-center gap-2">
             <HardHat className="h-4 w-4 text-blue-700 shrink-0" />
             <div>
               <h2 className="text-sm font-semibold text-slate-900">
-                Apontamento de Mão de Obra — Orçada, Custo e Paga
+                Apontamento de Mão de Obra — Orçada e Custo da Mão de Obra
               </h2>
               <p className="text-xs text-slate-500">
                 A relação custo × lucro gira exclusivamente em torno da Mão de Obra: Lucro = Mão de Obra Orçada − Custo da Mão de Obra.
@@ -458,7 +426,7 @@ export const ViabilidadeView: React.FC<ViabilidadeViewProps> = ({
           )}
         </div>
 
-        <div className="grid grid-cols-1 gap-4 lg:grid-cols-3">
+        <div className="grid grid-cols-1 gap-4 lg:grid-cols-2">
           {/* 1. Mão de Obra Orçada */}
           <div className="rounded-lg border border-slate-200 bg-slate-50 p-4 space-y-3">
             <div className="flex items-center justify-between gap-2">
@@ -540,84 +508,17 @@ export const ViabilidadeView: React.FC<ViabilidadeViewProps> = ({
 
             <div className="flex flex-wrap items-center justify-between gap-2 text-[11px] text-slate-500 tabular-nums">
               <span>Equipe ativa: {formatCurrency(analysis.maoDeObraEquipeRef)}</span>
-              <div className="flex flex-wrap items-center gap-2">
-                {canEdit &&
-                  analysis.maoDeObraEquipeRef > 0 &&
-                  Math.abs(analysis.maoDeObraEquipeRef - analysis.maoDeObraPrevistaTotal) > 1 && (
-                    <button
-                      type="button"
-                      onClick={handleApplyTeamToPrevista}
-                      className="font-semibold text-blue-700 hover:underline whitespace-nowrap shrink-0"
-                    >
-                      Puxar da Equipe
-                    </button>
-                  )}
-                {canEdit &&
-                  analysis.maoDeObraPagaTotal > 0 &&
-                  Math.abs(analysis.maoDeObraPagaTotal - analysis.maoDeObraPrevistaTotal) > 1 && (
-                    <button
-                      type="button"
-                      onClick={handleApplyPaidToCusto}
-                      className="font-semibold text-slate-700 hover:text-blue-700 hover:underline whitespace-nowrap shrink-0"
-                    >
-                      Puxar MO Paga
-                    </button>
-                  )}
-              </div>
-            </div>
-          </div>
-
-          {/* 3. Mão de Obra Paga */}
-          <div className="rounded-lg border border-slate-200 bg-slate-50 p-4 space-y-3">
-            <div className="flex items-center justify-between gap-2">
-              <span className="text-xs font-semibold text-slate-900">
-                3. Mão de Obra Paga
-              </span>
-              <span
-                className={`font-mono text-[11px] font-semibold tabular-nums ${
-                  analysis.pagoExcedeuPrevisto ? 'text-red-600' : 'text-emerald-700'
-                }`}
-              >
-                {formatNumber(analysis.moPagaPctSobreMoOrcada, 1)}% da MO Orçada
-              </span>
-            </div>
-
-            <div>
-              <label className="mb-1 block text-[11px] font-medium text-slate-600">
-                Valor Já Pago (R$)
-              </label>
-              <input
-                type="number"
-                step="0.01"
-                min="0"
-                disabled={!canEdit}
-                value={analysis.maoDeObraPagaTotal || ''}
-                placeholder="0,00"
-                onChange={(e) => handleGlobalMoPagaChange(e.target.value)}
-                className="w-full rounded-lg border border-slate-200 bg-white px-3 py-2 font-mono text-sm font-semibold text-slate-900 tabular-nums focus:border-blue-600 focus:outline-none disabled:bg-slate-100"
-              />
-            </div>
-
-            <div className="flex flex-wrap items-center justify-between gap-2 text-[11px] text-slate-500 tabular-nums">
-              <span>Financeiro (pago): {formatCurrency(analysis.maoDeObraPagaFin)}</span>
-              <div className="flex items-center gap-2">
-                {canEdit && analysis.hasExplicitPaga && (
+              {canEdit &&
+                analysis.maoDeObraEquipeRef > 0 &&
+                Math.abs(analysis.maoDeObraEquipeRef - analysis.maoDeObraPrevistaTotal) > 1 && (
                   <button
                     type="button"
-                    onClick={handleSyncPagaFromFinanceiro}
+                    onClick={handleApplyTeamToPrevista}
                     className="font-semibold text-blue-700 hover:underline whitespace-nowrap shrink-0"
                   >
-                    Sincronizar Financeiro
+                    Puxar da Equipe
                   </button>
                 )}
-                <button
-                  type="button"
-                  onClick={() => onNavigate('financeiro')}
-                  className="font-medium text-slate-600 hover:text-blue-700 hover:underline whitespace-nowrap shrink-0"
-                >
-                  Lançar no Financeiro
-                </button>
-              </div>
             </div>
           </div>
         </div>
@@ -644,24 +545,22 @@ export const ViabilidadeView: React.FC<ViabilidadeViewProps> = ({
           </span>
           <div className="flex flex-wrap items-center gap-3 font-mono text-[11px]">
             <span>
-              {analysis.saldoAPagarPrevisto >= 0 ? 'A pagar vs. Custo MO:' : 'Excedente pago sobre Custo MO:'}{' '}
+              Margem de Lucro (MO):{' '}
               <strong
                 className={
-                  analysis.saldoAPagarPrevisto < 0 ? 'text-red-600' : 'text-slate-900'
+                  analysis.margemLucroTotalPct >= analysis.minViablePct
+                    ? 'text-emerald-700'
+                    : 'text-amber-700'
                 }
               >
-                {formatCurrency(Math.abs(analysis.saldoAPagarPrevisto))}
+                {formatNumber(analysis.margemLucroTotalPct, 1)}%
               </strong>
             </span>
             <span aria-hidden="true" className="text-slate-300">·</span>
             <span>
-              Saldo atual (Orçada − Paga):{' '}
-              <strong
-                className={
-                  analysis.lucroRealizadoAtual >= 0 ? 'text-emerald-700' : 'text-red-600'
-                }
-              >
-                {formatCurrency(analysis.lucroRealizadoAtual)}
+              Teto Viável de Custo:{' '}
+              <strong className="text-slate-900">
+                {formatCurrency(analysis.tetoMaoDeObra)}
               </strong>
             </span>
           </div>
@@ -1214,13 +1113,13 @@ export const ViabilidadeView: React.FC<ViabilidadeViewProps> = ({
         <div className="flex flex-col gap-3 border-b border-slate-100 pb-4 lg:flex-row lg:items-center lg:justify-between">
           <div>
             <h2 className="text-base font-semibold text-slate-900">
-              Gráfico XY — Mão de Obra Orçada × Custo da Mão de Obra × Paga × Lucro
+              Gráfico XY — Mão de Obra Orçada × Custo da Mão de Obra × Lucro
             </h2>
             <p className="text-xs text-slate-500">
               {chartMode === 'etapas_xy'
-                ? 'Eixo X: Etapas da Obra · Eixo Y: MO Orçada, Custo da MO, MO Paga, Lucro e Meta de Lucro (R$)'
+                ? 'Eixo X: Etapas da Obra · Eixo Y: MO Orçada, Custo da MO, Lucro e Meta de Lucro (R$)'
                 : chartMode === 'mensal_xy'
-                  ? 'Eixo X: Meses do Cronograma · Eixo Y: Evolução Acumulada de MO Orçada, Custo da MO, Paga e Lucro vs. Meta (R$)'
+                  ? 'Eixo X: Meses do Cronograma · Eixo Y: Evolução Acumulada de MO Orçada, Custo da MO e Lucro vs. Meta (R$)'
                   : 'Eixo X: % Custo da Mão de Obra sobre MO Orçada · Eixo Y: % de Lucro de cada Etapa vs. Meta'}
             </p>
           </div>
@@ -1250,16 +1149,14 @@ export const ViabilidadeView: React.FC<ViabilidadeViewProps> = ({
         </div>
 
         {/* Chart Empty Guard */}
-        {analysis.maoDeObraOrcadaTotal <= 0 &&
-        analysis.maoDeObraPrevistaTotal <= 0 &&
-        analysis.maoDeObraPagaTotal <= 0 ? (
+        {analysis.maoDeObraOrcadaTotal <= 0 && analysis.maoDeObraPrevistaTotal <= 0 ? (
           <div className="flex flex-col items-center justify-center py-12 text-center">
             <Calculator className="h-9 w-9 text-slate-300 mb-2" />
             <p className="text-sm font-medium text-slate-800">
               Sem apontamentos de mão de obra ainda
             </p>
             <p className="mt-1 max-w-md text-xs text-slate-500">
-              Aponte a Mão de Obra Orçada, Custo da Mão de Obra ou MO Paga acima para visualizar a relação custo × lucro no gráfico XY.
+              Aponte a Mão de Obra Orçada ou o Custo da Mão de Obra acima para visualizar a relação custo × lucro no gráfico XY.
             </p>
           </div>
         ) : chartMode === 'etapas_xy' ? (
@@ -1282,9 +1179,6 @@ export const ViabilidadeView: React.FC<ViabilidadeViewProps> = ({
                     <span className="text-amber-700">
                       Custo MO: <strong>{formatCurrency(activeHoveredStage.maoDeObraPrevista)}</strong>
                     </span>
-                    <span className="text-slate-700">
-                      MO Paga: <strong>{formatCurrency(activeHoveredStage.maoDeObraPaga)}</strong>
-                    </span>
                     <span
                       className={
                         activeHoveredStage.lucroPrevisto >= 0
@@ -1304,7 +1198,6 @@ export const ViabilidadeView: React.FC<ViabilidadeViewProps> = ({
                 const allVals = items.flatMap((r) => [
                   r.maoDeObraOrcada,
                   r.maoDeObraPrevista,
-                  r.maoDeObraPaga,
                   r.lucroPrevisto,
                   r.metaLucroValor,
                 ]);
@@ -1324,7 +1217,7 @@ export const ViabilidadeView: React.FC<ViabilidadeViewProps> = ({
                 const yFor = (val: number) => padT + ((maxY - val) / spanY) * plotH;
                 const zeroY = yFor(0);
                 const stepW = plotW / items.length;
-                const barW = Math.min(18, Math.max(6, stepW * 0.22));
+                const barW = Math.min(22, Math.max(8, stepW * 0.28));
 
                 const yTicks = [0, 0.25, 0.5, 0.75, 1].map((t) => maxY - spanY * t);
 
@@ -1341,7 +1234,7 @@ export const ViabilidadeView: React.FC<ViabilidadeViewProps> = ({
                       viewBox={`0 0 ${svgW} ${svgH}`}
                       className="w-full min-w-[640px] h-72 select-none overflow-visible"
                       role="img"
-                      aria-label="Gráfico XY de Mão de Obra Orçada, Prevista, Paga e Lucro por Etapa"
+                      aria-label="Gráfico XY de Mão de Obra Orçada, Custo da Mão de Obra e Lucro por Etapa"
                     >
                       {/* Y Gridlines & Labels */}
                       {yTicks.map((val, i) => {
@@ -1394,14 +1287,13 @@ export const ViabilidadeView: React.FC<ViabilidadeViewProps> = ({
                         strokeWidth="1.2"
                       />
 
-                      {/* Stage Bars: MO Orçada, MO Prevista, MO Paga */}
+                      {/* Stage Bars: MO Orçada & Custo da MO */}
                       {items.map((r, i) => {
                         const cx = padL + stepW * (i + 0.5);
                         const isActive = activeHoveredStage?.id === r.id;
 
                         const orcadaY = yFor(r.maoDeObraOrcada);
                         const prevY = yFor(r.maoDeObraPrevista);
-                        const pagaY = yFor(r.maoDeObraPaga);
 
                         return (
                           <g
@@ -1422,7 +1314,7 @@ export const ViabilidadeView: React.FC<ViabilidadeViewProps> = ({
                             )}
                             {/* MO Orçada */}
                             <rect
-                              x={cx - barW * 1.5 - 2}
+                              x={cx - barW - 2}
                               y={orcadaY}
                               width={barW}
                               height={Math.max(r.maoDeObraOrcada > 0 ? 2 : 0, zeroY - orcadaY)}
@@ -1430,24 +1322,14 @@ export const ViabilidadeView: React.FC<ViabilidadeViewProps> = ({
                               fillOpacity={isActive ? 0.95 : 0.72}
                               rx={2}
                             />
-                            {/* MO Prevista */}
+                            {/* Custo da MO */}
                             <rect
-                              x={cx - barW * 0.5}
+                              x={cx + 2}
                               y={prevY}
                               width={barW}
                               height={Math.max(r.maoDeObraPrevista > 0 ? 2 : 0, zeroY - prevY)}
                               fill="#d97706"
                               fillOpacity={isActive ? 1 : 0.85}
-                              rx={2}
-                            />
-                            {/* MO Paga */}
-                            <rect
-                              x={cx + barW * 0.5 + 2}
-                              y={pagaY}
-                              width={barW}
-                              height={Math.max(r.maoDeObraPaga > 0 ? 2 : 0, zeroY - pagaY)}
-                              fill="#475569"
-                              fillOpacity={isActive ? 0.95 : 0.65}
                               rx={2}
                             />
                             <text
@@ -1534,9 +1416,6 @@ export const ViabilidadeView: React.FC<ViabilidadeViewProps> = ({
                     Custo MO Acum.:{' '}
                     <strong>{formatCurrency(activeHoveredMonth.moPrevistaAcum)}</strong>
                   </span>
-                  <span className="text-slate-700">
-                    MO Paga Acum.: <strong>{formatCurrency(activeHoveredMonth.moPagaAcum)}</strong>
-                  </span>
                   <span
                     className={
                       activeHoveredMonth.lucroAcum >= 0 ? 'text-emerald-700' : 'text-red-600'
@@ -1553,7 +1432,6 @@ export const ViabilidadeView: React.FC<ViabilidadeViewProps> = ({
               const allVals = items.flatMap((m) => [
                 m.moOrcadaAcum,
                 m.moPrevistaAcum,
-                m.moPagaAcum,
                 m.lucroAcum,
                 m.metaAcum,
               ]);
@@ -1582,7 +1460,6 @@ export const ViabilidadeView: React.FC<ViabilidadeViewProps> = ({
               const linePrevista = items
                 .map((m, i) => `${xFor(i)},${yFor(m.moPrevistaAcum)}`)
                 .join(' ');
-              const linePaga = items.map((m, i) => `${xFor(i)},${yFor(m.moPagaAcum)}`).join(' ');
               const lineLucro = items.map((m, i) => `${xFor(i)},${yFor(m.lucroAcum)}`).join(' ');
               const lineMeta = items.map((m, i) => `${xFor(i)},${yFor(m.metaAcum)}`).join(' ');
 
@@ -1647,7 +1524,6 @@ export const ViabilidadeView: React.FC<ViabilidadeViewProps> = ({
                       <>
                         <polyline fill="none" stroke="#1d4ed8" strokeWidth="2.2" points={lineOrcada} />
                         <polyline fill="none" stroke="#d97706" strokeWidth="2.2" points={linePrevista} />
-                        <polyline fill="none" stroke="#475569" strokeWidth="1.8" points={linePaga} />
                         <polyline
                           fill="none"
                           stroke="#64748b"
@@ -1682,7 +1558,6 @@ export const ViabilidadeView: React.FC<ViabilidadeViewProps> = ({
                           )}
                           <circle cx={cx} cy={yFor(m.moOrcadaAcum)} r={isActive ? 4.5 : 3.2} fill="#1d4ed8" />
                           <circle cx={cx} cy={yFor(m.moPrevistaAcum)} r={isActive ? 4.5 : 3.2} fill="#d97706" />
-                          <circle cx={cx} cy={yFor(m.moPagaAcum)} r={isActive ? 4 : 2.8} fill="#475569" />
                           <circle
                             cx={cx}
                             cy={yFor(m.lucroAcum)}
@@ -1991,9 +1866,6 @@ export const ViabilidadeView: React.FC<ViabilidadeViewProps> = ({
                 <span className="h-2.5 w-2.5 rounded-sm bg-amber-600" /> Custo da MO
               </span>
               <span className="inline-flex items-center gap-1.5">
-                <span className="h-2.5 w-2.5 rounded-sm bg-slate-600" /> MO Paga
-              </span>
-              <span className="inline-flex items-center gap-1.5">
                 <span className="h-0.5 w-4 bg-emerald-600" /> Curva XY Lucro (MO)
               </span>
               <span className="inline-flex items-center gap-1.5">
@@ -2008,9 +1880,6 @@ export const ViabilidadeView: React.FC<ViabilidadeViewProps> = ({
               </span>
               <span className="inline-flex items-center gap-1.5">
                 <span className="h-0.5 w-4 bg-amber-600" /> Custo da MO Acumulado
-              </span>
-              <span className="inline-flex items-center gap-1.5">
-                <span className="h-0.5 w-4 bg-slate-600" /> MO Paga Acumulada
               </span>
               <span className="inline-flex items-center gap-1.5">
                 <span className="h-0.5 w-4 bg-emerald-600" /> Lucro Acumulado
@@ -2044,12 +1913,12 @@ export const ViabilidadeView: React.FC<ViabilidadeViewProps> = ({
         <div className="flex flex-wrap items-center justify-between gap-3 border-b border-slate-200 px-5 py-4">
           <div>
             <h2 className="text-sm font-semibold text-slate-900">
-              Apontamento por Etapa — Mão de Obra Orçada, Custo da Mão de Obra, Paga e Lucro
+              Apontamento por Etapa — Mão de Obra Orçada, Custo da Mão de Obra e Lucro
             </h2>
             <p className="text-xs text-slate-500">
               {canEdit
-                ? 'Clique em Editar em qualquer etapa para apontar diretamente a Mão de Obra Orçada, Custo da Mão de Obra, MO Paga e Meta de Lucro.'
-                : 'Comparativo por etapa entre Mão de Obra Orçada, Custo da Mão de Obra, MO Paga e margem de lucro.'}
+                ? 'Clique em Editar em qualquer etapa para apontar diretamente a Mão de Obra Orçada, Custo da Mão de Obra e Meta de Lucro.'
+                : 'Comparativo por etapa entre Mão de Obra Orçada, Custo da Mão de Obra e margem de lucro.'}
             </p>
           </div>
           <div className="flex items-center gap-3 text-xs">
@@ -2086,7 +1955,6 @@ export const ViabilidadeView: React.FC<ViabilidadeViewProps> = ({
                   <th className="px-3 py-3 font-semibold text-right">Custo Total Etapa</th>
                   <th className="px-3 py-3 font-semibold text-right">MO Orçada</th>
                   <th className="px-3 py-3 font-semibold text-right">Custo da MO</th>
-                  <th className="px-3 py-3 font-semibold text-right">MO Paga</th>
                   <th className="px-3 py-3 font-semibold text-right">Lucro (MO)</th>
                   <th className="px-3 py-3 font-semibold text-right">
                     Meta ({cfg.metaModo === 'valor' ? 'R$' : '%'})
@@ -2163,36 +2031,6 @@ export const ViabilidadeView: React.FC<ViabilidadeViewProps> = ({
                                   1
                                 )}
                                 % MO Orç.
-                              </span>
-                            )}
-                          </div>
-                        )}
-                      </td>
-                      <td className="px-3 py-3 text-right font-mono tabular-nums whitespace-nowrap">
-                        {isEditing ? (
-                          <input
-                            type="number"
-                            step="0.01"
-                            min="0"
-                            aria-label={`MO Paga ${row.nome}`}
-                            value={rowMoPagaInput}
-                            onChange={(e) => setRowMoPagaInput(e.target.value)}
-                            className="w-28 rounded border border-blue-200 bg-white px-2 py-1 text-right font-mono text-xs font-semibold tabular-nums focus:border-blue-600 focus:outline-none"
-                          />
-                        ) : (
-                          <div>
-                            <span
-                              className={
-                                row.pagoExcedeuPrevisto
-                                  ? 'font-semibold text-red-600'
-                                  : 'font-medium text-slate-800'
-                              }
-                            >
-                              {formatCurrency(row.maoDeObraPaga)}
-                            </span>
-                            {row.pagoExcedeuPrevisto && (
-                              <span className="block text-[10px] font-semibold text-red-600">
-                                Acima do custo
                               </span>
                             )}
                           </div>
@@ -2305,9 +2143,6 @@ export const ViabilidadeView: React.FC<ViabilidadeViewProps> = ({
                   </td>
                   <td className="px-3 py-3 text-right whitespace-nowrap text-amber-700">
                     {formatCurrency(analysis.maoDeObraPrevistaTotal)}
-                  </td>
-                  <td className="px-3 py-3 text-right whitespace-nowrap text-slate-700">
-                    {formatCurrency(analysis.maoDeObraPagaTotal)}
                   </td>
                   <td
                     className={`px-3 py-3 text-right whitespace-nowrap ${
