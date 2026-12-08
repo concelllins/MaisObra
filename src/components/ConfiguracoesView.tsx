@@ -45,6 +45,7 @@ import { formatCurrency, formatNumber } from '../utils/format';
 import { DeviceProfile, getDeviceLabel } from '../hooks/useDeviceProfile';
 import { SupabaseCloudStatus } from '../store/useObraStore';
 import { SUPABASE_SCHEMA_SQL, SupabaseHealthResult, SupabaseSyncResult } from '../lib/supabaseRepository';
+import { computeProjectLaborSummary } from '../utils/viability';
 
 interface ConfiguracoesViewProps {
   project: ObraProject;
@@ -404,15 +405,61 @@ export const ConfiguracoesView: React.FC<ConfiguracoesViewProps> = ({
     cliente: false,
     visitante: false,
   });
+  const [gUsernameDraft, setGUsernameDraft] = useState(gestorAccount.username);
+  const [gPasswordDraft, setGPasswordDraft] = useState(gestorAccount.password);
+  const [cUsernameDraft, setCUsernameDraft] = useState(project.projectAccounts.construtor.username);
+  const [cPasswordDraft, setCPasswordDraft] = useState(project.projectAccounts.construtor.password);
+  const [cAtivoDraft, setCAtivoDraft] = useState(project.projectAccounts.construtor.ativo);
+  const [clUsernameDraft, setClUsernameDraft] = useState(project.projectAccounts.cliente.username);
+  const [clPasswordDraft, setClPasswordDraft] = useState(project.projectAccounts.cliente.password);
+  const [clAtivoDraft, setClAtivoDraft] = useState(project.projectAccounts.cliente.ativo);
+  const [accessesSaved, setAccessesSaved] = useState(false);
 
   useEffect(() => {
+    setGUsernameDraft(gestorAccount.username);
+    setGPasswordDraft(gestorAccount.password);
+  }, [gestorAccount.username, gestorAccount.password]);
+
+  useEffect(() => {
+    setCUsernameDraft(project.projectAccounts.construtor.username);
+    setCPasswordDraft(project.projectAccounts.construtor.password);
+    setCAtivoDraft(project.projectAccounts.construtor.ativo);
+    setClUsernameDraft(project.projectAccounts.cliente.username);
+    setClPasswordDraft(project.projectAccounts.cliente.password);
+    setClAtivoDraft(project.projectAccounts.cliente.ativo);
     setVUsername(project.projectAccounts.visitante.username);
     setVPassword(project.projectAccounts.visitante.password);
     setVAtivo(project.projectAccounts.visitante.ativo);
     setVExpiraEm(project.projectAccounts.visitante.expiraEm || '');
     setVObs(project.projectAccounts.visitante.observacoes || '');
     setVDisplayName(project.projectProfiles.visitante.nome || 'Visitante');
-  }, [project.id, project.projectAccounts.visitante, project.projectProfiles.visitante]);
+  }, [project.id, project.projectAccounts, project.projectProfiles.visitante]);
+
+  const handleSavePortalAccesses = (e: React.FormEvent) => {
+    e.preventDefault();
+    const gPass = gPasswordDraft.trim();
+    onUpdateGestorAccount({
+      username: gUsernameDraft.trim() || 'gestor',
+      ...(gPass ? { password: gPass } : {}),
+    });
+
+    const cPass = cPasswordDraft.trim();
+    onUpdateProjectAuthAccount('construtor', {
+      username: cUsernameDraft.trim() || 'construtor',
+      ...(cPass ? { password: cPass } : {}),
+      ativo: cAtivoDraft,
+    });
+
+    const clPass = clPasswordDraft.trim();
+    onUpdateProjectAuthAccount('cliente', {
+      username: clUsernameDraft.trim() || 'cliente',
+      ...(clPass ? { password: clPass } : {}),
+      ativo: clAtivoDraft,
+    });
+
+    setAccessesSaved(true);
+    setTimeout(() => setAccessesSaved(false), 2500);
+  };
 
   const handleSaveVisitorConfig = (e: React.FormEvent) => {
     e.preventDefault();
@@ -477,6 +524,15 @@ export const ConfiguracoesView: React.FC<ConfiguracoesViewProps> = ({
   const [pMaoDeObraPct, setPMaoDeObraPct] = useState(
     project.percentualMaoDeObra ? String(project.percentualMaoDeObra) : ''
   );
+  const [pMateriais, setPMateriais] = useState(
+    project.custoEstimadoMateriais ? String(project.custoEstimadoMateriais) : ''
+  );
+  const [pMateriaisPct, setPMateriaisPct] = useState(
+    project.percentualMateriais ? String(project.percentualMateriais) : ''
+  );
+  const [pOutrosCustos, setPOutrosCustos] = useState(
+    project.outrosCustosPrevistos ? String(project.outrosCustosPrevistos) : ''
+  );
   const [pInicio, setPInicio] = useState(project.dataInicio);
   const [pFim, setPFim] = useState(project.dataPrevisaoFim);
   const [projSaved, setProjSaved] = useState(false);
@@ -492,28 +548,31 @@ export const ConfiguracoesView: React.FC<ConfiguracoesViewProps> = ({
   }, [activeRole, userProfile]);
 
   useEffect(() => {
+    const costSummary = computeProjectLaborSummary(project);
+    const totalOrc = costSummary.custoTotalDaObra;
+    const derivedLaborCost = costSummary.custoTotalMaoDeObra;
+    const derivedLaborPct =
+      totalOrc > 0 && derivedLaborCost > 0
+        ? Math.round(((derivedLaborCost / totalOrc) * 100) * 100) / 100
+        : project.percentualMaoDeObra || 0;
+    const derivedMatCost = costSummary.custoTotalMateriais;
+    const derivedMatPct =
+      totalOrc > 0 && derivedMatCost > 0
+        ? Math.round(((derivedMatCost / totalOrc) * 100) * 100) / 100
+        : project.percentualMateriais || 0;
+    const derivedOutros = costSummary.outrosCustosObra;
+
     setPNome(project.nome);
     setPEndereco(project.endereco);
     setPResp(project.responsavelTecnico);
     setPCliente(project.clienteNome);
     setPArea(project.areaTotalPrevista ? String(project.areaTotalPrevista) : '');
-    setPOrcamento(
-      project.orcamentoTotalPrevisto ? String(project.orcamentoTotalPrevisto) : ''
-    );
-    const derivedLaborCost =
-      project.custoEstimadoMaoDeObra && project.custoEstimadoMaoDeObra > 0
-        ? project.custoEstimadoMaoDeObra
-        : project.orcamentoTotalPrevisto > 0 && project.percentualMaoDeObra
-          ? Math.round(((project.orcamentoTotalPrevisto * project.percentualMaoDeObra) / 100) * 100) / 100
-          : 0;
-    const derivedLaborPct =
-      project.percentualMaoDeObra && project.percentualMaoDeObra > 0
-        ? project.percentualMaoDeObra
-        : project.orcamentoTotalPrevisto > 0 && derivedLaborCost > 0
-          ? Math.round(((derivedLaborCost / project.orcamentoTotalPrevisto) * 100) * 100) / 100
-          : 0;
+    setPOrcamento(totalOrc ? String(totalOrc) : '');
     setPMaoDeObra(derivedLaborCost ? String(derivedLaborCost) : '');
     setPMaoDeObraPct(derivedLaborPct ? String(derivedLaborPct) : '');
+    setPMateriais(derivedMatCost ? String(derivedMatCost) : '');
+    setPMateriaisPct(derivedMatPct ? String(derivedMatPct) : '');
+    setPOutrosCustos(derivedOutros ? String(derivedOutros) : '');
     setPInicio(project.dataInicio);
     setPFim(project.dataPrevisaoFim);
   }, [project]);
@@ -548,12 +607,23 @@ export const ConfiguracoesView: React.FC<ConfiguracoesViewProps> = ({
 
   const handleSaveProjectSummary = (e: React.FormEvent) => {
     e.preventDefault();
-    const totalOrc = Math.max(0, Number(pOrcamento) || 0);
     const laborVal = Math.max(0, Number(pMaoDeObra) || 0);
+    const matVal = Math.max(0, Number(pMateriais) || 0);
+    const outrosVal = Math.max(0, Number(pOutrosCustos) || 0);
+    const rawOrc = Math.max(0, Number(pOrcamento) || 0);
+    const totalOrc =
+      (laborVal > 0 && matVal > 0) || outrosVal > 0 || laborVal + matVal + outrosVal > rawOrc
+        ? Math.round((laborVal + matVal + outrosVal) * 100) / 100
+        : rawOrc;
     const laborPct =
       totalOrc > 0 && laborVal > 0
         ? Math.round(((laborVal / totalOrc) * 100) * 100) / 100
         : Math.max(0, Number(pMaoDeObraPct) || 0);
+    const matPct =
+      totalOrc > 0 && matVal > 0
+        ? Math.round(((matVal / totalOrc) * 100) * 100) / 100
+        : Math.max(0, Number(pMateriaisPct) || 0);
+
     onUpdateProjectDetails({
       nome: pNome.trim() || project.nome,
       endereco: pEndereco.trim(),
@@ -563,6 +633,9 @@ export const ConfiguracoesView: React.FC<ConfiguracoesViewProps> = ({
       orcamentoTotalPrevisto: totalOrc,
       custoEstimadoMaoDeObra: laborVal,
       percentualMaoDeObra: laborPct,
+      custoEstimadoMateriais: matVal,
+      percentualMateriais: matPct,
+      outrosCustosPrevistos: outrosVal,
       dataInicio: pInicio,
       dataPrevisaoFim: pFim,
     });
@@ -1167,12 +1240,19 @@ export const ConfiguracoesView: React.FC<ConfiguracoesViewProps> = ({
                     const nextRaw = e.target.value;
                     setPOrcamento(nextRaw);
                     const nextTotal = Math.max(0, Number(nextRaw) || 0);
-                    const pct = Math.max(0, Number(pMaoDeObraPct) || 0);
+                    const pctMo = Math.max(0, Number(pMaoDeObraPct) || 0);
                     const mo = Math.max(0, Number(pMaoDeObra) || 0);
-                    if (pct > 0 && nextTotal > 0) {
-                      setPMaoDeObra(String(Math.round(((nextTotal * pct) / 100) * 100) / 100));
+                    if (pctMo > 0 && nextTotal > 0) {
+                      setPMaoDeObra(String(Math.round(((nextTotal * pctMo) / 100) * 100) / 100));
                     } else if (mo > 0 && nextTotal > 0) {
                       setPMaoDeObraPct(String(Math.round(((mo / nextTotal) * 100) * 100) / 100));
+                    }
+                    const pctMat = Math.max(0, Number(pMateriaisPct) || 0);
+                    const mat = Math.max(0, Number(pMateriais) || 0);
+                    if (pctMat > 0 && nextTotal > 0) {
+                      setPMateriais(String(Math.round(((nextTotal * pctMat) / 100) * 100) / 100));
+                    } else if (mat > 0 && nextTotal > 0) {
+                      setPMateriaisPct(String(Math.round(((mat / nextTotal) * 100) * 100) / 100));
                     }
                   }}
                   placeholder="0,00"
@@ -1203,7 +1283,7 @@ export const ConfiguracoesView: React.FC<ConfiguracoesViewProps> = ({
               </div>
             </div>
 
-            <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+            <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-5">
               <div>
                 <label className="mb-1 block text-xs font-medium text-slate-700">
                   {copy.projectLaborCost}
@@ -1216,12 +1296,26 @@ export const ConfiguracoesView: React.FC<ConfiguracoesViewProps> = ({
                   onChange={(e) => {
                     const nextRaw = e.target.value;
                     setPMaoDeObra(nextRaw);
-                    const totalOrc = Math.max(0, Number(pOrcamento) || 0);
                     const mo = Math.max(0, Number(nextRaw) || 0);
-                    if (totalOrc > 0) {
+                    const mat = Math.max(0, Number(pMateriais) || 0);
+                    const outros = Math.max(0, Number(pOutrosCustos) || 0);
+                    const currentOrc = Math.max(0, Number(pOrcamento) || 0);
+                    const nextTotal =
+                      (mo > 0 && mat > 0) || outros > 0 || mo + mat + outros > currentOrc
+                        ? Math.round((mo + mat + outros) * 100) / 100
+                        : currentOrc;
+                    if (nextTotal !== currentOrc && nextTotal > 0) {
+                      setPOrcamento(String(nextTotal));
+                    }
+                    if (nextTotal > 0) {
                       setPMaoDeObraPct(
-                        mo > 0 ? String(Math.round(((mo / totalOrc) * 100) * 100) / 100) : '0'
+                        mo > 0 ? String(Math.round(((mo / nextTotal) * 100) * 100) / 100) : '0'
                       );
+                      if (mat > 0) {
+                        setPMateriaisPct(
+                          String(Math.round(((mat / nextTotal) * 100) * 100) / 100)
+                        );
+                      }
                     }
                   }}
                   placeholder="0,00"
@@ -1253,15 +1347,123 @@ export const ConfiguracoesView: React.FC<ConfiguracoesViewProps> = ({
                   className="w-full rounded-lg border border-slate-200 px-3 py-2 text-sm tabular-nums focus:border-blue-600 focus:outline-none"
                 />
               </div>
+              <div>
+                <label className="mb-1 block text-xs font-medium text-slate-700">
+                  {copy.projectMaterialCost}
+                </label>
+                <input
+                  type="number"
+                  step="0.01"
+                  min="0"
+                  value={pMateriais}
+                  onChange={(e) => {
+                    const nextRaw = e.target.value;
+                    setPMateriais(nextRaw);
+                    const mat = Math.max(0, Number(nextRaw) || 0);
+                    const mo = Math.max(0, Number(pMaoDeObra) || 0);
+                    const outros = Math.max(0, Number(pOutrosCustos) || 0);
+                    const currentOrc = Math.max(0, Number(pOrcamento) || 0);
+                    const nextTotal =
+                      (mo > 0 && mat > 0) || outros > 0 || mo + mat + outros > currentOrc
+                        ? Math.round((mo + mat + outros) * 100) / 100
+                        : currentOrc;
+                    if (nextTotal !== currentOrc && nextTotal > 0) {
+                      setPOrcamento(String(nextTotal));
+                    }
+                    if (nextTotal > 0) {
+                      setPMateriaisPct(
+                        mat > 0 ? String(Math.round(((mat / nextTotal) * 100) * 100) / 100) : '0'
+                      );
+                      if (mo > 0) {
+                        setPMaoDeObraPct(
+                          String(Math.round(((mo / nextTotal) * 100) * 100) / 100)
+                        );
+                      }
+                    }
+                  }}
+                  placeholder="0,00"
+                  className="w-full rounded-lg border border-slate-200 px-3 py-2 text-sm tabular-nums focus:border-blue-600 focus:outline-none"
+                />
+              </div>
+              <div>
+                <label className="mb-1 block text-xs font-medium text-slate-700">
+                  {copy.projectMaterialPct}
+                </label>
+                <input
+                  type="number"
+                  step="0.01"
+                  min="0"
+                  max="100"
+                  value={pMateriaisPct}
+                  onChange={(e) => {
+                    const nextRaw = e.target.value;
+                    setPMateriaisPct(nextRaw);
+                    const totalOrc = Math.max(0, Number(pOrcamento) || 0);
+                    const pct = Math.max(0, Number(nextRaw) || 0);
+                    if (totalOrc > 0) {
+                      setPMateriais(
+                        pct > 0 ? String(Math.round(((totalOrc * pct) / 100) * 100) / 100) : '0'
+                      );
+                    }
+                  }}
+                  placeholder="0"
+                  className="w-full rounded-lg border border-slate-200 px-3 py-2 text-sm tabular-nums focus:border-blue-600 focus:outline-none"
+                />
+              </div>
+              <div>
+                <label className="mb-1 block text-xs font-medium text-slate-700">
+                  {copy.projectOtherCosts}
+                </label>
+                <input
+                  type="number"
+                  step="0.01"
+                  min="0"
+                  value={pOutrosCustos}
+                  onChange={(e) => {
+                    const nextRaw = e.target.value;
+                    setPOutrosCustos(nextRaw);
+                    const outros = Math.max(0, Number(nextRaw) || 0);
+                    const mo = Math.max(0, Number(pMaoDeObra) || 0);
+                    const mat = Math.max(0, Number(pMateriais) || 0);
+                    const currentOrc = Math.max(0, Number(pOrcamento) || 0);
+                    const nextTotal =
+                      (mo > 0 && mat > 0) || outros > 0 || mo + mat + outros > currentOrc
+                        ? Math.round((mo + mat + outros) * 100) / 100
+                        : currentOrc;
+                    if (nextTotal > 0) {
+                      setPOrcamento(String(nextTotal));
+                      if (mo > 0) {
+                        setPMaoDeObraPct(
+                          String(Math.round(((mo / nextTotal) * 100) * 100) / 100)
+                        );
+                      }
+                      if (mat > 0) {
+                        setPMateriaisPct(
+                          String(Math.round(((mat / nextTotal) * 100) * 100) / 100)
+                        );
+                      }
+                    }
+                  }}
+                  placeholder="0,00"
+                  className="w-full rounded-lg border border-slate-200 px-3 py-2 text-sm tabular-nums focus:border-blue-600 focus:outline-none"
+                />
+              </div>
             </div>
 
             <div className="flex flex-wrap items-center justify-between gap-2 pt-2">
               <div className="text-[11px] font-mono text-slate-500 tabular-nums">
-                {project.areaTotalPrevista > 0 && `${formatNumber(project.areaTotalPrevista)} m²`}
-                {project.areaTotalPrevista > 0 && project.orcamentoTotalPrevisto > 0 && ' · '}
-                {project.orcamentoTotalPrevisto > 0 && formatCurrency(project.orcamentoTotalPrevisto)}
-                {(project.custoEstimadoMaoDeObra || 0) > 0 &&
-                  ` · MO: ${formatCurrency(project.custoEstimadoMaoDeObra || 0)}`}
+                {(() => {
+                  const cs = computeProjectLaborSummary(project);
+                  return (
+                    <>
+                      {project.areaTotalPrevista > 0 && `${formatNumber(project.areaTotalPrevista)} m²`}
+                      {project.areaTotalPrevista > 0 && cs.custoTotalDaObra > 0 && ' · '}
+                      {cs.custoTotalDaObra > 0 && formatCurrency(cs.custoTotalDaObra)}
+                      {cs.custoTotalMaoDeObra > 0 && ` · MO: ${formatCurrency(cs.custoTotalMaoDeObra)}`}
+                      {cs.custoTotalMateriais > 0 && ` · Mat: ${formatCurrency(cs.custoTotalMateriais)}`}
+                    </>
+                  );
+                })()}
                 {projSaved && (
                   <span className="ml-2 font-sans font-medium text-emerald-700">
                     · {copy.savedFeedback}
@@ -1809,7 +2011,7 @@ export const ConfiguracoesView: React.FC<ConfiguracoesViewProps> = ({
           </form>
 
           {/* Logins Interligados a esta Obra (Construtor & Cliente) + Conta Gestor */}
-          <div className="border-t border-slate-100 pt-5 space-y-3">
+          <form onSubmit={handleSavePortalAccesses} className="border-t border-slate-100 pt-5 space-y-3">
             <div>
               <div className="flex items-center gap-2">
                 <KeyRound className="h-4 w-4 text-slate-600" />
@@ -1834,8 +2036,8 @@ export const ConfiguracoesView: React.FC<ConfiguracoesViewProps> = ({
                   <label className="mb-0.5 block text-[11px] text-slate-500">Usuário</label>
                   <input
                     type="text"
-                    value={gestorAccount.username}
-                    onChange={(e) => onUpdateGestorAccount({ username: e.target.value })}
+                    value={gUsernameDraft}
+                    onChange={(e) => setGUsernameDraft(e.target.value)}
                     className="w-full rounded-md border border-slate-200 bg-white px-2.5 py-1.5 text-xs focus:border-blue-600 focus:outline-none"
                   />
                 </div>
@@ -1844,8 +2046,9 @@ export const ConfiguracoesView: React.FC<ConfiguracoesViewProps> = ({
                   <div className="relative">
                     <input
                       type={showRolePasswords.gestor ? 'text' : 'password'}
-                      value={gestorAccount.password}
-                      onChange={(e) => onUpdateGestorAccount({ password: e.target.value })}
+                      value={gPasswordDraft}
+                      onChange={(e) => setGPasswordDraft(e.target.value)}
+                      placeholder={supabaseStatus.multiUserReady ? 'Deixe vazio para manter atual' : 'Senha'}
                       className="w-full rounded-md border border-slate-200 bg-white pl-2.5 pr-8 py-1.5 text-xs tabular-nums focus:border-blue-600 focus:outline-none"
                     />
                     <button
@@ -1867,7 +2070,13 @@ export const ConfiguracoesView: React.FC<ConfiguracoesViewProps> = ({
 
               {/* Project-linked Construtor & Cliente */}
               {(['construtor', 'cliente'] as const).map((role) => {
-                const acc = project.projectAccounts[role];
+                const isConstrutor = role === 'construtor';
+                const uVal = isConstrutor ? cUsernameDraft : clUsernameDraft;
+                const pVal = isConstrutor ? cPasswordDraft : clPasswordDraft;
+                const aVal = isConstrutor ? cAtivoDraft : clAtivoDraft;
+                const setU = isConstrutor ? setCUsernameDraft : setClUsernameDraft;
+                const setP = isConstrutor ? setCPasswordDraft : setClPasswordDraft;
+                const setA = isConstrutor ? setCAtivoDraft : setClAtivoDraft;
                 const isPassVisible = showRolePasswords[role];
                 return (
                   <div
@@ -1881,10 +2090,8 @@ export const ConfiguracoesView: React.FC<ConfiguracoesViewProps> = ({
                       <label className="inline-flex items-center gap-1.5 text-[11px] text-slate-600 cursor-pointer">
                         <input
                           type="checkbox"
-                          checked={acc.ativo}
-                          onChange={(e) =>
-                            onUpdateProjectAuthAccount(role, { ativo: e.target.checked })
-                          }
+                          checked={aVal}
+                          onChange={(e) => setA(e.target.checked)}
                           className="h-3.5 w-3.5 rounded border-slate-300 text-blue-700"
                         />
                         Ativo
@@ -1894,10 +2101,8 @@ export const ConfiguracoesView: React.FC<ConfiguracoesViewProps> = ({
                       <label className="mb-0.5 block text-[11px] text-slate-500">Usuário</label>
                       <input
                         type="text"
-                        value={acc.username}
-                        onChange={(e) =>
-                          onUpdateProjectAuthAccount(role, { username: e.target.value })
-                        }
+                        value={uVal}
+                        onChange={(e) => setU(e.target.value)}
                         className="w-full rounded-md border border-slate-200 bg-white px-2.5 py-1.5 text-xs focus:border-blue-600 focus:outline-none"
                       />
                     </div>
@@ -1906,10 +2111,9 @@ export const ConfiguracoesView: React.FC<ConfiguracoesViewProps> = ({
                       <div className="relative">
                         <input
                           type={isPassVisible ? 'text' : 'password'}
-                          value={acc.password}
-                          onChange={(e) =>
-                            onUpdateProjectAuthAccount(role, { password: e.target.value })
-                          }
+                          value={pVal}
+                          onChange={(e) => setP(e.target.value)}
+                          placeholder={supabaseStatus.multiUserReady ? 'Deixe vazio para manter atual' : 'Senha'}
                           className="w-full rounded-md border border-slate-200 bg-white pl-2.5 pr-8 py-1.5 text-xs tabular-nums focus:border-blue-600 focus:outline-none"
                         />
                         <button
@@ -1934,7 +2138,23 @@ export const ConfiguracoesView: React.FC<ConfiguracoesViewProps> = ({
                 );
               })}
             </div>
-          </div>
+
+            <div className="flex flex-wrap items-center justify-between gap-2 pt-1">
+              <div>
+                {accessesSaved && (
+                  <span className="inline-flex items-center gap-1 text-xs font-medium text-emerald-700">
+                    <Check className="h-3.5 w-3.5" /> {copy.savedFeedback}
+                  </span>
+                )}
+              </div>
+              <button
+                type="submit"
+                className="rounded-lg bg-blue-700 px-4 py-2 text-xs font-semibold text-white hover:bg-blue-800 whitespace-nowrap"
+              >
+                Salvar Acessos da Obra e Gestor
+              </button>
+            </div>
+          </form>
         </section>
       )}
 

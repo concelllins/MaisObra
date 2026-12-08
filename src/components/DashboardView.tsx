@@ -15,9 +15,12 @@ import {
   Ruler,
   TrendingUp,
 } from 'lucide-react';
-import { CriticalAlert, FinanceCategory, ObraProject, TabId, UserRole } from '../types';
+import { CriticalAlert, ObraProject, TabId, UserRole } from '../types';
 import { formatCurrency, formatDateBR, formatNumber } from '../utils/format';
-import { computeProjectLaborSummary } from '../utils/viability';
+import {
+  computePhysicalProgress,
+  computeProjectFinancialSummary,
+} from '../utils/viability';
 
 interface DashboardViewProps {
   project: ObraProject;
@@ -88,30 +91,14 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
     e.target.value = '';
   };
 
+  const finSummary = useMemo(() => computeProjectFinancialSummary(project), [project]);
+
   const metrics = useMemo(() => {
     const etapas = project.etapas;
     const totalPrevistoMetragem = etapas.reduce((acc, e) => acc + e.metragemPrevista, 0);
     const totalExecutadoMetragem = etapas.reduce((acc, e) => acc + e.metragemExecutada, 0);
 
-    let avancoFisico = 0;
-    if (etapas.length > 0) {
-      if (totalPrevistoMetragem > 0) {
-        avancoFisico = Math.min(100, (totalExecutadoMetragem / totalPrevistoMetragem) * 100);
-      } else {
-        const done = etapas.filter((e) => e.status === 'concluida').length;
-        avancoFisico = (done / etapas.length) * 100;
-      }
-    }
-
-    const totalOrcadoEtapas = etapas.reduce((acc, e) => acc + e.valorOrcado, 0);
-    const orcamentoBase =
-      project.orcamentoTotalPrevisto > 0 ? project.orcamentoTotalPrevisto : totalOrcadoEtapas;
-
-    const totalGasto = project.financeiro
-      .filter((f) => f.tipo !== 'aporte')
-      .reduce((acc, f) => acc + f.valor, 0);
-
-    const avancoFinanceiro = orcamentoBase > 0 ? (totalGasto / orcamentoBase) * 100 : 0;
+    const avancoFisico = computePhysicalProgress(etapas);
 
     const totalPerdas = project.perdas.reduce((acc, p) => acc + p.custoEstimado, 0);
     const valorEstoque = project.estoque.reduce(
@@ -130,80 +117,53 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
       .filter((e) => e.unidade === 'm²')
       .reduce((acc, e) => acc + e.metragemExecutada, 0);
 
-    const categoryTotals: Record<FinanceCategory, number> = {
-      Materiais: 0,
-      'Mão de Obra': 0,
-      Equipamentos: 0,
-      'Serviços Terceiros': 0,
-      'Projetos e Taxas': 0,
-      Outros: 0,
-    };
-
-    project.financeiro
-      .filter((f) => f.tipo !== 'aporte')
-      .forEach((f) => {
-        categoryTotals[f.categoria] = (categoryTotals[f.categoria] || 0) + f.valor;
-      });
-
     return {
       avancoFisico,
-      orcamentoBase,
-      totalGasto,
-      avancoFinanceiro,
+      orcamentoBase: finSummary.custoTotalDaObra,
+      totalGasto: finSummary.totalLancado,
+      totalPago: finSummary.totalPago,
+      totalEmAberto: finSummary.totalEmAberto,
+      valorRestanteObra: finSummary.valorRestanteObra,
+      pctPago: finSummary.pctPago,
+      avancoFinanceiro: finSummary.pctLancado,
       totalPerdas,
       valorEstoque,
       metragensM2Prev,
       metragensM2Exec,
       totalPrevistoMetragem,
       totalExecutadoMetragem,
-      categoryTotals,
     };
-  }, [project]);
-
-  const laborSummary = useMemo(() => computeProjectLaborSummary(project), [project]);
+  }, [project, finSummary]);
 
   const stageChartRows = useMemo(() => {
-    let runningSpent = 0;
-    return project.etapas.map((etp, idx) => {
-      const gastoEtapa = project.financeiro
-        .filter((f) => f.etapaId === etp.id && f.tipo !== 'aporte')
-        .reduce((acc, f) => acc + f.valor, 0);
-      runningSpent += gastoEtapa;
-      const pctFisico =
-        etp.metragemPrevista > 0
-          ? Math.min(100, (etp.metragemExecutada / etp.metragemPrevista) * 100)
-          : etp.status === 'concluida'
-            ? 100
-            : 0;
-      const pctFinanceiro =
-        etp.valorOrcado > 0 ? Math.min(150, (gastoEtapa / etp.valorOrcado) * 100) : 0;
-      const numMatch = etp.nome.match(/^(\d+)/);
-      const shortCode = numMatch ? numMatch[1].padStart(2, '0') : String(idx + 1).padStart(2, '0');
-      return {
-        id: etp.id,
-        shortCode,
-        nome: etp.nome,
-        orcado: etp.valorOrcado,
-        realizado: gastoEtapa,
-        acumulado: runningSpent,
-        pctFisico,
-        pctFinanceiro,
-        metragemExec: etp.metragemExecutada,
-        metragemPrev: etp.metragemPrevista,
-        unidade: etp.unidade,
-      };
-    });
-  }, [project]);
+    return finSummary.stageExecutionRows.map((row) => ({
+      id: row.id,
+      shortCode: row.shortCode,
+      nome: row.nome,
+      orcado: row.orcado,
+      pago: row.pago,
+      emAberto: row.emAberto,
+      realizado: row.lancado,
+      acumulado: row.acumuladoPago,
+      acumuladoLancado: row.acumuladoLancado,
+      pctFisico: row.pctFisico,
+      pctFinanceiro: Math.min(150, row.pctPago),
+      pctLancado: Math.min(150, row.pctLancado),
+      metragemExec: row.metragemExec,
+      metragemPrev: row.metragemPrev,
+      unidade: row.unidade,
+    }));
+  }, [finSummary.stageExecutionRows]);
 
-  const totalGastoEtapas = useMemo(
-    () => stageChartRows.reduce((acc, s) => acc + s.realizado, 0),
+  const totalPagoEtapas = useMemo(
+    () => stageChartRows.reduce((acc, s) => acc + s.pago, 0),
     [stageChartRows]
   );
 
   const summaryWhatsAppMessage = `Resumo da Obra: *${project.nome}*
 Avanço Físico: ${formatNumber(metrics.avancoFisico, 1)}%
 Metragem do Imóvel: ${formatNumber(metrics.metragensM2Prev)} m²
-${canSeeFinance ? `Executado Financeiro: ${formatCurrency(metrics.totalGasto)} / Custo Total da Obra: ${formatCurrency(metrics.orcamentoBase)}\nCusto Total Mão de Obra: ${formatCurrency(laborSummary.custoTotalMaoDeObra)} (${formatNumber(laborSummary.percentualSobreOrcamento, 1)}%)\n` : ''}Etapas cadastradas: ${project.etapas.length} · Fotos registradas: ${project.fotos.length}
+${canSeeFinance ? `Custo Total da Obra: ${formatCurrency(metrics.orcamentoBase)} · Valores Pagos: ${formatCurrency(metrics.totalPago)} · Restante para Término: ${formatCurrency(metrics.valorRestanteObra)}\n` : ''}Etapas cadastradas: ${project.etapas.length} · Fotos registradas: ${project.fotos.length}
 Atualizado em ${formatDateBR(new Date().toISOString())}`;
 
   const needsInitialSetup =
@@ -660,24 +620,35 @@ Atualizado em ${formatDateBR(new Date().toISOString())}`;
               <span className="font-medium">Executado Financeiro</span>
               <span
                 className={`text-xs font-medium tabular-nums ${
-                  metrics.avancoFinanceiro > 100 ? 'text-red-600' : 'text-emerald-700'
+                  metrics.valorRestanteObra < 0 ? 'text-red-600' : 'text-emerald-700'
                 }`}
               >
-                {formatNumber(metrics.avancoFinanceiro, 1)}% do previsto
+                {formatNumber(metrics.pctPago, 1)}% pago
               </span>
             </div>
-            <p className="mt-2.5 font-mono text-2xl sm:text-[26px] font-semibold tracking-tight text-slate-900 tabular-nums">
-              {formatCurrency(metrics.totalGasto)}
+            <p
+              className={`mt-2.5 font-mono text-2xl sm:text-[26px] font-semibold tracking-tight tabular-nums ${
+                metrics.valorRestanteObra < 0 ? 'text-red-600' : 'text-slate-900'
+              }`}
+            >
+              {formatCurrency(metrics.valorRestanteObra)}
             </p>
-            <p className="mt-3 text-xs text-slate-500 tabular-nums">
-              Custo Total da Obra: <span className="font-medium text-slate-700">{formatCurrency(metrics.orcamentoBase)}</span>
+            <p className="mt-1 text-xs font-medium text-slate-600">
+              Valor restante para o término da obra
+            </p>
+            <p className="mt-2.5 text-xs text-slate-500 tabular-nums">
+              Custo Total da Obra:{' '}
+              <span className="font-medium text-slate-700">{formatCurrency(metrics.orcamentoBase)}</span>
             </p>
             <p className="mt-1 text-xs text-slate-500 tabular-nums">
-              Mão de obra:{' '}
-              <span className="font-medium text-amber-700">
-                {formatCurrency(laborSummary.custoTotalMaoDeObra)} ({formatNumber(laborSummary.percentualSobreOrcamento, 1)}%)
-              </span>
+              Valores Pagos (−):{' '}
+              <span className="font-medium text-blue-700">{formatCurrency(metrics.totalPago)}</span>
             </p>
+            {metrics.totalEmAberto > 0 && (
+              <p className="mt-1 text-[11px] text-amber-700 tabular-nums">
+                Em aberto (previsto/atrasado): {formatCurrency(metrics.totalEmAberto)}
+              </p>
+            )}
             <button
               type="button"
               onClick={() => onNavigate('financeiro')}
@@ -750,19 +721,28 @@ Atualizado em ${formatDateBR(new Date().toISOString())}`;
               {canSeeFinance ? (
                 <div className="rounded-xl border border-emerald-200 bg-emerald-50 px-3.5 py-2 text-right shrink-0">
                   <span className="block text-[11px] font-semibold text-emerald-800">
-                    Valor Total Acumulativo
+                    Valores Pagos Acumulados
                   </span>
                   <span className="block font-mono text-base sm:text-lg font-bold text-emerald-700 tabular-nums">
-                    {formatCurrency(metrics.totalGasto)}
+                    {formatCurrency(metrics.totalPago)}
                   </span>
                   <span className="block font-mono text-[11px] text-slate-600 tabular-nums">
-                    {totalGastoEtapas !== metrics.totalGasto
-                      ? `Etapas: ${formatCurrency(totalGastoEtapas)} · `
+                    {finSummary.geralExecution.pago > 0
+                      ? `Etapas: ${formatCurrency(totalPagoEtapas)} · Geral: ${formatCurrency(finSummary.geralExecution.pago)} · `
                       : ''}
-                    {formatNumber(metrics.avancoFinanceiro, 1)}% do custo total da obra
+                    {formatNumber(metrics.pctPago, 1)}% pago do custo total
                   </span>
-                  <span className="block font-mono text-[11px] text-amber-700 tabular-nums">
-                    Mão de obra: {formatCurrency(laborSummary.custoTotalMaoDeObra)} ({formatNumber(laborSummary.percentualSobreOrcamento, 1)}%)
+                  {metrics.totalEmAberto > 0 && (
+                    <span className="block font-mono text-[11px] text-amber-700 tabular-nums">
+                      Em aberto: {formatCurrency(metrics.totalEmAberto)} · Lançado:{' '}
+                      {formatCurrency(metrics.totalGasto)} ({formatNumber(metrics.avancoFinanceiro, 1)}%)
+                    </span>
+                  )}
+                  <span className="block font-mono text-[11px] text-blue-700 tabular-nums">
+                    Custo Total de Mão de Obra: {formatCurrency(finSummary.custoTotalMaoDeObra)} ({formatNumber(finSummary.percentualMaoDeObra, 1)}%)
+                  </span>
+                  <span className="block font-mono text-[11px] text-slate-700 tabular-nums">
+                    Custo Total de Materiais: {formatCurrency(finSummary.custoTotalMateriais)} ({formatNumber(finSummary.percentualMateriais, 1)}%)
                   </span>
                 </div>
               ) : (
@@ -791,12 +771,18 @@ Atualizado em ${formatDateBR(new Date().toISOString())}`;
                   <>
                     <span className="inline-flex items-center gap-1.5">
                       <span className="inline-block h-2.5 w-2.5 rounded-full bg-amber-600" />
-                      Financeiro (%)
+                      Financeiro Pago (%)
                     </span>
                     <span className="inline-flex items-center gap-1.5">
                       <span className="inline-block h-2.5 w-2.5 rounded-sm border border-emerald-600 bg-emerald-500/30" />
-                      Valor Gasto (R$)
+                      Pago na Etapa (R$)
                     </span>
+                    {metrics.totalEmAberto > 0 && (
+                      <span className="inline-flex items-center gap-1.5">
+                        <span className="inline-block h-2.5 w-2.5 rounded-sm border border-amber-500 bg-amber-400/40" />
+                        Em aberto (R$)
+                      </span>
+                    )}
                   </>
                 )}
               </div>
@@ -882,10 +868,15 @@ Atualizado em ${formatDateBR(new Date().toISOString())}`;
                         {canSeeFinance && (
                           <>
                             <span className="text-emerald-700">
-                              Valor Gasto: <strong>{formatCurrency(activeRow.realizado)}</strong>
+                              Pago: <strong>{formatCurrency(activeRow.pago)}</strong>
                             </span>
+                            {activeRow.emAberto > 0 && (
+                              <span className="text-amber-700">
+                                Em aberto: <strong>{formatCurrency(activeRow.emAberto)}</strong>
+                              </span>
+                            )}
                             <span className="text-slate-600">
-                              Acumulado: <strong>{formatCurrency(activeRow.acumulado)}</strong>
+                              Acum. Pago: <strong>{formatCurrency(activeRow.acumulado)}</strong>
                             </span>
                             <span className="text-amber-700">
                               Orçado: {formatCurrency(activeRow.orcado)} ({formatNumber(activeRow.pctFinanceiro, 0)}%)
@@ -973,49 +964,60 @@ Atualizado em ${formatDateBR(new Date().toISOString())}`;
                         />
                       )}
 
-                      {/* Valor Gasto (R$) Bars per Stage */}
+                      {/* Valor Pago + Em Aberto (R$) Stacked Bars per Stage */}
                       {canSeeFinance &&
                         items.map((it, idx) => {
                           const cx = getX(idx);
-                          const ySpent = getYSpent(it.realizado);
-                          const barH = Math.max(0, padTop + plotH - ySpent);
+                          const yPago = getYSpent(it.pago);
+                          const barHPago = Math.max(0, padTop + plotH - yPago);
+                          const yTotal = getYSpent(it.realizado);
+                          const barHOpen = Math.max(0, yPago - yTotal);
                           const isHovered = activeRow?.id === it.id;
                           const showBarLabel =
                             it.realizado > 0 && (isHovered || items.length <= 8);
 
                           return (
                             <g key={`bar-${it.id}`}>
-                              {barH > 0 && (
+                              {barHPago > 0 && (
                                 <>
                                   <rect
                                     x={cx - barW / 2}
-                                    y={ySpent}
+                                    y={yPago}
                                     width={barW}
-                                    height={barH}
+                                    height={barHPago}
                                     rx={2}
                                     fill="#059669"
-                                    fillOpacity={isHovered ? 0.34 : 0.18}
+                                    fillOpacity={isHovered ? 0.38 : 0.22}
                                   />
                                   <line
                                     x1={cx - barW / 2}
-                                    y1={ySpent}
+                                    y1={yPago}
                                     x2={cx + barW / 2}
-                                    y2={ySpent}
+                                    y2={yPago}
                                     stroke="#059669"
                                     strokeWidth={isHovered ? 2.2 : 1.5}
                                   />
                                 </>
                               )}
+                              {barHOpen > 0 && (
+                                <rect
+                                  x={cx - barW / 2}
+                                  y={yTotal}
+                                  width={barW}
+                                  height={barHOpen}
+                                  rx={2}
+                                  fill="#f59e0b"
+                                  fillOpacity={isHovered ? 0.45 : 0.28}
+                                />
+                              )}
                               {showBarLabel && (
                                 <text
                                   x={cx}
-                                  y={Math.max(padTop + 10, ySpent - 5)}
+                                  y={Math.max(padTop + 10, yTotal - 5)}
                                   textAnchor="middle"
-                                  className={`fill-current font-mono text-[9px] font-semibold ${
-                                    isHovered ? 'text-emerald-700' : 'text-emerald-700'
-                                  }`}
+                                  className="fill-current font-mono text-[9px] font-semibold text-emerald-700"
                                 >
-                                  {formatCompactBRL(it.realizado)}
+                                  {formatCompactBRL(it.pago > 0 ? it.pago : it.realizado)}
                                 </text>
                               )}
                             </g>
@@ -1123,7 +1125,11 @@ Atualizado em ${formatDateBR(new Date().toISOString())}`;
                               <title>
                                 {`${it.nome}: Físico ${formatNumber(it.pctFisico, 0)}%${
                                   canSeeFinance
-                                    ? ` | Valor Gasto: ${formatCurrency(it.realizado)} / Orçado: ${formatCurrency(it.orcado)} (${formatNumber(it.pctFinanceiro, 0)}%)`
+                                    ? ` | Pago: ${formatCurrency(it.pago)}${
+                                        it.emAberto > 0
+                                          ? ` | Em aberto: ${formatCurrency(it.emAberto)}`
+                                          : ''
+                                      } | Orçado: ${formatCurrency(it.orcado)} (${formatNumber(it.pctFinanceiro, 0)}%)`
                                     : ''
                                 }`}
                               </title>

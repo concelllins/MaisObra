@@ -374,6 +374,8 @@ create table if not exists public.obra_etapas (
   metragem_prevista numeric not null default 0,
   metragem_executada numeric not null default 0,
   valor_orcado numeric not null default 0,
+  valor_mao_de_obra numeric not null default 0,
+  valor_material numeric not null default 0,
   percentual_orcamento numeric,
   data_inicio date,
   data_fim date,
@@ -383,6 +385,9 @@ create table if not exists public.obra_etapas (
   responsavel text not null default '',
   status text not null default 'nao_iniciada'
 );
+alter table public.obra_etapas
+  add column if not exists valor_mao_de_obra numeric not null default 0,
+  add column if not exists valor_material numeric not null default 0;
 create index if not exists idx_obra_etapas_obra on public.obra_etapas (obra_id, ordem);
 
 -- 6.3 Lançamentos Financeiros
@@ -885,8 +890,9 @@ begin
     delete from public.obra_etapas where obra_id = new.id;
     insert into public.obra_etapas (
       id, obra_id, ordem, nome, unidade, metragem_prevista, metragem_executada,
-      valor_orcado, percentual_orcamento, data_inicio, data_fim, data_real_inicio,
-      data_real_fim, andamento_semanal, responsavel, status
+      valor_orcado, valor_mao_de_obra, valor_material, percentual_orcamento,
+      data_inicio, data_fim, data_real_inicio, data_real_fim,
+      andamento_semanal, responsavel, status
     )
     select distinct on (e.val->>'id')
       e.val->>'id',
@@ -897,6 +903,8 @@ begin
       public.safe_numeric(e.val->>'metragemPrevista', 0),
       public.safe_numeric(e.val->>'metragemExecutada', 0),
       public.safe_numeric(e.val->>'valorOrcado', 0),
+      public.safe_numeric(e.val->>'valorMaoDeObra', 0),
+      public.safe_numeric(e.val->>'valorMaterial', 0),
       public.safe_numeric(e.val->>'percentualOrcamento', null),
       public.safe_date(e.val->>'dataInicio'),
       public.safe_date(e.val->>'dataFim'),
@@ -916,6 +924,8 @@ begin
       metragem_prevista = excluded.metragem_prevista,
       metragem_executada = excluded.metragem_executada,
       valor_orcado = excluded.valor_orcado,
+      valor_mao_de_obra = excluded.valor_mao_de_obra,
+      valor_material = excluded.valor_material,
       percentual_orcamento = excluded.percentual_orcamento,
       data_inicio = excluded.data_inicio,
       data_fim = excluded.data_fim,
@@ -1468,12 +1478,62 @@ create trigger trg_obras_sync_normalized
 
 -- Backfill automático caso já existam obras da versão anterior
 do $$
+declare
+  v_obra record;
+  v_role text;
+  v_acc jsonb;
+  v_prof jsonb;
+  v_raw_pass text;
+  v_existing_hash text;
+  v_pass_hash text;
 begin
   if exists (select 1 from public.obras limit 1) and not exists (select 1 from public.workspace_state where workspace_id = 'default') then
     insert into public.workspace_state (workspace_id) values ('default') on conflict (workspace_id) do nothing;
   end if;
   update public.obras set workspace_id = coalesce(workspace_id, 'default');
   update public.workspace_state set workspace_id = workspace_id;
+
+  -- Garante credenciais sincronizadas em obra_portal_acessos para todas as obras existentes
+  for v_obra in select id, data from public.obras loop
+    foreach v_role in array array['construtor', 'cliente', 'visitante'] loop
+      v_acc := public.safe_jsonb_object(v_obra.data->'projectAccounts'->v_role);
+      v_prof := public.safe_jsonb_object(v_obra.data->'projectProfiles'->v_role);
+      v_raw_pass := nullif(btrim(coalesce(v_acc->>'password', '')), '');
+
+      select password_hash into v_existing_hash
+      from public.obra_portal_acessos
+      where obra_id = v_obra.id and role = v_role;
+
+      if v_existing_hash is not null then
+        v_pass_hash := v_existing_hash;
+      elsif v_raw_pass is not null then
+        v_pass_hash := crypt(v_raw_pass, gen_salt('bf'));
+      else
+        v_pass_hash := crypt('123', gen_salt('bf'));
+      end if;
+
+      insert into public.obra_portal_acessos (
+        obra_id, role, username, password_hash, ativo, expira_em, observacoes, profile, updated_at
+      )
+      values (
+        v_obra.id,
+        v_role,
+        coalesce(nullif(btrim(v_acc->>'username'), ''), v_role),
+        v_pass_hash,
+        public.safe_boolean(v_acc->>'ativo', v_role <> 'visitante'),
+        public.safe_date(v_acc->>'expiraEm'),
+        coalesce(v_acc->>'observacoes', ''),
+        v_prof,
+        now()
+      )
+      on conflict (obra_id, role) do update set
+        password_hash = coalesce(public.obra_portal_acessos.password_hash, excluded.password_hash),
+        username = coalesce(nullif(btrim(public.obra_portal_acessos.username), ''), excluded.username),
+        updated_at = now()
+      where public.obra_portal_acessos.password_hash is null
+         or btrim(public.obra_portal_acessos.username) = '';
+    end loop;
+  end loop;
 end $$;
 
 -- 9. Funções Internas de Autorização & Escopo por Portal (Premissas do MaisObra)
@@ -1631,6 +1691,8 @@ begin
           'metragemPrevista', coalesce(e->'metragemPrevista', '0'::jsonb),
           'metragemExecutada', coalesce(e->'metragemExecutada', '0'::jsonb),
           'valorOrcado', '0'::jsonb,
+          'valorMaoDeObra', '0'::jsonb,
+          'valorMaterial', '0'::jsonb,
           'dataInicio', coalesce(e->'dataInicio', '""'::jsonb),
           'dataFim', coalesce(e->'dataFim', '""'::jsonb),
           'responsavel', coalesce(e->'responsavel', '""'::jsonb),
@@ -1956,7 +2018,9 @@ as $$
 declare
   v_ident text := lower(btrim(coalesce(p_identifier, '')));
   v_pass text := coalesce(p_password, '');
+  v_pass_trimmed text := btrim(coalesce(p_password, ''));
   v_ws_found boolean := false;
+  v_ws_owner uuid := null;
   v_ws_hash text := null;
   v_ws_g_acc jsonb := '{}'::jsonb;
   v_ws_g_prof jsonb := '{}'::jsonb;
@@ -1971,47 +2035,59 @@ declare
   v_token text;
   v_token_hash text;
 begin
-  if v_ident = '' or v_pass = '' then
+  if v_ident = '' or v_pass_trimmed = '' then
     return jsonb_build_object('ok', false, 'error', 'Informe usuário/e-mail e senha.');
   end if;
 
   delete from public.portal_sessions where expires_at <= now();
 
-  select gestor_password_hash, coalesce(gestor_account, '{}'::jsonb), coalesce(gestor_profile, '{}'::jsonb)
-  into v_ws_hash, v_ws_g_acc, v_ws_g_prof
+  select owner_id, gestor_password_hash, coalesce(gestor_account, '{}'::jsonb), coalesce(gestor_profile, '{}'::jsonb)
+  into v_ws_owner, v_ws_hash, v_ws_g_acc, v_ws_g_prof
   from public.workspace_state
   where workspace_id = 'default';
   v_ws_found := found;
 
-  if v_ws_found and v_ws_hash is not null then
-    v_g_user := lower(btrim(coalesce(v_ws_g_acc->>'username', 'gestor')));
+  if v_ws_found then
+    v_g_user := lower(btrim(coalesce(nullif(btrim(v_ws_g_acc->>'username'), ''), 'gestor')));
     v_g_email := lower(btrim(coalesce(v_ws_g_prof->>'email', '')));
     v_g_ativo := public.safe_boolean(v_ws_g_acc->>'ativo', true);
 
-    if (v_ident = v_g_user or (v_g_email <> '' and v_ident = v_g_email))
-       and crypt(v_pass, v_ws_hash) = v_ws_hash then
-      v_match_gestor := true;
-    end if;
-
-    if v_match_gestor then
-      if p_expected_role is not null and p_expected_role <> '' and p_expected_role <> 'gestor' then
-        return jsonb_build_object('ok', false, 'error', 'Estas credenciais pertencem ao portal Gestor. Selecione Gestor acima.');
-      end if;
-      if not v_g_ativo then
-        return jsonb_build_object('ok', false, 'error', 'Conta do gestor desativada.');
+    if v_ws_hash is not null then
+      if (v_ident = v_g_user or (v_g_email <> '' and v_ident = v_g_email))
+         and (
+           crypt(v_pass, v_ws_hash) = v_ws_hash
+           or (v_pass_trimmed <> v_pass and crypt(v_pass_trimmed, v_ws_hash) = v_ws_hash)
+         ) then
+        v_match_gestor := true;
       end if;
 
-      v_token := encode(gen_random_bytes(32), 'hex');
-      v_token_hash := encode(digest(v_token, 'sha256'), 'hex');
-      insert into public.portal_sessions (token_hash, workspace_id, role, obra_id, username, expires_at)
-      values (v_token_hash, 'default', 'gestor', null, v_g_user, now() + interval '24 hours');
+      if v_match_gestor then
+        if p_expected_role is not null and p_expected_role <> '' and p_expected_role <> 'gestor' then
+          return jsonb_build_object('ok', false, 'error', 'Estas credenciais pertencem ao portal Gestor. Selecione Gestor acima.');
+        end if;
+        if not v_g_ativo then
+          return jsonb_build_object('ok', false, 'error', 'Conta do gestor desativada.');
+        end if;
 
+        v_token := encode(gen_random_bytes(32), 'hex');
+        v_token_hash := encode(digest(v_token, 'sha256'), 'hex');
+        insert into public.portal_sessions (token_hash, workspace_id, role, obra_id, username, expires_at)
+        values (v_token_hash, 'default', 'gestor', null, v_g_user, now() + interval '24 hours');
+
+        return jsonb_build_object(
+          'ok', true,
+          'role', 'gestor',
+          'project_id', null,
+          'session_token', v_token,
+          'snapshot', public.maisobra_build_snapshot('gestor', null, 'default')
+        );
+      end if;
+    elsif v_ws_owner is not null
+       and (v_ident = v_g_user or (v_g_email <> '' and v_ident = v_g_email))
+       and (p_expected_role is null or p_expected_role = '' or p_expected_role = 'gestor') then
       return jsonb_build_object(
-        'ok', true,
-        'role', 'gestor',
-        'project_id', null,
-        'session_token', v_token,
-        'snapshot', public.maisobra_build_snapshot('gestor', null, 'default')
+        'ok', false,
+        'error', 'Esta conta usa o e-mail e senha cadastrados no Supabase. Entre com seu e-mail de Gestor.'
       );
     end if;
   end if;
@@ -2036,7 +2112,8 @@ begin
         )
       order by o.created_at asc
     loop
-      if crypt(v_pass, v_acesso.password_hash) = v_acesso.password_hash then
+      if crypt(v_pass, v_acesso.password_hash) = v_acesso.password_hash
+         or (v_pass_trimmed <> v_pass and crypt(v_pass_trimmed, v_acesso.password_hash) = v_acesso.password_hash) then
         if p_expected_role is not null and p_expected_role <> '' and p_expected_role <> v_r then
           v_mismatched_role := v_r;
           continue;
@@ -2620,7 +2697,9 @@ begin
   if v_actor.role = 'gestor' then
     select gestor_password_hash into v_ws_hash from public.workspace_state where workspace_id = v_actor.workspace_id;
     if auth.uid() is null and found then
-      if v_ws_hash is not null and crypt(p_current_password, v_ws_hash) <> v_ws_hash then
+      if v_ws_hash is not null
+         and crypt(p_current_password, v_ws_hash) <> v_ws_hash
+         and (btrim(coalesce(p_current_password, '')) = '' or crypt(btrim(p_current_password), v_ws_hash) <> v_ws_hash) then
         return jsonb_build_object('ok', false, 'error', 'Senha atual incorreta.');
       end if;
     end if;
@@ -2635,7 +2714,11 @@ begin
   select * into v_acesso from public.obra_portal_acessos
   where obra_id = v_actor.obra_id and role = v_actor.role;
 
-  if not found or (v_acesso.password_hash is not null and crypt(p_current_password, v_acesso.password_hash) <> v_acesso.password_hash) then
+  if not found or (
+    v_acesso.password_hash is not null
+    and crypt(p_current_password, v_acesso.password_hash) <> v_acesso.password_hash
+    and (btrim(coalesce(p_current_password, '')) = '' or crypt(btrim(p_current_password), v_acesso.password_hash) <> v_acesso.password_hash)
+  ) then
     return jsonb_build_object('ok', false, 'error', 'Senha atual incorreta.');
   end if;
 
@@ -2791,6 +2874,8 @@ select
   e.metragem_executada,
   case when e.metragem_prevista > 0 then round((e.metragem_executada / e.metragem_prevista) * 100, 1) else 0 end as percentual_fisico,
   e.valor_orcado,
+  e.valor_mao_de_obra,
+  e.valor_material,
   e.percentual_orcamento,
   e.data_inicio as data_inicio_prevista,
   e.data_fim as data_fim_prevista,

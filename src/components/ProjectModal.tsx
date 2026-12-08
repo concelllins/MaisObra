@@ -18,6 +18,7 @@ import {
 import { Etapa, ObraProject } from '../types';
 import { formatCurrency, formatNumber, todayISO } from '../utils/format';
 import { COVER_IMAGE_URL, createHighEndStandardEtapas } from '../store/useObraStore';
+import { computeProjectLaborSummary } from '../utils/viability';
 
 interface ProjectModalProps {
   isOpen: boolean;
@@ -33,6 +34,10 @@ interface EditableStageRow {
   pctInput: string;
   valorInput: string;
   valorOrcado: number;
+  moInput: string;
+  valorMaoDeObra: number;
+  matInput: string;
+  valorMaterial: number;
   baseEtapa: Etapa;
 }
 
@@ -82,6 +87,9 @@ export const ProjectModal: React.FC<ProjectModalProps> = ({
   const [orcamentoTotalPrevisto, setOrcamentoTotalPrevisto] = useState('');
   const [laborCostInput, setLaborCostInput] = useState('');
   const [laborPctInput, setLaborPctInput] = useState('');
+  const [materialCostInput, setMaterialCostInput] = useState('');
+  const [materialPctInput, setMaterialPctInput] = useState('');
+  const [outrosCostInput, setOutrosCostInput] = useState('');
   const [dataInicio, setDataInicio] = useState(todayISO());
   const [dataPrevisaoFim, setDataPrevisaoFim] = useState(todayISO());
   const [capaUrl, setCapaUrl] = useState(COVER_IMAGE_URL);
@@ -92,13 +100,22 @@ export const ProjectModal: React.FC<ProjectModalProps> = ({
   useEffect(() => {
     if (!isOpen) return;
     if (mode === 'edit' && initialProject) {
-      const totalVal = Math.max(0, initialProject.orcamentoTotalPrevisto || 0);
-      const laborCost = Math.max(0, initialProject.custoEstimadoMaoDeObra || 0);
+      const summary = computeProjectLaborSummary(initialProject);
+      const totalVal = Math.max(0, summary.custoTotalDaObra || 0);
+      const laborCost = Math.max(0, summary.custoTotalMaoDeObra || 0);
+      const materialCost = Math.max(0, summary.custoTotalMateriais || 0);
+      const outrosCost = Math.max(0, summary.outrosCustosObra || 0);
       const laborPct =
-        typeof initialProject.percentualMaoDeObra === 'number'
-          ? initialProject.percentualMaoDeObra
-          : totalVal > 0 && laborCost > 0
-            ? roundTwo((laborCost / totalVal) * 100)
+        totalVal > 0 && laborCost > 0
+          ? roundTwo((laborCost / totalVal) * 100)
+          : typeof initialProject.percentualMaoDeObra === 'number'
+            ? initialProject.percentualMaoDeObra
+            : 0;
+      const materialPct =
+        totalVal > 0 && materialCost > 0
+          ? roundTwo((materialCost / totalVal) * 100)
+          : typeof initialProject.percentualMateriais === 'number'
+            ? initialProject.percentualMateriais
             : 0;
 
       setNome(initialProject.nome);
@@ -110,14 +127,27 @@ export const ProjectModal: React.FC<ProjectModalProps> = ({
       setAreaTotalPrevista(
         initialProject.areaTotalPrevista ? String(initialProject.areaTotalPrevista) : ''
       );
-      setOrcamentoTotalPrevisto(totalVal ? String(totalVal) : '');
+      setOrcamentoTotalPrevisto(totalVal ? String(roundTwo(totalVal)) : '');
       setLaborCostInput(laborCost ? String(roundTwo(laborCost)) : '');
       setLaborPctInput(laborPct ? String(roundTwo(laborPct)) : '');
+      setMaterialCostInput(materialCost ? String(roundTwo(materialCost)) : '');
+      setMaterialPctInput(materialPct ? String(roundTwo(materialPct)) : '');
+      setOutrosCostInput(outrosCost ? String(roundTwo(outrosCost)) : '');
       setDataInicio(initialProject.dataInicio);
       setDataPrevisaoFim(initialProject.dataPrevisaoFim);
       setCapaUrl(initialProject.capaUrl || COVER_IMAGE_URL);
 
       const mappedRows: EditableStageRow[] = initialProject.etapas.map((etp) => {
+        const moVal = roundTwo(
+          Math.max(
+            0,
+            etp.valorMaoDeObra ??
+              initialProject.viabilidadeConfig?.maoDeObraEtapaOrcada?.[etp.id] ??
+              0
+          )
+        );
+        const matVal = roundTwo(Math.max(0, etp.valorMaterial ?? 0));
+        const outrosEtp = roundTwo(Math.max(0, etp.valorOutrosCustos ?? 0));
         const derivedPct =
           typeof etp.percentualOrcamento === 'number'
             ? etp.percentualOrcamento
@@ -125,15 +155,23 @@ export const ProjectModal: React.FC<ProjectModalProps> = ({
               ? roundTwo((etp.valorOrcado / totalVal) * 100)
               : 0;
         const computedVal =
-          totalVal > 0 && derivedPct > 0
-            ? roundTwo((totalVal * derivedPct) / 100)
-            : etp.valorOrcado;
+          moVal + matVal + outrosEtp > 0 && etp.valorOrcado <= 0
+            ? roundTwo(moVal + matVal + outrosEtp)
+            : etp.valorOrcado > 0
+              ? roundTwo(etp.valorOrcado)
+              : totalVal > 0 && derivedPct > 0
+                ? roundTwo((totalVal * derivedPct) / 100)
+                : 0;
         return {
           id: etp.id,
           nome: etp.nome,
           pctInput: derivedPct > 0 ? String(roundTwo(derivedPct)) : '0',
           valorInput: computedVal > 0 ? String(roundTwo(computedVal)) : '0',
           valorOrcado: roundTwo(computedVal),
+          moInput: moVal > 0 ? String(moVal) : '',
+          valorMaoDeObra: moVal,
+          matInput: matVal > 0 ? String(matVal) : '',
+          valorMaterial: matVal,
           baseEtapa: etp,
         };
       });
@@ -154,6 +192,9 @@ export const ProjectModal: React.FC<ProjectModalProps> = ({
       setOrcamentoTotalPrevisto('');
       setLaborCostInput('');
       setLaborPctInput('');
+      setMaterialCostInput('');
+      setMaterialPctInput('');
+      setOutrosCostInput('');
       setDataInicio(start);
       setDataPrevisaoFim(end);
       setCapaUrl(COVER_IMAGE_URL);
@@ -166,6 +207,10 @@ export const ProjectModal: React.FC<ProjectModalProps> = ({
           pctInput: String(STANDARD_WEIGHT_BY_INDEX[idx] ?? 0),
           valorInput: '0',
           valorOrcado: 0,
+          moInput: '',
+          valorMaoDeObra: 0,
+          matInput: '',
+          valorMaterial: 0,
           baseEtapa: etp,
         }))
       );
@@ -193,33 +238,92 @@ export const ProjectModal: React.FC<ProjectModalProps> = ({
     return totalBudgetValue > 0 && c > 0 ? roundTwo((c / totalBudgetValue) * 100) : 0;
   }, [laborCostInput, laborPctInput, totalBudgetValue]);
 
+  const materialCostValue = useMemo(() => {
+    const c = parseNumericInput(materialCostInput);
+    if (c > 0) return c;
+    const p = parseNumericInput(materialPctInput);
+    return totalBudgetValue > 0 && p > 0 ? roundTwo((totalBudgetValue * p) / 100) : 0;
+  }, [materialCostInput, materialPctInput, totalBudgetValue]);
+
+  const materialPctValue = useMemo(() => {
+    const p = parseNumericInput(materialPctInput);
+    if (p > 0) return p;
+    const c = parseNumericInput(materialCostInput);
+    return totalBudgetValue > 0 && c > 0 ? roundTwo((c / totalBudgetValue) * 100) : 0;
+  }, [materialCostInput, materialPctInput, totalBudgetValue]);
+
+  const outrosCostValue = useMemo(
+    () => parseNumericInput(outrosCostInput),
+    [outrosCostInput]
+  );
+
   const stageTotals = useMemo(() => {
     let totalPct = 0;
     let totalValue = 0;
+    let totalMo = 0;
+    let totalMat = 0;
     stageRows.forEach((row) => {
       const pct = parseNumericInput(row.pctInput);
       totalPct += pct;
       totalValue += row.valorOrcado;
+      totalMo += row.valorMaoDeObra;
+      totalMat += row.valorMaterial;
     });
     return {
       totalPct: roundTwo(totalPct),
       totalValue: roundTwo(totalValue),
+      totalMo: roundTwo(totalMo),
+      totalMat: roundTwo(totalMat),
       remainingPct: roundTwo(100 - totalPct),
       remainingValue: roundTwo(totalBudgetValue - totalValue),
     };
   }, [stageRows, totalBudgetValue]);
 
+  const syncTotalsFromComponents = (nextLabor: number, nextMat: number, nextOutros: number) => {
+    const hasCombinedBreakdown =
+      (nextLabor > 0 && nextMat > 0) ||
+      nextOutros > 0 ||
+      nextLabor + nextMat + nextOutros > totalBudgetValue;
+    if (!hasCombinedBreakdown) return;
+
+    const nextTotal = roundTwo(nextLabor + nextMat + nextOutros);
+    setOrcamentoTotalPrevisto(nextTotal > 0 ? String(nextTotal) : '');
+    if (nextTotal > 0) {
+      setLaborPctInput(nextLabor > 0 ? String(roundTwo((nextLabor / nextTotal) * 100)) : '0');
+      setMaterialPctInput(nextMat > 0 ? String(roundTwo((nextMat / nextTotal) * 100)) : '0');
+    }
+    setStageRows((prev) =>
+      prev.map((row) => {
+        const hasExplicitStage = row.valorMaoDeObra > 0 || row.valorMaterial > 0;
+        if (hasExplicitStage) {
+          const pct = nextTotal > 0 ? roundTwo((row.valorOrcado / nextTotal) * 100) : 0;
+          return { ...row, pctInput: String(pct) };
+        }
+        const pct = parseNumericInput(row.pctInput);
+        const nextVal = nextTotal > 0 ? roundTwo((nextTotal * pct) / 100) : 0;
+        return { ...row, valorOrcado: nextVal, valorInput: String(nextVal) };
+      })
+    );
+  };
+
   const handleTotalBudgetChange = (raw: string) => {
     setOrcamentoTotalPrevisto(raw);
     const nextTotal = parseNumericInput(raw);
 
-    // Sync labor cost if labor % is set, else recompute labor %
     const currentLaborPct = parseNumericInput(laborPctInput);
     const currentLaborCost = parseNumericInput(laborCostInput);
     if (currentLaborPct > 0) {
       setLaborCostInput(nextTotal > 0 ? String(roundTwo((nextTotal * currentLaborPct) / 100)) : '');
     } else if (currentLaborCost > 0 && nextTotal > 0) {
       setLaborPctInput(String(roundTwo((currentLaborCost / nextTotal) * 100)));
+    }
+
+    const currentMatPct = parseNumericInput(materialPctInput);
+    const currentMatCost = parseNumericInput(materialCostInput);
+    if (currentMatPct > 0) {
+      setMaterialCostInput(nextTotal > 0 ? String(roundTwo((nextTotal * currentMatPct) / 100)) : '');
+    } else if (currentMatCost > 0 && nextTotal > 0) {
+      setMaterialPctInput(String(roundTwo((currentMatCost / nextTotal) * 100)));
     }
 
     setStageRows((prev) =>
@@ -238,9 +342,12 @@ export const ProjectModal: React.FC<ProjectModalProps> = ({
   const handleLaborCostChange = (raw: string) => {
     setLaborCostInput(raw);
     const nextCost = parseNumericInput(raw);
+    const nextMat = parseNumericInput(materialCostInput);
+    const nextOutros = parseNumericInput(outrosCostInput);
     if (totalBudgetValue > 0) {
       setLaborPctInput(nextCost > 0 ? String(roundTwo((nextCost / totalBudgetValue) * 100)) : '0');
     }
+    syncTotalsFromComponents(nextCost, nextMat, nextOutros);
   };
 
   const handleLaborPctChange = (raw: string) => {
@@ -249,6 +356,33 @@ export const ProjectModal: React.FC<ProjectModalProps> = ({
     if (totalBudgetValue > 0) {
       setLaborCostInput(nextPct > 0 ? String(roundTwo((totalBudgetValue * nextPct) / 100)) : '0');
     }
+  };
+
+  const handleMaterialCostChange = (raw: string) => {
+    setMaterialCostInput(raw);
+    const nextMat = parseNumericInput(raw);
+    const nextLabor = parseNumericInput(laborCostInput);
+    const nextOutros = parseNumericInput(outrosCostInput);
+    if (totalBudgetValue > 0) {
+      setMaterialPctInput(nextMat > 0 ? String(roundTwo((nextMat / totalBudgetValue) * 100)) : '0');
+    }
+    syncTotalsFromComponents(nextLabor, nextMat, nextOutros);
+  };
+
+  const handleMaterialPctChange = (raw: string) => {
+    setMaterialPctInput(raw);
+    const nextPct = parseNumericInput(raw);
+    if (totalBudgetValue > 0) {
+      setMaterialCostInput(nextPct > 0 ? String(roundTwo((totalBudgetValue * nextPct) / 100)) : '0');
+    }
+  };
+
+  const handleOutrosCostChange = (raw: string) => {
+    setOutrosCostInput(raw);
+    const nextOutros = parseNumericInput(raw);
+    const nextLabor = parseNumericInput(laborCostInput);
+    const nextMat = parseNumericInput(materialCostInput);
+    syncTotalsFromComponents(nextLabor, nextMat, nextOutros);
   };
 
   const handleStageNameChange = (id: string, nome: string) => {
@@ -285,6 +419,70 @@ export const ProjectModal: React.FC<ProjectModalProps> = ({
         };
       })
     );
+  };
+
+  const syncProjectFromStageCosts = (nextRows: EditableStageRow[]) => {
+    const sumMo = roundTwo(nextRows.reduce((s, r) => s + r.valorMaoDeObra, 0));
+    const sumMat = roundTwo(nextRows.reduce((s, r) => s + r.valorMaterial, 0));
+    const sumTotalStages = roundTwo(nextRows.reduce((s, r) => s + r.valorOrcado, 0));
+    const outros = parseNumericInput(outrosCostInput);
+
+    if (sumMo > 0) setLaborCostInput(String(sumMo));
+    if (sumMat > 0) setMaterialCostInput(String(sumMat));
+
+    const effectiveTotal =
+      sumMo > 0 || sumMat > 0
+        ? Math.max(roundTwo(sumMo + sumMat + outros), sumTotalStages)
+        : totalBudgetValue;
+
+    if (effectiveTotal > 0 && (sumMo > 0 || sumMat > 0)) {
+      setOrcamentoTotalPrevisto(String(effectiveTotal));
+      if (sumMo > 0) setLaborPctInput(String(roundTwo((sumMo / effectiveTotal) * 100)));
+      if (sumMat > 0) setMaterialPctInput(String(roundTwo((sumMat / effectiveTotal) * 100)));
+      return nextRows.map((r) => ({
+        ...r,
+        pctInput: String(roundTwo((r.valorOrcado / effectiveTotal) * 100)),
+      }));
+    }
+    return nextRows;
+  };
+
+  const handleStageMoChange = (id: string, raw: string) => {
+    const moVal = parseNumericInput(raw);
+    setStageRows((prev) => {
+      const updated = prev.map((row) => {
+        if (row.id !== id) return row;
+        const nextTotal = roundTwo(moVal + row.valorMaterial + Math.max(0, row.baseEtapa.valorOutrosCustos || 0));
+        const finalVal = nextTotal > 0 ? nextTotal : row.valorOrcado;
+        return {
+          ...row,
+          moInput: raw,
+          valorMaoDeObra: moVal,
+          valorOrcado: finalVal,
+          valorInput: String(finalVal),
+        };
+      });
+      return syncProjectFromStageCosts(updated);
+    });
+  };
+
+  const handleStageMatChange = (id: string, raw: string) => {
+    const matVal = parseNumericInput(raw);
+    setStageRows((prev) => {
+      const updated = prev.map((row) => {
+        if (row.id !== id) return row;
+        const nextTotal = roundTwo(row.valorMaoDeObra + matVal + Math.max(0, row.baseEtapa.valorOutrosCustos || 0));
+        const finalVal = nextTotal > 0 ? nextTotal : row.valorOrcado;
+        return {
+          ...row,
+          matInput: raw,
+          valorMaterial: matVal,
+          valorOrcado: finalVal,
+          valorInput: String(finalVal),
+        };
+      });
+      return syncProjectFromStageCosts(updated);
+    });
   };
 
   const handleDeleteStageRow = (id: string) => {
@@ -365,6 +563,10 @@ export const ProjectModal: React.FC<ProjectModalProps> = ({
         pctInput: '0',
         valorInput: '0',
         valorOrcado: 0,
+        moInput: '',
+        valorMaoDeObra: 0,
+        matInput: '',
+        valorMaterial: 0,
         baseEtapa: newEtapa,
       },
     ]);
@@ -391,13 +593,24 @@ export const ProjectModal: React.FC<ProjectModalProps> = ({
     const updatedEtapas: Etapa[] = stageRows.map((row) => {
       const pct = roundTwo(parseNumericInput(row.pctInput));
       const val = roundTwo(row.valorOrcado);
+      const moVal = roundTwo(row.valorMaoDeObra);
+      const matVal = roundTwo(row.valorMaterial);
+      const outrosStage = roundTwo(Math.max(0, row.baseEtapa.valorOutrosCustos || 0));
       return {
         ...row.baseEtapa,
         nome: row.nome.trim() || row.baseEtapa.nome,
         percentualOrcamento: pct,
         valorOrcado: val,
+        valorMaoDeObra: moVal > 0 ? moVal : undefined,
+        valorMaterial: matVal > 0 ? matVal : undefined,
+        valorOutrosCustos: outrosStage > 0 ? outrosStage : undefined,
       };
     });
+
+    const effectiveTotal =
+      totalBudgetValue > 0
+        ? totalBudgetValue
+        : roundTwo(laborCostValue + materialCostValue + outrosCostValue);
 
     onSave({
       nome: nome.trim() || 'Nova Obra',
@@ -407,9 +620,12 @@ export const ProjectModal: React.FC<ProjectModalProps> = ({
       mestreWhatsapp: mestreWhatsapp.trim(),
       responsavelTecnico: responsavelTecnico.trim(),
       areaTotalPrevista: Math.max(0, Number(areaTotalPrevista) || 0),
-      orcamentoTotalPrevisto: totalBudgetValue,
+      orcamentoTotalPrevisto: effectiveTotal,
       custoEstimadoMaoDeObra: roundTwo(laborCostValue),
       percentualMaoDeObra: roundTwo(laborPctValue),
+      custoEstimadoMateriais: roundTwo(materialCostValue),
+      percentualMateriais: roundTwo(materialPctValue),
+      outrosCustosPrevistos: roundTwo(outrosCostValue),
       dataInicio,
       dataPrevisaoFim,
       capaUrl: capaUrl || COVER_IMAGE_URL,
@@ -461,6 +677,9 @@ export const ProjectModal: React.FC<ProjectModalProps> = ({
                 <p className="mt-1.5 font-mono text-base font-bold text-slate-900 tabular-nums">
                   {formatCurrency(totalBudgetValue)}
                 </p>
+                <p className="mt-0.5 text-[11px] font-medium text-slate-500">
+                  MO + Materiais + Custos
+                </p>
               </div>
 
               <div className="rounded-xl border border-blue-200 bg-blue-50 p-3.5">
@@ -472,7 +691,20 @@ export const ProjectModal: React.FC<ProjectModalProps> = ({
                   {formatCurrency(laborCostValue)}
                 </p>
                 <p className="mt-0.5 font-mono text-[11px] font-semibold text-blue-700 tabular-nums">
-                  {formatNumber(laborPctValue, 1)}% do valor total
+                  {formatNumber(laborPctValue, 1)}% do custo total
+                </p>
+              </div>
+
+              <div className="rounded-xl border border-slate-200 bg-slate-50 p-3.5">
+                <div className="flex items-center gap-1.5 text-xs font-semibold text-slate-700">
+                  <Layers className="h-3.5 w-3.5 text-blue-700 shrink-0" />
+                  <span>Custo Total de Materiais</span>
+                </div>
+                <p className="mt-1.5 font-mono text-base font-bold text-slate-900 tabular-nums">
+                  {formatCurrency(materialCostValue)}
+                </p>
+                <p className="mt-0.5 font-mono text-[11px] font-semibold text-slate-600 tabular-nums">
+                  {formatNumber(materialPctValue, 1)}% do custo total
                 </p>
               </div>
 
@@ -485,44 +717,31 @@ export const ProjectModal: React.FC<ProjectModalProps> = ({
                       : 'border-slate-200 bg-slate-50'
                 }`}
               >
-                <div className="flex items-center gap-1.5 text-xs font-semibold text-slate-700">
-                  <Layers className="h-3.5 w-3.5 text-blue-700 shrink-0" />
-                  <span>Etapas Alocadas ({stageRows.length})</span>
-                </div>
-                <p className="mt-1.5 font-mono text-base font-bold text-slate-900 tabular-nums">
-                  {formatNumber(stageTotals.totalPct, 2)}%
-                </p>
-                <p className="mt-0.5 font-mono text-[11px] font-semibold text-slate-700 tabular-nums">
-                  {formatCurrency(stageTotals.totalValue)}
-                </p>
-              </div>
-
-              <div className="rounded-xl border border-slate-200 bg-slate-50 p-3.5">
                 <div className="flex items-center gap-1.5 text-xs font-semibold text-slate-600">
                   {isAllocatedExact ? (
                     <CheckCircle2 className="h-3.5 w-3.5 text-emerald-700 shrink-0" />
                   ) : (
                     <Calculator className="h-3.5 w-3.5 text-slate-500 shrink-0" />
                   )}
-                  <span>{isOverAllocated ? 'Excedente das Etapas' : 'Saldo a Distribuir'}</span>
+                  <span>Etapas ({stageRows.length}) · {isOverAllocated ? 'Excedente' : 'Saldo'}</span>
                 </div>
+                <p className="mt-1.5 font-mono text-base font-bold text-slate-900 tabular-nums">
+                  {formatNumber(stageTotals.totalPct, 1)}% ({formatCurrency(stageTotals.totalValue)})
+                </p>
                 <p
-                  className={`mt-1.5 font-mono text-base font-bold tabular-nums ${
+                  className={`mt-0.5 font-mono text-[11px] font-medium tabular-nums ${
                     isOverAllocated
                       ? 'text-red-700'
                       : isAllocatedExact
                         ? 'text-emerald-700'
-                        : 'text-slate-900'
+                        : 'text-slate-600'
                   }`}
                 >
-                  {formatCurrency(Math.abs(stageTotals.remainingValue))}
-                </p>
-                <p className="mt-0.5 font-mono text-[11px] font-medium text-slate-600 tabular-nums">
                   {isAllocatedExact
-                    ? '100% fechado no orçamento'
+                    ? '100% fechado no custo total'
                     : isOverAllocated
-                      ? `+${formatNumber(Math.abs(stageTotals.remainingPct), 2)}% acima de 100%`
-                      : `${formatNumber(stageTotals.remainingPct, 2)}% disponível`}
+                      ? `+${formatCurrency(Math.abs(stageTotals.remainingValue))} acima`
+                      : `Restam ${formatCurrency(Math.max(0, stageTotals.remainingValue))}`}
                 </p>
               </div>
             </section>
@@ -625,14 +844,14 @@ export const ProjectModal: React.FC<ProjectModalProps> = ({
                     min="0"
                     value={laborCostInput}
                     onChange={(e) => handleLaborCostChange(e.target.value)}
-                    placeholder="Ex: 320000"
+                    placeholder="Ex: 230000"
                     className="w-full rounded-lg border border-slate-200 px-3 py-2 text-sm tabular-nums focus:border-blue-600 focus:outline-none"
                   />
                 </div>
 
                 <div>
                   <label className="mb-1 block text-xs font-semibold text-slate-700">
-                    % Mão de Obra sobre o Valor Total
+                    % Mão de Obra sobre o Custo Total
                   </label>
                   <div className="relative">
                     <input
@@ -642,11 +861,61 @@ export const ProjectModal: React.FC<ProjectModalProps> = ({
                       max="100"
                       value={laborPctInput}
                       onChange={(e) => handleLaborPctChange(e.target.value)}
-                      placeholder="Ex: 35"
+                      placeholder="Ex: 27"
                       className="w-full rounded-lg border border-slate-200 pl-3 pr-9 py-2 text-sm tabular-nums focus:border-blue-600 focus:outline-none"
                     />
                     <Percent className="pointer-events-none absolute right-3 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-slate-400" />
                   </div>
+                </div>
+
+                {/* Custo Total de Materiais */}
+                <div>
+                  <label className="mb-1 block text-xs font-semibold text-slate-700">
+                    Custo Total de Materiais (R$)
+                  </label>
+                  <input
+                    type="number"
+                    step="0.01"
+                    min="0"
+                    value={materialCostInput}
+                    onChange={(e) => handleMaterialCostChange(e.target.value)}
+                    placeholder="Ex: 520000"
+                    className="w-full rounded-lg border border-slate-200 px-3 py-2 text-sm tabular-nums focus:border-blue-600 focus:outline-none"
+                  />
+                </div>
+
+                <div>
+                  <label className="mb-1 block text-xs font-semibold text-slate-700">
+                    % Materiais sobre o Custo Total
+                  </label>
+                  <div className="relative">
+                    <input
+                      type="number"
+                      step="0.01"
+                      min="0"
+                      max="100"
+                      value={materialPctInput}
+                      onChange={(e) => handleMaterialPctChange(e.target.value)}
+                      placeholder="Ex: 61"
+                      className="w-full rounded-lg border border-slate-200 pl-3 pr-9 py-2 text-sm tabular-nums focus:border-blue-600 focus:outline-none"
+                    />
+                    <Percent className="pointer-events-none absolute right-3 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-slate-400" />
+                  </div>
+                </div>
+
+                <div className="sm:col-span-2">
+                  <label className="mb-1 block text-xs font-semibold text-slate-700">
+                    Outros Custos Previstos (Taxas, Projetos, Administração — R$)
+                  </label>
+                  <input
+                    type="number"
+                    step="0.01"
+                    min="0"
+                    value={outrosCostInput}
+                    onChange={(e) => handleOutrosCostChange(e.target.value)}
+                    placeholder="Ex: 100000"
+                    className="w-full rounded-lg border border-slate-200 px-3 py-2 text-sm tabular-nums focus:border-blue-600 focus:outline-none"
+                  />
                 </div>
 
                 <div>
@@ -771,13 +1040,19 @@ export const ProjectModal: React.FC<ProjectModalProps> = ({
                     <thead>
                       <tr className="border-b border-slate-200 bg-slate-50 text-slate-700">
                         <th className="px-3.5 py-2.5 font-semibold">Etapa da Obra</th>
+                        <th className="w-24 px-2.5 py-2.5 font-semibold text-right">
+                          % Total
+                        </th>
+                        <th className="w-32 px-2.5 py-2.5 font-semibold text-right">
+                          Mão de Obra (R$)
+                        </th>
+                        <th className="w-32 px-2.5 py-2.5 font-semibold text-right">
+                          Material (R$)
+                        </th>
+                        <th className="w-36 px-2.5 py-2.5 font-semibold text-right">
+                          Total Etapa (R$)
+                        </th>
                         <th className="w-32 px-3 py-2.5 font-semibold text-right">
-                          % do Total
-                        </th>
-                        <th className="w-40 px-3 py-2.5 font-semibold text-right">
-                          Valor Referente (R$)
-                        </th>
-                        <th className="w-36 px-3 py-2.5 font-semibold text-right">
                           Ações
                         </th>
                       </tr>
@@ -809,7 +1084,7 @@ export const ProjectModal: React.FC<ProjectModalProps> = ({
                               ) : (
                                 <>
                                   <p className="font-medium text-slate-900">{row.nome}</p>
-                                  <div className="mt-1 h-1.5 w-full max-w-[220px] overflow-hidden rounded-full bg-slate-100">
+                                  <div className="mt-1 h-1.5 w-full max-w-[200px] overflow-hidden rounded-full bg-slate-100">
                                     <div
                                       className="h-full rounded-full bg-blue-700 transition-all"
                                       style={{ width: `${Math.min(100, Math.max(0, pct))}%` }}
@@ -819,7 +1094,7 @@ export const ProjectModal: React.FC<ProjectModalProps> = ({
                               )}
                             </td>
 
-                            <td className="px-3 py-2.5 text-right">
+                            <td className="px-2.5 py-2.5 text-right">
                               {isEditingRow ? (
                                 <div className="inline-flex items-center justify-end gap-1">
                                   <input
@@ -836,7 +1111,7 @@ export const ProjectModal: React.FC<ProjectModalProps> = ({
                                         setEditingStageId(null);
                                       }
                                     }}
-                                    className="w-20 rounded-lg border border-blue-200 bg-white px-2 py-1.5 text-right font-mono text-xs font-semibold tabular-nums focus:border-blue-600 focus:outline-none"
+                                    className="w-16 rounded-lg border border-blue-200 bg-white px-2 py-1.5 text-right font-mono text-xs font-semibold tabular-nums focus:border-blue-600 focus:outline-none"
                                   />
                                   <span className="font-mono text-xs font-semibold text-slate-600">
                                     %
@@ -849,7 +1124,57 @@ export const ProjectModal: React.FC<ProjectModalProps> = ({
                               )}
                             </td>
 
-                            <td className="px-3 py-2.5 text-right">
+                            <td className="px-2.5 py-2.5 text-right">
+                              {isEditingRow ? (
+                                <input
+                                  type="number"
+                                  step="0.01"
+                                  min="0"
+                                  aria-label={`Mão de obra da etapa ${row.nome}`}
+                                  value={row.moInput}
+                                  onChange={(e) => handleStageMoChange(row.id, e.target.value)}
+                                  onKeyDown={(e) => {
+                                    if (e.key === 'Enter') {
+                                      e.preventDefault();
+                                      setEditingStageId(null);
+                                    }
+                                  }}
+                                  placeholder="0,00"
+                                  className="w-28 rounded-lg border border-blue-200 bg-white px-2 py-1.5 text-right font-mono text-xs font-semibold tabular-nums focus:border-blue-600 focus:outline-none"
+                                />
+                              ) : (
+                                <span className="font-mono text-xs font-medium text-blue-700 tabular-nums">
+                                  {row.valorMaoDeObra > 0 ? formatCurrency(row.valorMaoDeObra) : '—'}
+                                </span>
+                              )}
+                            </td>
+
+                            <td className="px-2.5 py-2.5 text-right">
+                              {isEditingRow ? (
+                                <input
+                                  type="number"
+                                  step="0.01"
+                                  min="0"
+                                  aria-label={`Material da etapa ${row.nome}`}
+                                  value={row.matInput}
+                                  onChange={(e) => handleStageMatChange(row.id, e.target.value)}
+                                  onKeyDown={(e) => {
+                                    if (e.key === 'Enter') {
+                                      e.preventDefault();
+                                      setEditingStageId(null);
+                                    }
+                                  }}
+                                  placeholder="0,00"
+                                  className="w-28 rounded-lg border border-blue-200 bg-white px-2 py-1.5 text-right font-mono text-xs font-semibold tabular-nums focus:border-blue-600 focus:outline-none"
+                                />
+                              ) : (
+                                <span className="font-mono text-xs font-medium text-slate-700 tabular-nums">
+                                  {row.valorMaterial > 0 ? formatCurrency(row.valorMaterial) : '—'}
+                                </span>
+                              )}
+                            </td>
+
+                            <td className="px-2.5 py-2.5 text-right">
                               {isEditingRow ? (
                                 <input
                                   type="number"
@@ -865,7 +1190,7 @@ export const ProjectModal: React.FC<ProjectModalProps> = ({
                                     }
                                   }}
                                   placeholder="0,00"
-                                  className="w-32 rounded-lg border border-blue-200 bg-white px-2.5 py-1.5 text-right font-mono text-xs font-semibold tabular-nums focus:border-blue-600 focus:outline-none"
+                                  className="w-28 rounded-lg border border-blue-200 bg-white px-2 py-1.5 text-right font-mono text-xs font-semibold tabular-nums focus:border-blue-600 focus:outline-none"
                                 />
                               ) : (
                                 <span className="font-mono text-xs font-bold text-slate-900 tabular-nums">
@@ -891,7 +1216,7 @@ export const ProjectModal: React.FC<ProjectModalProps> = ({
                                     type="button"
                                     onClick={() => setEditingStageId(row.id)}
                                     className="inline-flex items-center gap-1 rounded-lg border border-slate-200 bg-white px-2.5 py-1.5 text-[11px] font-semibold text-slate-700 hover:bg-slate-50 whitespace-nowrap"
-                                    title="Modificar manualmente % e valor da etapa"
+                                    title="Modificar manualmente %, MO, material e total da etapa"
                                   >
                                     <Pencil className="h-3 w-3 text-blue-700" />
                                     Modificar
@@ -916,14 +1241,9 @@ export const ProjectModal: React.FC<ProjectModalProps> = ({
                       <tr className="border-t-2 border-slate-200 bg-slate-50 font-semibold text-slate-900">
                         <td className="px-3.5 py-3">
                           Total Distribuído nas Etapas
-                          {totalBudgetValue === 0 && (
-                            <span className="ml-2 text-[11px] font-normal text-slate-500">
-                              (Informe o Valor Total da Obra acima ou clique em Modificar para apontar valores)
-                            </span>
-                          )}
                         </td>
                         <td
-                          className={`px-3 py-3 text-right font-mono tabular-nums ${
+                          className={`px-2.5 py-3 text-right font-mono tabular-nums ${
                             isOverAllocated
                               ? 'text-red-700'
                               : isAllocatedExact
@@ -933,7 +1253,13 @@ export const ProjectModal: React.FC<ProjectModalProps> = ({
                         >
                           {formatNumber(stageTotals.totalPct, 2)}%
                         </td>
-                        <td className="px-3 py-3 text-right font-mono tabular-nums">
+                        <td className="px-2.5 py-3 text-right font-mono text-blue-700 tabular-nums">
+                          {formatCurrency(stageTotals.totalMo)}
+                        </td>
+                        <td className="px-2.5 py-3 text-right font-mono text-slate-700 tabular-nums">
+                          {formatCurrency(stageTotals.totalMat)}
+                        </td>
+                        <td className="px-2.5 py-3 text-right font-mono tabular-nums">
                           {formatCurrency(stageTotals.totalValue)}
                         </td>
                         <td className="px-3 py-3" />

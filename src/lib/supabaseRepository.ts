@@ -28,6 +28,7 @@ export interface SupabaseHealthResult {
   multiUserReady: boolean;
   schemaVersion: SupabaseSchemaVersion;
   workspaceInitialized: boolean;
+  hasGestorPassword: boolean;
   obrasCount: number;
   syncVersion?: number;
   missingTables: string[];
@@ -145,6 +146,7 @@ export async function checkSupabaseHealth(): Promise<SupabaseHealthResult> {
       multiUserReady: false,
       schemaVersion: 'missing',
       workspaceInitialized: false,
+      hasGestorPassword: false,
       obrasCount: 0,
       missingTables: ['workspace_state', 'obras'],
       error: 'Variáveis VITE_SUPABASE_URL e VITE_SUPABASE_ANON_KEY não configuradas.',
@@ -162,6 +164,7 @@ export async function checkSupabaseHealth(): Promise<SupabaseHealthResult> {
         ok?: boolean;
         schema_version?: string;
         workspace_initialized?: boolean;
+        has_gestor_password?: boolean;
         obras_count?: number;
         sync_version?: number;
       };
@@ -173,6 +176,7 @@ export async function checkSupabaseHealth(): Promise<SupabaseHealthResult> {
         multiUserReady: true,
         schemaVersion: 'v2_multiuser',
         workspaceInitialized: Boolean(info.workspace_initialized),
+        hasGestorPassword: Boolean(info.has_gestor_password),
         obrasCount: Number(info.obras_count) || 0,
         syncVersion: typeof info.sync_version === 'number' ? info.sync_version : undefined,
         missingTables: [],
@@ -206,6 +210,7 @@ export async function checkSupabaseHealth(): Promise<SupabaseHealthResult> {
       multiUserReady: false,
       schemaVersion,
       workspaceInitialized: false,
+      hasGestorPassword: false,
       obrasCount: 0,
       missingTables,
       error:
@@ -224,6 +229,7 @@ export async function checkSupabaseHealth(): Promise<SupabaseHealthResult> {
       multiUserReady: false,
       schemaVersion: 'missing',
       workspaceInitialized: false,
+      hasGestorPassword: false,
       obrasCount: 0,
       missingTables: [],
       error: err instanceof Error ? err.message : 'Erro ao conectar ao Supabase.',

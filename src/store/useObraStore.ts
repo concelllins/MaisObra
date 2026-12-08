@@ -31,6 +31,7 @@ import {
   VisitanteEnvioItem,
 } from '../types';
 import { todayISO } from '../utils/format';
+import { computeProjectFinancialSummary, roundTwo } from '../utils/viability';
 import { configuredSupabaseUrl, isSupabaseConfigured, supabase } from '../lib/supabase';
 import {
   changeOwnPasswordInSupabase,
@@ -292,8 +293,151 @@ export function createDefaultViabilidadeConfig(): ViabilidadeConfig {
     maoDeObraEtapaOrcada: {},
     maoDeObraEtapaPrevista: {},
     maoDeObraEtapaPaga: {},
+    materialEtapaEfetivo: {},
     outrosCustosEtapaPrevisto: {},
     margemMinimaViavelPct: 15,
+  };
+}
+
+function syncProjectTotalsFromStages(
+  prevProject: ObraProject,
+  nextEtapas: Etapa[],
+  nextViabilidadeConfig?: ViabilidadeConfig
+): ObraProject {
+  const cfg = nextViabilidadeConfig ?? prevProject.viabilidadeConfig ?? createDefaultViabilidadeConfig();
+  const explicitMoMap = cfg.maoDeObraEtapaOrcada || {};
+
+  const getStageValues = (e: Etapa, useExplicitMap: boolean) => {
+    const mo =
+      typeof e.valorMaoDeObra === 'number'
+        ? Math.max(0, roundTwo(e.valorMaoDeObra))
+        : useExplicitMap && typeof explicitMoMap[e.id] === 'number'
+          ? Math.max(0, roundTwo(explicitMoMap[e.id]))
+          : 0;
+    const mat =
+      typeof e.valorMaterial === 'number'
+        ? Math.max(0, roundTwo(e.valorMaterial))
+        : typeof e.valorMaoDeObra === 'number' && e.valorMaoDeObra > 0
+          ? Math.max(0, roundTwo((e.valorOrcado || 0) - mo))
+          : 0;
+    const outros =
+      typeof e.valorOutrosCustos === 'number'
+        ? Math.max(0, roundTwo(e.valorOutrosCustos))
+        : typeof e.valorMaoDeObra === 'number' || typeof e.valorMaterial === 'number'
+          ? Math.max(0, roundTwo((e.valorOrcado || 0) - mo - mat))
+          : 0;
+    const total = roundTwo(Math.max(0, e.valorOrcado || 0, mo + mat + outros));
+    return { mo, mat, outros, total };
+  };
+
+  let prevSumStageTotals = 0;
+  let prevSumStageOutros = 0;
+  (prevProject.etapas || []).forEach((e) => {
+    const v = getStageValues(e, false);
+    prevSumStageTotals += v.total;
+    prevSumStageOutros += v.outros;
+  });
+
+  let sumMo = 0;
+  let sumMat = 0;
+  let sumStageOutros = 0;
+  let sumStageTotals = 0;
+  nextEtapas.forEach((e) => {
+    const v = getStageValues(e, true);
+    sumMo += v.mo;
+    sumMat += v.mat;
+    sumStageOutros += v.outros;
+    sumStageTotals += v.total;
+  });
+
+  sumMo = roundTwo(sumMo);
+  sumMat = roundTwo(sumMat);
+  sumStageOutros = roundTwo(sumStageOutros);
+  sumStageTotals = roundTwo(sumStageTotals);
+
+  const hasAnyStageMo = nextEtapas.some(
+    (e) =>
+      typeof explicitMoMap[e.id] === 'number' ||
+      (typeof e.valorMaoDeObra === 'number' && e.valorMaoDeObra > 0)
+  );
+  const hasAnyStageMat = nextEtapas.some(
+    (e) =>
+      (typeof e.valorMaterial === 'number' && e.valorMaterial > 0) ||
+      (typeof e.valorMaoDeObra === 'number' &&
+        e.valorMaoDeObra > 0 &&
+        (e.valorOrcado || 0) > e.valorMaoDeObra)
+  );
+  const hasAnyStageOutros = nextEtapas.some(
+    (e) => typeof e.valorOutrosCustos === 'number'
+  );
+
+  const unallocatedGlobalOutros = Math.max(
+    0,
+    roundTwo((prevProject.outrosCustosPrevistos || 0) - prevSumStageOutros)
+  );
+
+  const nextMoCost = hasAnyStageMo ? sumMo : prevProject.custoEstimadoMaoDeObra;
+  const nextMatCost = hasAnyStageMat ? sumMat : prevProject.custoEstimadoMateriais;
+  const nextOutrosCost =
+    hasAnyStageOutros || sumStageOutros > 0
+      ? roundTwo(sumStageOutros + unallocatedGlobalOutros)
+      : prevProject.outrosCustosPrevistos;
+
+  const prevAlignedWithStages =
+    prevSumStageTotals > 0 &&
+    Math.abs((prevProject.orcamentoTotalPrevisto || 0) - (prevSumStageTotals + unallocatedGlobalOutros)) < 1;
+
+  const minFromComponents = roundTwo(
+    (nextMoCost || 0) + (nextMatCost || 0) + Math.max(0, nextOutrosCost || 0)
+  );
+  const stagesWithGlobalOutros = roundTwo(
+    Math.max(sumStageTotals, sumMo + sumMat + sumStageOutros) + unallocatedGlobalOutros
+  );
+
+  const nextTotalBudget =
+    (prevProject.orcamentoTotalPrevisto || 0) <= 0 || prevAlignedWithStages
+      ? roundTwo(Math.max(stagesWithGlobalOutros, minFromComponents))
+      : roundTwo(
+          Math.max(
+            prevProject.orcamentoTotalPrevisto || 0,
+            stagesWithGlobalOutros,
+            minFromComponents
+          )
+        );
+
+  const syncedEtapas =
+    nextTotalBudget > 0 && sumStageTotals > 0
+      ? nextEtapas.map((e) => {
+          const v = getStageValues(e, true);
+          return {
+            ...e,
+            percentualOrcamento: v.total > 0 ? roundTwo((v.total / nextTotalBudget) * 100) : 0,
+          };
+        })
+      : nextEtapas;
+
+  const nextMoPct =
+    nextTotalBudget > 0 && typeof nextMoCost === 'number'
+      ? roundTwo((nextMoCost / nextTotalBudget) * 100)
+      : prevProject.percentualMaoDeObra;
+  const nextMatPct =
+    nextTotalBudget > 0 && typeof nextMatCost === 'number'
+      ? roundTwo((nextMatCost / nextTotalBudget) * 100)
+      : prevProject.percentualMateriais;
+
+  return {
+    ...prevProject,
+    etapas: syncedEtapas,
+    orcamentoTotalPrevisto: nextTotalBudget,
+    custoEstimadoMaoDeObra: nextMoCost,
+    percentualMaoDeObra: nextMoPct,
+    custoEstimadoMateriais: nextMatCost,
+    percentualMateriais: nextMatPct,
+    outrosCustosPrevistos: nextOutrosCost,
+    viabilidadeConfig: {
+      ...cfg,
+      ...(hasAnyStageMo && typeof nextMoCost === 'number' ? { maoDeObraTotalOrcada: nextMoCost } : {}),
+    },
   };
 }
 
@@ -441,6 +585,7 @@ function loadInitialState(): PersistedState {
                   maoDeObraEtapaOrcada: { ...(proj.viabilidadeConfig?.maoDeObraEtapaOrcada || {}) },
                   maoDeObraEtapaPrevista: { ...(proj.viabilidadeConfig?.maoDeObraEtapaPrevista || {}) },
                   maoDeObraEtapaPaga: { ...(proj.viabilidadeConfig?.maoDeObraEtapaPaga || {}) },
+                  materialEtapaEfetivo: { ...(proj.viabilidadeConfig?.materialEtapaEfetivo || {}) },
                   outrosCustosEtapaPrevisto: { ...(proj.viabilidadeConfig?.outrosCustosEtapaPrevisto || {}) },
                 },
                 visitanteEmpresa: {
@@ -570,6 +715,7 @@ function mergeRemoteSnapshot(
         maoDeObraEtapaOrcada: { ...(proj.viabilidadeConfig?.maoDeObraEtapaOrcada || {}) },
         maoDeObraEtapaPrevista: { ...(proj.viabilidadeConfig?.maoDeObraEtapaPrevista || {}) },
         maoDeObraEtapaPaga: { ...(proj.viabilidadeConfig?.maoDeObraEtapaPaga || {}) },
+        materialEtapaEfetivo: { ...(proj.viabilidadeConfig?.materialEtapaEfetivo || {}) },
         outrosCustosEtapaPrevisto: { ...(proj.viabilidadeConfig?.outrosCustosEtapaPrevisto || {}) },
       },
       visitanteEmpresa: {
@@ -681,8 +827,11 @@ function stripHeavyDataUri(val?: string): string {
   return val.startsWith('data:') && val.length > 8192 ? '' : val;
 }
 
-function sanitizeStateForLocalStorage(state: PersistedState, stripHeavyMedia = false): PersistedState {
-  const stripPasswords = isSupabaseConfigured;
+function sanitizeStateForLocalStorage(
+  state: PersistedState,
+  stripHeavyMedia = false,
+  stripPasswords = isSupabaseConfigured
+): PersistedState {
   if (!stripPasswords && !stripHeavyMedia) return state;
 
   return {
@@ -853,22 +1002,25 @@ export function useObraStore() {
   );
 
   useEffect(() => {
+    const stripPasswords = Boolean(
+      isSupabaseConfigured && (portalCloudActive || supabaseHealth?.multiUserReady)
+    );
     try {
       window.localStorage.setItem(
         STORAGE_KEY,
-        JSON.stringify(sanitizeStateForLocalStorage(state, false))
+        JSON.stringify(sanitizeStateForLocalStorage(state, false, stripPasswords))
       );
     } catch {
       try {
         window.localStorage.setItem(
           STORAGE_KEY,
-          JSON.stringify(sanitizeStateForLocalStorage(state, true))
+          JSON.stringify(sanitizeStateForLocalStorage(state, true, stripPasswords))
         );
       } catch {
         // Ignore if browser completely blocks storage
       }
     }
-  }, [state]);
+  }, [state, portalCloudActive, supabaseHealth?.multiUserReady]);
 
   // Hydrate existing Supabase Auth session, check schema health, and load workspace on mount
   useEffect(() => {
@@ -945,8 +1097,8 @@ export function useObraStore() {
           } else if (!health.workspaceInitialized) {
             const curr = stateRef.current;
             const claimRes = await claimInitialWorkspaceInSupabase(
-              user.email || curr.gestorAccount?.username || 'gestor',
-              '',
+              curr.gestorAccount?.username?.trim() || 'gestor',
+              curr.gestorAccount?.password || '',
               curr.projects,
               {
                 activeProjectId: curr.activeProjectId,
@@ -1545,14 +1697,21 @@ export function useObraStore() {
       const changedKeys = Object.keys(patch);
       const shouldSyncLaborBudget =
         patch.custoEstimadoMaoDeObra !== undefined ||
-        typeof patch.orcamentoTotalPrevisto === 'number';
-      if (typeof patch.orcamentoTotalPrevisto === 'number') {
-        if (!changedKeys.includes('etapas')) changedKeys.push('etapas');
-        if (!changedKeys.includes('custoEstimadoMaoDeObra')) changedKeys.push('custoEstimadoMaoDeObra');
-      }
-      if (shouldSyncLaborBudget && !changedKeys.includes('viabilidadeConfig')) {
-        changedKeys.push('viabilidadeConfig');
-      }
+        typeof patch.orcamentoTotalPrevisto === 'number' ||
+        patch.etapas !== undefined;
+      [
+        'etapas',
+        'orcamentoTotalPrevisto',
+        'custoEstimadoMaoDeObra',
+        'percentualMaoDeObra',
+        'custoEstimadoMateriais',
+        'percentualMateriais',
+        'outrosCustosPrevistos',
+        'viabilidadeConfig',
+      ].forEach((k) => {
+        if (!changedKeys.includes(k)) changedKeys.push(k);
+      });
+
       updateActiveProject((p) => {
         const nextTotal =
           typeof patch.orcamentoTotalPrevisto === 'number'
@@ -1566,7 +1725,7 @@ export function useObraStore() {
                 typeof e.percentualOrcamento === 'number' && e.percentualOrcamento > 0
                   ? {
                       ...e,
-                      valorOrcado: Math.round(((nextTotal * e.percentualOrcamento) / 100) * 100) / 100,
+                      valorOrcado: roundTwo((nextTotal * e.percentualOrcamento) / 100),
                     }
                   : e
               )
@@ -1578,22 +1737,52 @@ export function useObraStore() {
             : typeof patch.orcamentoTotalPrevisto === 'number' &&
                 typeof p.percentualMaoDeObra === 'number' &&
                 p.percentualMaoDeObra > 0
-              ? Math.round(((nextTotal * p.percentualMaoDeObra) / 100) * 100) / 100
+              ? roundTwo((nextTotal * p.percentualMaoDeObra) / 100)
               : p.custoEstimadoMaoDeObra;
 
-        const nextViabilidadeConfig =
-          shouldSyncLaborBudget && typeof nextLaborCost === 'number'
-            ? {
-                ...(patch.viabilidadeConfig ?? p.viabilidadeConfig ?? createDefaultViabilidadeConfig()),
-                maoDeObraTotalOrcada: nextLaborCost,
-              }
-            : (patch.viabilidadeConfig ?? p.viabilidadeConfig);
+        const nextMaterialCost =
+          patch.custoEstimadoMateriais !== undefined
+            ? patch.custoEstimadoMateriais
+            : typeof patch.orcamentoTotalPrevisto === 'number' &&
+                typeof p.percentualMateriais === 'number' &&
+                p.percentualMateriais > 0
+              ? roundTwo((nextTotal * p.percentualMateriais) / 100)
+              : p.custoEstimadoMateriais;
+
+        const baseCfg = {
+          ...createDefaultViabilidadeConfig(),
+          ...(patch.viabilidadeConfig ?? p.viabilidadeConfig ?? {}),
+        };
+
+        let nextStageMoMap = { ...(baseCfg.maoDeObraEtapaOrcada || {}) };
+        if (patch.etapas) {
+          const updatedMap: Record<string, number> = {};
+          nextEtapas.forEach((etp) => {
+            if (typeof etp.valorMaoDeObra === 'number' && etp.valorMaoDeObra > 0) {
+              updatedMap[etp.id] = roundTwo(etp.valorMaoDeObra);
+            }
+          });
+          nextStageMoMap = updatedMap;
+        } else if (patch.custoEstimadoMaoDeObra !== undefined) {
+          // Global override takes precedence if no stage overrides exist
+          nextStageMoMap = {};
+        }
+
+        const nextViabilidadeConfig: ViabilidadeConfig | undefined = shouldSyncLaborBudget
+          ? {
+              ...baseCfg,
+              ...(typeof nextLaborCost === 'number' ? { maoDeObraTotalOrcada: nextLaborCost } : {}),
+              maoDeObraEtapaOrcada: nextStageMoMap,
+            }
+          : (patch.viabilidadeConfig ?? p.viabilidadeConfig);
 
         return {
           ...p,
           ...patch,
           etapas: nextEtapas,
+          orcamentoTotalPrevisto: nextTotal,
           custoEstimadoMaoDeObra: nextLaborCost,
+          custoEstimadoMateriais: nextMaterialCost,
           ...(nextViabilidadeConfig ? { viabilidadeConfig: nextViabilidadeConfig } : {}),
         };
       }, changedKeys);
@@ -1760,6 +1949,9 @@ export function useObraStore() {
           if (health.multiUserReady) {
             const snapRes = await fetchPortalSnapshotFromSupabase(portalSessionTokenRef.current);
             if (snapRes.ok && snapRes.snapshot) {
+              if (!health.hasGestorPassword && password.trim().length >= 3) {
+                void changeOwnPasswordInSupabase(null, '', password.trim());
+              }
               if (typeof snapRes.snapshot.syncVersion === 'number') {
                 lastLocalSyncVersionRef.current = snapRes.snapshot.syncVersion;
               }
@@ -1796,10 +1988,10 @@ export function useObraStore() {
               return { ok: true, role: 'gestor' };
             }
 
-            if (!health.workspaceInitialized) {
+            if (!health.workspaceInitialized || !health.hasGestorPassword) {
               const curr = stateRef.current;
               const claimRes = await claimInitialWorkspaceInSupabase(
-                user.email || curr.gestorAccount?.username || 'gestor',
+                curr.gestorAccount?.username?.trim() || 'gestor',
                 password,
                 curr.projects,
                 {
@@ -1836,8 +2028,39 @@ export function useObraStore() {
                 setSupabaseSyncState('synced');
                 setSupabaseLastSyncAt(new Date().toISOString());
                 remoteHydratedRef.current = true;
+                void refreshSupabaseHealth();
                 return { ok: true, role: 'gestor' };
               }
+            }
+
+            // If workspace already exists with Gestor password, verify portal credentials and link auth.uid()
+            const portalLinkRes = await portalLoginInSupabase(identifier, password, expectedRole);
+            if (portalLinkRes.ok && portalLinkRes.role === 'gestor' && portalLinkRes.snapshot) {
+              await linkAuthOwnerInSupabase(portalLinkRes.sessionToken ?? null);
+              portalSessionTokenRef.current = portalLinkRes.sessionToken ?? null;
+              if (typeof portalLinkRes.snapshot.syncVersion === 'number') {
+                lastLocalSyncVersionRef.current = portalLinkRes.snapshot.syncVersion;
+              }
+              portalLinkRes.snapshot.projects.forEach((p) => knownRemoteObraIdsRef.current.add(p.id));
+              setState((prev) => ({
+                ...mergeRemoteSnapshot(
+                  prev,
+                  portalLinkRes.snapshot!,
+                  user.email,
+                  metaName,
+                  true,
+                  dirtyObraFieldsRef.current,
+                  dirtyWorkspaceRef.current
+                ),
+                loggedInRole: 'gestor',
+                loggedInProjectId: null,
+                activeRole: 'gestor',
+              }));
+              setPortalCloudActive(true);
+              setSupabaseSyncState('synced');
+              setSupabaseLastSyncAt(new Date().toISOString());
+              remoteHydratedRef.current = true;
+              return { ok: true, role: 'gestor' };
             }
 
             await signOutSupabase();
@@ -1900,20 +2123,33 @@ export function useObraStore() {
 
       // 1. Multi-user synchronized portal authentication via Supabase RPC (v2_multiuser)
       if (isSupabaseConfigured && health.multiUserReady) {
-        if (!health.workspaceInitialized && (!expectedRole || expectedRole === 'gestor')) {
-          const curr = stateRef.current;
-          const gAcc = curr.gestorAccount ?? DEFAULT_GESTOR_ACCOUNT;
-          const gProf = curr.gestorProfile ?? DEFAULT_GESTOR_PROFILE;
+        const needsGestorClaim = !health.workspaceInitialized || !health.hasGestorPassword;
+        const curr = stateRef.current;
+        const gAcc = curr.gestorAccount ?? DEFAULT_GESTOR_ACCOUNT;
+        const gProf = curr.gestorProfile ?? DEFAULT_GESTOR_PROFILE;
+
+        if (needsGestorClaim && (!expectedRole || expectedRole === 'gestor')) {
           const effectiveLocalPass = gAcc.password || '123';
-          const matchFirstRun =
+          const passMatchesConfigured =
+            effectiveLocalPass === password || effectiveLocalPass.trim() === password.trim();
+          const matchConfiguredLocal =
             (gAcc.username.trim().toLowerCase() === normalized ||
               (gProf.email && gProf.email.trim().toLowerCase() === normalized)) &&
-            effectiveLocalPass === password;
+            passMatchesConfigured;
+          const matchFactoryDefault =
+            !health.workspaceInitialized &&
+            health.obrasCount === 0 &&
+            normalized === 'gestor' &&
+            password.trim() === '123' &&
+            !gAcc.password;
 
-          if (matchFirstRun) {
+          if (matchConfiguredLocal || matchFactoryDefault) {
+            const claimUsername = matchConfiguredLocal
+              ? gAcc.username.trim() || 'gestor'
+              : 'gestor';
             const claimRes = await claimInitialWorkspaceInSupabase(
-              gAcc.username.trim() || 'gestor',
-              password,
+              claimUsername,
+              password.trim(),
               curr.projects,
               {
                 activeProjectId: curr.activeProjectId,
@@ -1939,6 +2175,7 @@ export function useObraStore() {
                 pendingSyncObraFields: {},
                 gestorAccount: {
                   ...(prev.gestorAccount ?? DEFAULT_GESTOR_ACCOUNT),
+                  username: claimUsername,
                   password: '',
                   role: 'gestor',
                 },
@@ -1950,7 +2187,52 @@ export function useObraStore() {
               setSupabaseSyncState('synced');
               setSupabaseLastSyncAt(new Date().toISOString());
               remoteHydratedRef.current = true;
+              void refreshSupabaseHealth();
               return { ok: true, role: 'gestor' };
+            }
+          }
+        }
+
+        // If DB is completely empty and a non-gestor tries their local initial portal credentials,
+        // seed the initial obras into Supabase first so portalLoginInSupabase can authenticate them.
+        if (
+          !health.workspaceInitialized &&
+          health.obrasCount === 0 &&
+          expectedRole &&
+          expectedRole !== 'gestor'
+        ) {
+          const matchedLocalProj = curr.projects.some((proj) => {
+            const acc = proj.projectAccounts?.[expectedRole];
+            const prof = proj.projectProfiles?.[expectedRole];
+            if (!acc) return false;
+            const userOk =
+              acc.username.trim().toLowerCase() === normalized ||
+              (prof?.email && prof.email.trim().toLowerCase() === normalized);
+            const expectedPass = acc.password || '123';
+            return (
+              userOk &&
+              (expectedPass === password || expectedPass.trim() === password.trim())
+            );
+          });
+          if (matchedLocalProj) {
+            const seedRes = await claimInitialWorkspaceInSupabase(
+              gAcc.username.trim() || 'gestor',
+              gAcc.password || '123',
+              curr.projects,
+              {
+                activeProjectId: curr.activeProjectId,
+                permissions: curr.permissions,
+                fornecedores: curr.fornecedores,
+                readAlertIds: curr.readAlertIds,
+                gestorProfile: gProf,
+                appSettings: curr.appSettings ?? DEFAULT_APP_SETTINGS,
+              }
+            );
+            if (seedRes.ok) {
+              if (seedRes.sessionToken) {
+                await portalLogoutInSupabase(seedRes.sessionToken);
+              }
+              await refreshSupabaseHealth();
             }
           }
         }
@@ -2012,10 +2294,11 @@ export function useObraStore() {
       const curr = stateRef.current;
       const gAcc = curr.gestorAccount ?? DEFAULT_GESTOR_ACCOUNT;
       const gProf = curr.gestorProfile ?? DEFAULT_GESTOR_PROFILE;
+      const expectedGestorPass = gAcc.password || '123';
       const matchGestor =
         (gAcc.username.trim().toLowerCase() === normalized ||
           (gProf.email && gProf.email.trim().toLowerCase() === normalized)) &&
-        (gAcc.password || '123') === password;
+        (expectedGestorPass === password || expectedGestorPass.trim() === password.trim());
 
       if (matchGestor) {
         if (expectedRole && expectedRole !== 'gestor') {
@@ -2057,8 +2340,12 @@ export function useObraStore() {
           const matchUser =
             acc.username.trim().toLowerCase() === normalized ||
             (prof.email && prof.email.trim().toLowerCase() === normalized);
+          const expectedProjPass = acc.password || '123';
 
-          if (matchUser && (acc.password || '123') === password) {
+          if (
+            matchUser &&
+            (expectedProjPass === password || expectedProjPass.trim() === password.trim())
+          ) {
             if (expectedRole && expectedRole !== role) {
               mismatchedRole = role;
               continue;
@@ -2166,7 +2453,7 @@ export function useObraStore() {
           } else {
             const curr = stateRef.current;
             const claimRes = await claimInitialWorkspaceInSupabase(
-              email.trim(),
+              curr.gestorAccount?.username?.trim() || 'gestor',
               password,
               curr.projects,
               {
@@ -2225,7 +2512,19 @@ export function useObraStore() {
     [refreshSupabaseHealth, commitLocalState]
   );
 
-  const logout = useCallback(() => {
+  const logout = useCallback(async () => {
+    if (
+      isSupabaseConfigured &&
+      (dirtyWorkspaceRef.current || dirtyObraIdsRef.current.size > 0) &&
+      (supabaseUserId || portalSessionTokenRef.current)
+    ) {
+      try {
+        await flushDirtyToSupabase(false);
+      } catch {
+        // Proceed with local logout even if network flush fails
+      }
+    }
+
     const token = portalSessionTokenRef.current;
     portalSessionTokenRef.current = null;
     setPortalCloudActive(false);
@@ -2245,7 +2544,7 @@ export function useObraStore() {
       loggedInRole: null,
       loggedInProjectId: null,
     }));
-  }, []);
+  }, [flushDirtyToSupabase, supabaseUserId]);
 
   const changeOwnPassword = useCallback(
     async (
@@ -2275,13 +2574,34 @@ export function useObraStore() {
         }
         if (role === 'gestor' && supabaseUserId) {
           await updateSupabaseUserPassword(trimmedNew);
+        } else if (role !== 'gestor') {
+          const targetProjId = curr.loggedInProjectId ?? curr.activeProjectId;
+          setState((prev) => ({
+            ...prev,
+            projects: prev.projects.map((p) =>
+              p.id === targetProjId
+                ? {
+                    ...p,
+                    projectAccounts: {
+                      ...p.projectAccounts,
+                      [role]: { ...p.projectAccounts[role], password: trimmedNew },
+                    },
+                  }
+                : p
+            ),
+          }));
         }
         return { ok: true };
       }
 
       if (role === 'gestor') {
         const gAcc = curr.gestorAccount ?? DEFAULT_GESTOR_ACCOUNT;
-        if (!supabaseUserId && gAcc.password !== currentPassword) {
+        const expectedPass = gAcc.password || '123';
+        if (
+          !supabaseUserId &&
+          expectedPass !== currentPassword &&
+          expectedPass.trim() !== currentPassword.trim()
+        ) {
           return { ok: false, error: 'Senha atual incorreta.' };
         }
         if (supabaseUserId) {
@@ -2302,7 +2622,11 @@ export function useObraStore() {
       if (!targetProj) return { ok: false, error: 'Obra não encontrada.' };
 
       const acc = targetProj.projectAccounts?.[role];
-      if (!acc || acc.password !== currentPassword) {
+      const expectedProjPass = acc?.password || '123';
+      if (
+        !acc ||
+        (expectedProjPass !== currentPassword && expectedProjPass.trim() !== currentPassword.trim())
+      ) {
         return { ok: false, error: 'Senha atual incorreta.' };
       }
 
@@ -2512,7 +2836,35 @@ export function useObraStore() {
   const addEtapa = useCallback(
     (etapa: Omit<Etapa, 'id'>) => {
       const created: Etapa = { ...etapa, id: `etp_${Date.now()}_${Math.random().toString(36).slice(2, 5)}` };
-      updateActiveProject((p) => ({ ...p, etapas: [...p.etapas, created] }), ['etapas']);
+      const hasLabor = typeof created.valorMaoDeObra === 'number' && created.valorMaoDeObra > 0;
+      updateActiveProject(
+        (p) => {
+          const baseCfg = {
+            ...createDefaultViabilidadeConfig(),
+            ...(p.viabilidadeConfig || {}),
+          };
+          const nextCfg: ViabilidadeConfig = hasLabor
+            ? {
+                ...baseCfg,
+                maoDeObraEtapaOrcada: {
+                  ...(baseCfg.maoDeObraEtapaOrcada || {}),
+                  [created.id]: created.valorMaoDeObra as number,
+                },
+              }
+            : baseCfg;
+          return syncProjectTotalsFromStages(p, [...p.etapas, created], nextCfg);
+        },
+        [
+          'etapas',
+          'viabilidadeConfig',
+          'orcamentoTotalPrevisto',
+          'custoEstimadoMaoDeObra',
+          'percentualMaoDeObra',
+          'custoEstimadoMateriais',
+          'percentualMateriais',
+          'outrosCustosPrevistos',
+        ]
+      );
       return created;
     },
     [updateActiveProject]
@@ -2520,12 +2872,45 @@ export function useObraStore() {
 
   const updateEtapa = useCallback(
     (id: string, patch: Partial<Etapa>) => {
+      const hasLaborPatch = 'valorMaoDeObra' in patch && typeof patch.valorMaoDeObra === 'number';
+      const hasFinancePatch =
+        hasLaborPatch ||
+        'valorMaterial' in patch ||
+        'valorOutrosCustos' in patch ||
+        'valorOrcado' in patch;
       updateActiveProject(
-        (p) => ({
-          ...p,
-          etapas: p.etapas.map((e) => (e.id === id ? { ...e, ...patch } : e)),
-        }),
-        ['etapas']
+        (p) => {
+          const nextEtapas = p.etapas.map((e) => (e.id === id ? { ...e, ...patch } : e));
+          if (!hasFinancePatch) {
+            return { ...p, etapas: nextEtapas };
+          }
+          const baseCfg = {
+            ...createDefaultViabilidadeConfig(),
+            ...(p.viabilidadeConfig || {}),
+          };
+          const nextCfg: ViabilidadeConfig = hasLaborPatch
+            ? {
+                ...baseCfg,
+                maoDeObraEtapaOrcada: {
+                  ...(baseCfg.maoDeObraEtapaOrcada || {}),
+                  [id]: Math.max(0, patch.valorMaoDeObra ?? 0),
+                },
+              }
+            : baseCfg;
+          return syncProjectTotalsFromStages(p, nextEtapas, nextCfg);
+        },
+        hasFinancePatch
+          ? [
+              'etapas',
+              'viabilidadeConfig',
+              'orcamentoTotalPrevisto',
+              'custoEstimadoMaoDeObra',
+              'percentualMaoDeObra',
+              'custoEstimadoMateriais',
+              'percentualMateriais',
+              'outrosCustosPrevistos',
+            ]
+          : ['etapas']
       );
     },
     [updateActiveProject]
@@ -2534,11 +2919,40 @@ export function useObraStore() {
   const deleteEtapa = useCallback(
     (id: string) => {
       updateActiveProject(
-        (p) => ({
-          ...p,
-          etapas: p.etapas.filter((e) => e.id !== id),
-        }),
-        ['etapas']
+        (p) => {
+          const nextEtapas = p.etapas.filter((e) => e.id !== id);
+          const baseCfg = {
+            ...createDefaultViabilidadeConfig(),
+            ...(p.viabilidadeConfig || {}),
+          };
+          const nextMoOrcada = { ...(baseCfg.maoDeObraEtapaOrcada || {}) };
+          delete nextMoOrcada[id];
+          const nextMoPrevista = { ...(baseCfg.maoDeObraEtapaPrevista || {}) };
+          delete nextMoPrevista[id];
+          const nextMoPaga = { ...(baseCfg.maoDeObraEtapaPaga || {}) };
+          delete nextMoPaga[id];
+          const nextMatEfetivo = { ...(baseCfg.materialEtapaEfetivo || {}) };
+          delete nextMatEfetivo[id];
+
+          const nextCfg: ViabilidadeConfig = {
+            ...baseCfg,
+            maoDeObraEtapaOrcada: nextMoOrcada,
+            maoDeObraEtapaPrevista: nextMoPrevista,
+            maoDeObraEtapaPaga: nextMoPaga,
+            materialEtapaEfetivo: nextMatEfetivo,
+          };
+          return syncProjectTotalsFromStages(p, nextEtapas, nextCfg);
+        },
+        [
+          'etapas',
+          'viabilidadeConfig',
+          'orcamentoTotalPrevisto',
+          'custoEstimadoMaoDeObra',
+          'percentualMaoDeObra',
+          'custoEstimadoMateriais',
+          'percentualMateriais',
+          'outrosCustosPrevistos',
+        ]
       );
     },
     [updateActiveProject]
@@ -3306,27 +3720,79 @@ export function useObraStore() {
 
   const updateViabilidadeConfig = useCallback(
     (patch: Partial<ViabilidadeConfig>) => {
+      const hasStageMoOverrides =
+        patch.maoDeObraEtapaOrcada !== undefined &&
+        Object.keys(patch.maoDeObraEtapaOrcada).length > 0;
       updateActiveProject(
         (p) => {
           const base = {
             ...createDefaultViabilidadeConfig(),
             ...(p.viabilidadeConfig || {}),
           };
+          const nextEtapas = hasStageMoOverrides
+            ? p.etapas.map((etp) => {
+                const overrideVal = patch.maoDeObraEtapaOrcada?.[etp.id];
+                if (typeof overrideVal !== 'number') return etp;
+                const cleanMo = roundTwo(Math.max(0, overrideVal));
+                const hasExplicitMat = typeof etp.valorMaterial === 'number';
+                const currMat = hasExplicitMat
+                  ? roundTwo(Math.max(0, etp.valorMaterial as number))
+                  : Math.max(0, roundTwo((etp.valorOrcado || 0) - cleanMo));
+                const currOutros =
+                  typeof etp.valorOutrosCustos === 'number'
+                    ? roundTwo(Math.max(0, etp.valorOutrosCustos))
+                    : 0;
+                const componentsSum = roundTwo(cleanMo + currMat + currOutros);
+                const nextTotal = hasExplicitMat
+                  ? componentsSum
+                  : Math.max(componentsSum, etp.valorOrcado || 0);
+                const nextMat = hasExplicitMat
+                  ? currMat
+                  : Math.max(0, roundTwo(nextTotal - cleanMo - currOutros));
+                return {
+                  ...etp,
+                  valorMaoDeObra: cleanMo,
+                  valorOrcado: nextTotal,
+                  valorMaterial: nextMat,
+                };
+              })
+            : p.etapas;
+
+          const nextCfg: ViabilidadeConfig = {
+            ...base,
+            ...patch,
+            lucroEtapaMetaValor: patch.lucroEtapaMetaValor ?? base.lucroEtapaMetaValor,
+            lucroEtapaMetaPct: patch.lucroEtapaMetaPct ?? base.lucroEtapaMetaPct,
+            maoDeObraEtapaOrcada: patch.maoDeObraEtapaOrcada ?? base.maoDeObraEtapaOrcada,
+            maoDeObraEtapaPrevista: patch.maoDeObraEtapaPrevista ?? base.maoDeObraEtapaPrevista,
+            maoDeObraEtapaPaga: patch.maoDeObraEtapaPaga ?? base.maoDeObraEtapaPaga,
+            materialEtapaEfetivo: patch.materialEtapaEfetivo ?? base.materialEtapaEfetivo,
+            outrosCustosEtapaPrevisto:
+              patch.outrosCustosEtapaPrevisto ?? base.outrosCustosEtapaPrevisto,
+          };
+
+          if (hasStageMoOverrides) {
+            return syncProjectTotalsFromStages(p, nextEtapas, nextCfg);
+          }
+
           return {
             ...p,
-            viabilidadeConfig: {
-              ...base,
-              ...patch,
-              lucroEtapaMetaValor: patch.lucroEtapaMetaValor ?? base.lucroEtapaMetaValor,
-              lucroEtapaMetaPct: patch.lucroEtapaMetaPct ?? base.lucroEtapaMetaPct,
-              maoDeObraEtapaOrcada: patch.maoDeObraEtapaOrcada ?? base.maoDeObraEtapaOrcada,
-              maoDeObraEtapaPrevista: patch.maoDeObraEtapaPrevista ?? base.maoDeObraEtapaPrevista,
-              maoDeObraEtapaPaga: patch.maoDeObraEtapaPaga ?? base.maoDeObraEtapaPaga,
-              outrosCustosEtapaPrevisto: patch.outrosCustosEtapaPrevisto ?? base.outrosCustosEtapaPrevisto,
-            },
+            etapas: nextEtapas,
+            viabilidadeConfig: nextCfg,
           };
         },
-        ['viabilidadeConfig']
+        hasStageMoOverrides
+          ? [
+              'viabilidadeConfig',
+              'etapas',
+              'orcamentoTotalPrevisto',
+              'custoEstimadoMaoDeObra',
+              'percentualMaoDeObra',
+              'custoEstimadoMateriais',
+              'percentualMateriais',
+              'outrosCustosPrevistos',
+            ]
+          : ['viabilidadeConfig']
       );
     },
     [updateActiveProject]
@@ -3451,20 +3917,26 @@ export function useObraStore() {
     }
 
     if (prefs.alertaDesvioFinanceiro) {
-      const totalDespesas = activeProject.financeiro
-        .filter((f) => f.tipo !== 'aporte')
-        .reduce((acc, f) => acc + f.valor, 0);
-      const orcamentoBase =
-        activeProject.orcamentoTotalPrevisto > 0
-          ? activeProject.orcamentoTotalPrevisto
-          : activeProject.etapas.reduce((acc, e) => acc + e.valorOrcado, 0);
-      if (orcamentoBase > 0 && totalDespesas > orcamentoBase) {
-        const id = `alert_budget_${activeProject.id}_${Math.round(totalDespesas)}`;
+      const finSummary = computeProjectFinancialSummary(activeProject);
+      const orcamentoBase = finSummary.custoTotalDaObra;
+      if (orcamentoBase > 0 && finSummary.totalPago > orcamentoBase) {
+        const id = `alert_budget_paid_${activeProject.id}_${Math.round(finSummary.totalPago)}`;
         alerts.push({
           id,
-          titulo: 'Orçamento previsto ultrapassado',
-          mensagem: `O total lançado (${totalDespesas.toLocaleString('pt-BR', { style: 'currency', currency: 'BRL' })}) superou o teto previsto.`,
+          titulo: 'Custo total da obra ultrapassado (Pagos)',
+          mensagem: `Os valores pagos (${finSummary.totalPago.toLocaleString('pt-BR', { style: 'currency', currency: 'BRL' })}) superaram o custo total previsto (${orcamentoBase.toLocaleString('pt-BR', { style: 'currency', currency: 'BRL' })}).`,
           severidade: 'critico',
+          modulo: 'financeiro',
+          timestamp: today,
+          lida: state.readAlertIds.includes(id),
+        });
+      } else if (orcamentoBase > 0 && finSummary.totalLancado > orcamentoBase) {
+        const id = `alert_budget_${activeProject.id}_${Math.round(finSummary.totalLancado)}`;
+        alerts.push({
+          id,
+          titulo: 'Comprometimento financeiro acima do previsto',
+          mensagem: `O total lançado (${finSummary.totalLancado.toLocaleString('pt-BR', { style: 'currency', currency: 'BRL' })}, sendo ${finSummary.totalPago.toLocaleString('pt-BR', { style: 'currency', currency: 'BRL' })} pagos) superou o custo total previsto (${orcamentoBase.toLocaleString('pt-BR', { style: 'currency', currency: 'BRL' })}).`,
+          severidade: 'atencao',
           modulo: 'financeiro',
           timestamp: today,
           lida: state.readAlertIds.includes(id),

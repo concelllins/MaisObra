@@ -217,6 +217,7 @@ export function App() {
             }
             onUpdateViabilidade={store.updateViabilidadeConfig}
             onUpdateProjectDetails={store.updateProjectDetails}
+            onUpdateEtapa={store.updateEtapa}
             onEditProject={() => setProjectModal({ open: true, mode: 'edit' })}
             onNavigate={handleNavigate}
           />

@@ -19,7 +19,10 @@ import {
   TabId,
 } from '../types';
 import { formatCurrency, formatDateBR, formatNumber, todayISO } from '../utils/format';
-import { computeProjectLaborSummary } from '../utils/viability';
+import {
+  computePhysicalProgress,
+  computeProjectFinancialSummary,
+} from '../utils/viability';
 
 interface ResumoViewProps {
   project: ObraProject;
@@ -121,14 +124,7 @@ export const ResumoView: React.FC<ResumoViewProps> = ({
     const atrasadas = rows.filter((r) => r.effectiveStatus === 'atrasada').length;
     const naoIniciadas = rows.filter((r) => r.effectiveStatus === 'nao_iniciada').length;
 
-    const totalPrev = rows.reduce((acc, r) => acc + r.metragemPrevista, 0);
-    const totalExec = rows.reduce((acc, r) => acc + r.metragemExecutada, 0);
-    const avancoGeral =
-      total === 0
-        ? 0
-        : totalPrev > 0
-          ? Math.min(100, (totalExec / totalPrev) * 100)
-          : (concluidas / total) * 100;
+    const avancoGeral = computePhysicalProgress(project.etapas);
 
     return {
       rows,
@@ -326,15 +322,16 @@ export const ResumoView: React.FC<ResumoViewProps> = ({
     };
   }, [colaboradores, period, today]);
 
+  const costSummary = useMemo(() => computeProjectFinancialSummary(project), [project]);
+
   // 4. Simplified Operational & Financial Snapshot
   const projectSnapshot = useMemo(() => {
-    const orcamentoEtapas = project.etapas.reduce((acc, e) => acc + e.valorOrcado, 0);
-    const orcamentoBase =
-      project.orcamentoTotalPrevisto > 0 ? project.orcamentoTotalPrevisto : orcamentoEtapas;
-    const totalGasto = project.financeiro
-      .filter((f) => f.tipo !== 'aporte')
-      .reduce((acc, f) => acc + f.valor, 0);
-    const pctFinanceiro = orcamentoBase > 0 ? (totalGasto / orcamentoBase) * 100 : 0;
+    const orcamentoBase = costSummary.custoTotalDaObra;
+    const totalPago = costSummary.totalPago;
+    const totalEmAberto = costSummary.totalEmAberto;
+    const totalLancado = costSummary.totalLancado;
+    const valorRestanteObra = costSummary.valorRestanteObra;
+    const pctFinanceiro = costSummary.pctPago;
 
     const m2Prev =
       project.areaTotalPrevista > 0
@@ -361,7 +358,10 @@ export const ResumoView: React.FC<ResumoViewProps> = ({
 
     return {
       orcamentoBase,
-      totalGasto,
+      totalPago,
+      totalEmAberto,
+      totalLancado,
+      valorRestanteObra,
       pctFinanceiro,
       m2Prev,
       m2Exec,
@@ -370,9 +370,7 @@ export const ResumoView: React.FC<ResumoViewProps> = ({
       assinaturasPendentes,
       diasRestantes,
     };
-  }, [project, today]);
-
-  const laborSummary = useMemo(() => computeProjectLaborSummary(project), [project]);
+  }, [project, today, costSummary]);
 
   const handleAddParadoSubmit = (e: React.FormEvent) => {
     e.preventDefault();
@@ -1269,9 +1267,9 @@ export const ResumoView: React.FC<ResumoViewProps> = ({
             {canSeeFinance && (
               <>
                 <div className="flex items-center justify-between px-4 py-2.5">
-                  <dt className="text-slate-600">Financeiro executado vs. custo total da obra</dt>
+                  <dt className="text-slate-600">Valores pagos vs. custo total da obra</dt>
                   <dd className="font-mono font-semibold text-slate-900 tabular-nums">
-                    {formatCurrency(projectSnapshot.totalGasto)} /{' '}
+                    {formatCurrency(projectSnapshot.totalPago)} /{' '}
                     {formatCurrency(projectSnapshot.orcamentoBase)}{' '}
                     <span
                       className={
@@ -1283,17 +1281,55 @@ export const ResumoView: React.FC<ResumoViewProps> = ({
                   </dd>
                 </div>
                 <div className="flex items-center justify-between px-4 py-2.5">
+                  <dt className="text-slate-600">Valor restante para o término da obra</dt>
+                  <dd
+                    className={`font-mono font-semibold tabular-nums ${
+                      projectSnapshot.valorRestanteObra < 0 ? 'text-red-600' : 'text-emerald-700'
+                    }`}
+                  >
+                    {formatCurrency(projectSnapshot.valorRestanteObra)}
+                  </dd>
+                </div>
+                {projectSnapshot.totalEmAberto > 0 && (
+                  <div className="flex items-center justify-between px-4 py-2.5">
+                    <dt className="text-slate-600">Total lançado (incl. em aberto)</dt>
+                    <dd className="font-mono font-semibold text-slate-900 tabular-nums">
+                      {formatCurrency(projectSnapshot.totalLancado)}{' '}
+                      <span className="text-amber-700">
+                        (em aberto: {formatCurrency(projectSnapshot.totalEmAberto)})
+                      </span>
+                    </dd>
+                  </div>
+                )}
+                <div className="flex items-center justify-between px-4 py-2.5">
                   <dt className="text-slate-600">Custo total de mão de obra</dt>
                   <dd className="font-mono font-semibold text-slate-900 tabular-nums">
-                    {formatCurrency(laborSummary.custoTotalMaoDeObra)}{' '}
-                    <span className="text-amber-700">
-                      ({formatNumber(laborSummary.percentualSobreOrcamento, 1)}%)
-                    </span>
-                    <span className="ml-1.5 text-[11px] font-normal text-slate-500">
-                      · Paga: {formatCurrency(laborSummary.maoDeObraPagaTotal)}
+                    {formatCurrency(costSummary.custoTotalMaoDeObra)}{' '}
+                    <span className="text-blue-700">
+                      ({formatNumber(costSummary.percentualMaoDeObra, 1)}%)
                     </span>
                   </dd>
                 </div>
+                <div className="flex items-center justify-between px-4 py-2.5">
+                  <dt className="text-slate-600">Custo total de materiais</dt>
+                  <dd className="font-mono font-semibold text-slate-900 tabular-nums">
+                    {formatCurrency(costSummary.custoTotalMateriais)}{' '}
+                    <span className="text-slate-600">
+                      ({formatNumber(costSummary.percentualMateriais, 1)}%)
+                    </span>
+                  </dd>
+                </div>
+                {costSummary.outrosCustosObra > 0 && (
+                  <div className="flex items-center justify-between px-4 py-2.5">
+                    <dt className="text-slate-600">Outros custos previstos</dt>
+                    <dd className="font-mono font-semibold text-slate-900 tabular-nums">
+                      {formatCurrency(costSummary.outrosCustosObra)}{' '}
+                      <span className="text-slate-600">
+                        ({formatNumber(costSummary.percentualOutros, 1)}%)
+                      </span>
+                    </dd>
+                  </div>
+                )}
               </>
             )}
 

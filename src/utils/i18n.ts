@@ -99,6 +99,9 @@ export const UI_COPY: Record<
     projectBudget: string;
     projectLaborCost: string;
     projectLaborPct: string;
+    projectMaterialCost: string;
+    projectMaterialPct: string;
+    projectOtherCosts: string;
     projectStart: string;
     projectEnd: string;
     saveProjectSummary: string;
@@ -179,6 +182,9 @@ export const UI_COPY: Record<
     projectBudget: 'Custo Total da Obra (R$)',
     projectLaborCost: 'Custo Total Mão de Obra (R$)',
     projectLaborPct: '% Mão de Obra',
+    projectMaterialCost: 'Custo Total Materiais (R$)',
+    projectMaterialPct: '% Materiais',
+    projectOtherCosts: 'Outros Custos (R$)',
     projectStart: 'Data de Início',
     projectEnd: 'Previsão de Entrega',
     saveProjectSummary: 'Atualizar Parâmetros',
@@ -261,6 +267,9 @@ export const UI_COPY: Record<
     projectBudget: 'Total Project Cost ($)',
     projectLaborCost: 'Total Labor Cost ($)',
     projectLaborPct: 'Labor %',
+    projectMaterialCost: 'Total Materials Cost ($)',
+    projectMaterialPct: 'Materials %',
+    projectOtherCosts: 'Other Costs ($)',
     projectStart: 'Start Date',
     projectEnd: 'Target Completion',
     saveProjectSummary: 'Update Parameters',
@@ -343,6 +352,9 @@ export const UI_COPY: Record<
     projectBudget: 'Costo Total de la Obra',
     projectLaborCost: 'Costo Total Mano de Obra',
     projectLaborPct: '% Mano de Obra',
+    projectMaterialCost: 'Costo Total Materiales',
+    projectMaterialPct: '% Materiales',
+    projectOtherCosts: 'Otros Costos',
     projectStart: 'Fecha de Inicio',
     projectEnd: 'Entrega Prevista',
     saveProjectSummary: 'Actualizar Parámetros',

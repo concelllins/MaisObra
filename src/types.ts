@@ -141,6 +141,9 @@ export interface Etapa {
   metragemPrevista: number;
   metragemExecutada: number;
   valorOrcado: number;
+  valorMaoDeObra?: number;
+  valorMaterial?: number;
+  valorOutrosCustos?: number;
   percentualOrcamento?: number;
   dataInicio: string;
   dataFim: string;
@@ -410,6 +413,8 @@ export interface ViabilidadeConfig {
   maoDeObraEtapaOrcada?: Record<string, number>;
   maoDeObraEtapaPrevista: Record<string, number>;
   maoDeObraEtapaPaga?: Record<string, number>;
+  materialTotalEfetivo?: number;
+  materialEtapaEfetivo?: Record<string, number>;
   outrosCustosEtapaPrevisto: Record<string, number>;
   margemMinimaViavelPct: number;
 }
@@ -426,6 +431,9 @@ export interface ObraProject {
   orcamentoTotalPrevisto: number;
   custoEstimadoMaoDeObra?: number;
   percentualMaoDeObra?: number;
+  custoEstimadoMateriais?: number;
+  percentualMateriais?: number;
+  outrosCustosPrevistos?: number;
   dataInicio: string;
   dataPrevisaoFim: string;
   capaUrl: string;

@@ -21,7 +21,8 @@ import {
   X,
 } from 'lucide-react';
 import { Etapa, ObraProject, StageStatus, UnitMeasure } from '../types';
-import { formatDateBR, formatNumber, todayISO } from '../utils/format';
+import { formatCurrency, formatDateBR, formatNumber, todayISO } from '../utils/format';
+import { computeProjectLaborSummary } from '../utils/viability';
 
 interface CronogramaViewProps {
   project: ObraProject;
@@ -60,6 +61,10 @@ function diffDaysISO(startISO?: string, endISO?: string): number | null {
 
 function formatDaysLabel(days: number): string {
   return `${days} ${days === 1 ? 'dia' : 'dias'}`;
+}
+
+function roundTwo(value: number): number {
+  return Math.round(value * 100) / 100;
 }
 
 const CHART_COLORS = [
@@ -120,6 +125,9 @@ export const CronogramaView: React.FC<CronogramaViewProps> = ({
     unidade: 'm²' as UnitMeasure,
     metragemPrevista: '',
     metragemExecutada: '',
+    valorMaoDeObra: '',
+    valorMaterial: '',
+    valorOutrosCustos: '',
     valorOrcado: '',
     dataInicio: '',
     dataFim: '',
@@ -136,6 +144,9 @@ export const CronogramaView: React.FC<CronogramaViewProps> = ({
   const [unidade, setUnidade] = useState<UnitMeasure>('m²');
   const [metragemPrevista, setMetragemPrevista] = useState('');
   const [metragemExecutada, setMetragemExecutada] = useState('');
+  const [valorMaoDeObra, setValorMaoDeObra] = useState('');
+  const [valorMaterial, setValorMaterial] = useState('');
+  const [valorOutrosCustos, setValorOutrosCustos] = useState('');
   const [valorOrcado, setValorOrcado] = useState('');
   const [dataInicio, setDataInicio] = useState(project.dataInicio || todayISO());
   const [dataFim, setDataFim] = useState(project.dataPrevisaoFim || todayISO());
@@ -189,14 +200,143 @@ export const CronogramaView: React.FC<CronogramaViewProps> = ({
     setTagSavedFeedback(null);
   }, [maximizedEtapa?.id]);
 
+  const getStageLaborValue = (etp: Etapa): number => {
+    if (typeof etp.valorMaoDeObra === 'number') {
+      return Math.max(0, roundTwo(etp.valorMaoDeObra));
+    }
+    const viaOverride = project.viabilidadeConfig?.maoDeObraEtapaOrcada?.[etp.id];
+    if (typeof viaOverride === 'number') {
+      return Math.max(0, roundTwo(viaOverride));
+    }
+    return 0;
+  };
+
+  const getStageMaterialValue = (etp: Etapa): number => {
+    if (typeof etp.valorMaterial === 'number') {
+      return Math.max(0, roundTwo(etp.valorMaterial));
+    }
+    const mo = getStageLaborValue(etp);
+    if (typeof etp.valorMaoDeObra === 'number' && etp.valorMaoDeObra > 0) {
+      return Math.max(0, roundTwo((etp.valorOrcado || 0) - mo));
+    }
+    return 0;
+  };
+
+  const getStageOutrosValue = (etp: Etapa): number => {
+    if (typeof etp.valorOutrosCustos === 'number') {
+      return Math.max(0, roundTwo(etp.valorOutrosCustos));
+    }
+    const mo = getStageLaborValue(etp);
+    const mat = getStageMaterialValue(etp);
+    if (typeof etp.valorMaoDeObra === 'number' || typeof etp.valorMaterial === 'number') {
+      return Math.max(0, roundTwo((etp.valorOrcado || 0) - mo - mat));
+    }
+    return 0;
+  };
+
+  const getStageTotalValue = (etp: Etapa): number => {
+    const mo = getStageLaborValue(etp);
+    const mat = getStageMaterialValue(etp);
+    const outros = getStageOutrosValue(etp);
+    return roundTwo(Math.max(0, etp.valorOrcado || 0, mo + mat + outros));
+  };
+
+  const projectCostSummary = useMemo(() => computeProjectLaborSummary(project), [project]);
+
+  const filteredFinanceTotals = useMemo(() => {
+    return filteredEtapas.reduce(
+      (acc, etp) => {
+        const mo = getStageLaborValue(etp);
+        const material = getStageMaterialValue(etp);
+        const outros = getStageOutrosValue(etp);
+        const total = getStageTotalValue(etp);
+        return {
+          mo: roundTwo(acc.mo + mo),
+          material: roundTwo(acc.material + material),
+          outros: roundTwo(acc.outros + outros),
+          total: roundTwo(acc.total + total),
+        };
+      },
+      { mo: 0, material: 0, outros: 0, total: 0 }
+    );
+  }, [filteredEtapas, project.viabilidadeConfig?.maoDeObraEtapaOrcada]);
+
+  const handleStageFinancialUpdate = (
+    etp: Etapa,
+    field: 'maoDeObra' | 'material' | 'total',
+    rawValue: string
+  ) => {
+    const parsed = roundTwo(Math.max(0, Number(rawValue.replace(',', '.')) || 0));
+    const currentMo = getStageLaborValue(etp);
+    const currentMat = getStageMaterialValue(etp);
+    const currentOutros = getStageOutrosValue(etp);
+    const currentTotal = getStageTotalValue(etp);
+
+    if (field === 'maoDeObra') {
+      const componentsTotal = roundTwo(parsed + currentMat + currentOutros);
+      const keepUnsplitTotal =
+        typeof etp.valorMaterial !== 'number' && currentMat === 0 && currentTotal > componentsTotal;
+      const nextTotal = keepUnsplitTotal ? currentTotal : componentsTotal;
+      onUpdateEtapa(etp.id, {
+        valorMaoDeObra: parsed,
+        valorMaterial: etp.valorMaterial,
+        valorOutrosCustos: etp.valorOutrosCustos,
+        valorOrcado: nextTotal,
+      });
+    } else if (field === 'material') {
+      const componentsTotal = roundTwo(currentMo + parsed + currentOutros);
+      const nextTotal =
+        currentOutros > 0 || currentMo > 0
+          ? componentsTotal
+          : Math.max(componentsTotal, currentTotal === currentMo + currentMat ? componentsTotal : 0);
+      onUpdateEtapa(etp.id, {
+        valorMaoDeObra: currentMo,
+        valorMaterial: parsed,
+        valorOutrosCustos: currentOutros > 0 ? currentOutros : etp.valorOutrosCustos,
+        valorOrcado: roundTwo(Math.max(componentsTotal, nextTotal)),
+      });
+    } else {
+      const nextTotal = parsed;
+      const sumParts = roundTwo(currentMo + currentMat);
+      if (sumParts > 0 && nextTotal >= sumParts) {
+        onUpdateEtapa(etp.id, {
+          valorOrcado: nextTotal,
+          valorMaoDeObra: currentMo,
+          valorMaterial: currentMat,
+          valorOutrosCustos: roundTwo(nextTotal - sumParts),
+        });
+      } else if (sumParts > 0 && nextTotal < sumParts) {
+        const clampedMo = Math.min(currentMo, nextTotal);
+        const clampedMat = roundTwo(Math.max(0, nextTotal - clampedMo));
+        onUpdateEtapa(etp.id, {
+          valorOrcado: nextTotal,
+          valorMaoDeObra: clampedMo,
+          valorMaterial: clampedMat,
+          valorOutrosCustos: 0,
+        });
+      } else {
+        onUpdateEtapa(etp.id, {
+          valorOrcado: nextTotal,
+        });
+      }
+    }
+  };
+
   useEffect(() => {
     if (!maximizedEtapa) return;
+    const moVal = getStageLaborValue(maximizedEtapa);
+    const matVal = getStageMaterialValue(maximizedEtapa);
+    const outrosVal = getStageOutrosValue(maximizedEtapa);
+    const totalVal = getStageTotalValue(maximizedEtapa);
     setTagDraft({
       nome: maximizedEtapa.nome,
       unidade: maximizedEtapa.unidade,
       metragemPrevista: String(maximizedEtapa.metragemPrevista),
       metragemExecutada: String(maximizedEtapa.metragemExecutada),
-      valorOrcado: String(maximizedEtapa.valorOrcado),
+      valorMaoDeObra: String(moVal),
+      valorMaterial: String(matVal),
+      valorOutrosCustos: String(outrosVal),
+      valorOrcado: String(totalVal),
       dataInicio: maximizedEtapa.dataInicio,
       dataFim: maximizedEtapa.dataFim,
       dataRealInicio: maximizedEtapa.dataRealInicio || '',
@@ -211,6 +351,13 @@ export const CronogramaView: React.FC<CronogramaViewProps> = ({
     if (!maximizedEtapa || !canEdit) return;
     const prev = Math.max(0, Number(tagDraft.metragemPrevista) || 0);
     const exec = Math.max(0, Number(tagDraft.metragemExecutada) || 0);
+    const moVal = roundTwo(Math.max(0, Number(tagDraft.valorMaoDeObra) || 0));
+    const matVal = roundTwo(Math.max(0, Number(tagDraft.valorMaterial) || 0));
+    const outrosVal = roundTwo(Math.max(0, Number(tagDraft.valorOutrosCustos) || 0));
+    const sumComp = roundTwo(moVal + matVal + outrosVal);
+    const rawTotal = roundTwo(Math.max(0, Number(tagDraft.valorOrcado) || 0));
+    const totalVal = Math.max(sumComp, rawTotal);
+
     let computedStatus = tagDraft.status;
     if (prev > 0 && exec >= prev && computedStatus !== 'concluida') {
       computedStatus = 'concluida';
@@ -226,7 +373,13 @@ export const CronogramaView: React.FC<CronogramaViewProps> = ({
       unidade: tagDraft.unidade,
       metragemPrevista: prev,
       metragemExecutada: exec,
-      valorOrcado: Math.max(0, Number(tagDraft.valorOrcado) || 0),
+      valorMaoDeObra: moVal,
+      valorMaterial: matVal,
+      valorOutrosCustos:
+        outrosVal > 0 || totalVal > moVal + matVal
+          ? roundTwo(Math.max(outrosVal, totalVal - moVal - matVal))
+          : 0,
+      valorOrcado: totalVal,
       dataInicio: tagDraft.dataInicio,
       dataFim: tagDraft.dataFim,
       dataRealInicio: resolvedRealInicio || undefined,
@@ -247,6 +400,9 @@ export const CronogramaView: React.FC<CronogramaViewProps> = ({
     setUnidade('m²');
     setMetragemPrevista('');
     setMetragemExecutada('0');
+    setValorMaoDeObra('');
+    setValorMaterial('');
+    setValorOutrosCustos('');
     setValorOrcado('');
     setDataInicio(project.dataInicio || todayISO());
     setDataFim(project.dataPrevisaoFim || todayISO());
@@ -263,7 +419,10 @@ export const CronogramaView: React.FC<CronogramaViewProps> = ({
     setUnidade(etp.unidade);
     setMetragemPrevista(String(etp.metragemPrevista));
     setMetragemExecutada(String(etp.metragemExecutada));
-    setValorOrcado(String(etp.valorOrcado));
+    setValorMaoDeObra(String(getStageLaborValue(etp)));
+    setValorMaterial(String(getStageMaterialValue(etp)));
+    setValorOutrosCustos(String(getStageOutrosValue(etp)));
+    setValorOrcado(String(getStageTotalValue(etp)));
     setDataInicio(etp.dataInicio);
     setDataFim(etp.dataFim);
     setDataRealInicio(etp.dataRealInicio || '');
@@ -277,6 +436,13 @@ export const CronogramaView: React.FC<CronogramaViewProps> = ({
     e.preventDefault();
     const prev = Math.max(0, Number(metragemPrevista) || 0);
     const exec = Math.max(0, Number(metragemExecutada) || 0);
+    const moVal = roundTwo(Math.max(0, Number(valorMaoDeObra) || 0));
+    const matVal = roundTwo(Math.max(0, Number(valorMaterial) || 0));
+    const outrosVal = roundTwo(Math.max(0, Number(valorOutrosCustos) || 0));
+    const sumComp = roundTwo(moVal + matVal + outrosVal);
+    const rawTotal = roundTwo(Math.max(0, Number(valorOrcado) || 0));
+    const totalVal = Math.max(sumComp, rawTotal);
+
     let computedStatus = status;
     if (prev > 0 && exec >= prev && status !== 'concluida') {
       computedStatus = 'concluida';
@@ -291,7 +457,13 @@ export const CronogramaView: React.FC<CronogramaViewProps> = ({
       unidade,
       metragemPrevista: prev,
       metragemExecutada: exec,
-      valorOrcado: Math.max(0, Number(valorOrcado) || 0),
+      valorOrcado: totalVal,
+      valorMaoDeObra: moVal,
+      valorMaterial: matVal,
+      valorOutrosCustos:
+        outrosVal > 0 || totalVal > moVal + matVal
+          ? roundTwo(Math.max(outrosVal, totalVal - moVal - matVal))
+          : 0,
       percentualOrcamento: editingEtapa?.percentualOrcamento,
       dataInicio,
       dataFim,
@@ -818,21 +990,105 @@ export const CronogramaView: React.FC<CronogramaViewProps> = ({
                     </div>
 
                     {canSeeFinance && (
-                      <div>
-                        <label className="mb-1 block text-xs font-semibold text-slate-700">
-                          Valor Orçado (R$)
-                        </label>
-                        <input
-                          type="number"
-                          step="0.01"
-                          min="0"
-                          value={tagDraft.valorOrcado}
-                          onChange={(e) =>
-                            setTagDraft((d) => ({ ...d, valorOrcado: e.target.value }))
-                          }
-                          className="w-full rounded-lg border border-slate-200 bg-white px-3 py-2 text-sm font-mono tabular-nums focus:border-blue-600 focus:outline-none"
-                        />
-                      </div>
+                      <>
+                        <div>
+                          <label className="mb-1 block text-xs font-semibold text-slate-700">
+                            Mão de Obra (R$)
+                          </label>
+                          <input
+                            type="number"
+                            step="0.01"
+                            min="0"
+                            value={tagDraft.valorMaoDeObra}
+                            onChange={(e) => {
+                              const raw = e.target.value;
+                              const nextMo = roundTwo(Math.max(0, Number(raw) || 0));
+                              setTagDraft((d) => {
+                                const matVal = roundTwo(Math.max(0, Number(d.valorMaterial) || 0));
+                                const outrosVal = roundTwo(Math.max(0, Number(d.valorOutrosCustos) || 0));
+                                const sumTotal = roundTwo(nextMo + matVal + outrosVal);
+                                return {
+                                  ...d,
+                                  valorMaoDeObra: raw,
+                                  valorOrcado: sumTotal > 0 ? String(sumTotal) : '',
+                                };
+                              });
+                            }}
+                            placeholder="0,00"
+                            className="w-full rounded-lg border border-slate-200 bg-white px-3 py-2 text-sm font-mono tabular-nums focus:border-blue-600 focus:outline-none"
+                          />
+                        </div>
+                        <div>
+                          <label className="mb-1 block text-xs font-semibold text-slate-700">
+                            Material (R$)
+                          </label>
+                          <input
+                            type="number"
+                            step="0.01"
+                            min="0"
+                            value={tagDraft.valorMaterial}
+                            onChange={(e) => {
+                              const raw = e.target.value;
+                              const nextMat = roundTwo(Math.max(0, Number(raw) || 0));
+                              setTagDraft((d) => {
+                                const moVal = roundTwo(Math.max(0, Number(d.valorMaoDeObra) || 0));
+                                const outrosVal = roundTwo(Math.max(0, Number(d.valorOutrosCustos) || 0));
+                                const sumTotal = roundTwo(moVal + nextMat + outrosVal);
+                                return {
+                                  ...d,
+                                  valorMaterial: raw,
+                                  valorOrcado: sumTotal > 0 ? String(sumTotal) : '',
+                                };
+                              });
+                            }}
+                            placeholder="0,00"
+                            className="w-full rounded-lg border border-slate-200 bg-white px-3 py-2 text-sm font-mono tabular-nums focus:border-blue-600 focus:outline-none"
+                          />
+                        </div>
+                        <div>
+                          <label className="mb-1 block text-xs font-semibold text-slate-700">
+                            Outros Custos (R$)
+                          </label>
+                          <input
+                            type="number"
+                            step="0.01"
+                            min="0"
+                            value={tagDraft.valorOutrosCustos}
+                            onChange={(e) => {
+                              const raw = e.target.value;
+                              const nextOutros = roundTwo(Math.max(0, Number(raw) || 0));
+                              setTagDraft((d) => {
+                                const moVal = roundTwo(Math.max(0, Number(d.valorMaoDeObra) || 0));
+                                const matVal = roundTwo(Math.max(0, Number(d.valorMaterial) || 0));
+                                const sumTotal = roundTwo(moVal + matVal + nextOutros);
+                                return {
+                                  ...d,
+                                  valorOutrosCustos: raw,
+                                  valorOrcado: sumTotal > 0 ? String(sumTotal) : '',
+                                };
+                              });
+                            }}
+                            placeholder="0,00"
+                            className="w-full rounded-lg border border-slate-200 bg-white px-3 py-2 text-sm font-mono tabular-nums focus:border-blue-600 focus:outline-none"
+                          />
+                        </div>
+                        <div>
+                          <label className="mb-1 block text-xs font-semibold text-slate-700">
+                            Total Etapa (MO + Mat. + Custos)
+                          </label>
+                          <input
+                            type="number"
+                            step="0.01"
+                            min="0"
+                            value={tagDraft.valorOrcado}
+                            onChange={(e) =>
+                              setTagDraft((d) => ({ ...d, valorOrcado: e.target.value }))
+                            }
+                            placeholder="0,00"
+                            className="w-full rounded-lg border border-slate-200 bg-white px-3 py-2 text-sm font-mono font-semibold tabular-nums focus:border-blue-600 focus:outline-none"
+                          />
+                        </div>
+                      </>
                     )}
 
                     <div>
@@ -976,7 +1232,11 @@ export const CronogramaView: React.FC<CronogramaViewProps> = ({
                 </div>
 
                 {/* Clean Summary Strip (hairline divided, no card-in-card clutter) */}
-                <div className="grid grid-cols-2 gap-4 border-y border-slate-200 py-4 sm:grid-cols-4">
+                <div
+                  className={`grid grid-cols-2 gap-4 border-y border-slate-200 py-4 ${
+                    canSeeFinance ? 'sm:grid-cols-3 lg:grid-cols-5' : 'sm:grid-cols-4'
+                  }`}
+                >
                   <div>
                     <span className="block text-xs font-medium text-slate-500">Executado</span>
                     <span className="mt-0.5 block font-mono text-lg font-bold text-slate-900 tabular-nums">
@@ -995,21 +1255,46 @@ export const CronogramaView: React.FC<CronogramaViewProps> = ({
                       {formatNumber(remaining)} {maximizedEtapa.unidade}
                     </span>
                   </div>
-                  <div>
-                    <span className="block text-xs font-medium text-slate-500">
-                      {canSeeFinance ? 'Orçado / Prazo Previsto' : 'Prazo Previsto'}
-                    </span>
-                    <span className="mt-0.5 block font-mono text-base font-bold text-slate-900 tabular-nums">
-                      {canSeeFinance
-                        ? `R$ ${formatNumber(maximizedEtapa.valorOrcado)}`
-                        : `${formatDateBR(maximizedEtapa.dataInicio)} – ${formatDateBR(maximizedEtapa.dataFim)}`}
-                    </span>
-                    {canSeeFinance && (
-                      <span className="block font-mono text-xs text-slate-500 tabular-nums">
-                        {formatDateBR(maximizedEtapa.dataInicio)} – {formatDateBR(maximizedEtapa.dataFim)}
+                  {canSeeFinance ? (
+                    <>
+                      <div>
+                        <span className="block text-xs font-medium text-slate-500">
+                          Mão de Obra / Material
+                        </span>
+                        <span className="mt-0.5 block font-mono text-base font-bold text-blue-700 tabular-nums">
+                          MO: {formatCurrency(getStageLaborValue(maximizedEtapa))}
+                        </span>
+                        <span className="block font-mono text-xs text-slate-600 tabular-nums">
+                          Mat: {formatCurrency(getStageMaterialValue(maximizedEtapa))}
+                          {getStageOutrosValue(maximizedEtapa) > 0
+                            ? ` · Outros: ${formatCurrency(getStageOutrosValue(maximizedEtapa))}`
+                            : ''}
+                        </span>
+                      </div>
+                      <div>
+                        <span className="block text-xs font-medium text-slate-500">
+                          Total Etapa (MO + Mat. + Custos)
+                        </span>
+                        <span className="mt-0.5 block font-mono text-base font-bold text-slate-900 tabular-nums">
+                          {formatCurrency(getStageTotalValue(maximizedEtapa))}
+                        </span>
+                        <span className="block font-mono text-xs text-slate-500 tabular-nums">
+                          {formatDateBR(maximizedEtapa.dataInicio)} –{' '}
+                          {formatDateBR(maximizedEtapa.dataFim)}
+                        </span>
+                      </div>
+                    </>
+                  ) : (
+                    <div>
+                      <span className="block text-xs font-medium text-slate-500">
+                        Prazo Previsto
                       </span>
-                    )}
-                  </div>
+                      <span className="mt-0.5 block font-mono text-base font-bold text-slate-900 tabular-nums">
+                        {formatDateBR(maximizedEtapa.dataInicio)} –{' '}
+                        {formatDateBR(maximizedEtapa.dataFim)}
+                      </span>
+                    </div>
+                  )}
                 </div>
               </div>
 
@@ -1156,18 +1441,75 @@ export const CronogramaView: React.FC<CronogramaViewProps> = ({
         <>
           {/* Clickable Stage Tags Section */}
           <section className="rounded-xl border border-slate-200 bg-white p-5 space-y-4">
-            <div className="flex flex-col gap-1 sm:flex-row sm:items-center sm:justify-between border-b border-slate-100 pb-3">
-              <div>
-                <h2 className="text-sm font-semibold text-slate-900">
-                  Tags das Etapas — Parâmetros & Contagem em Dias
-                </h2>
-                <p className="text-xs text-slate-500">
-                  Clique em qualquer tag abaixo para maximizá-la nesta aba, editar parâmetros e acompanhar os dias
-                </p>
+            <div className="flex flex-col gap-3 border-b border-slate-100 pb-4">
+              <div className="flex flex-col gap-1 sm:flex-row sm:items-center sm:justify-between">
+                <div>
+                  <h2 className="text-sm font-semibold text-slate-900">
+                    Tags das Etapas — Metragem, Mão de Obra, Total e Contagem em Dias
+                  </h2>
+                  <p className="text-xs text-slate-500">
+                    Clique em qualquer tag abaixo para maximizá-la nesta aba, editar metragem, mão de obra, total (MO + material) e acompanhar os dias
+                  </p>
+                </div>
+                <span className="font-mono text-xs font-semibold text-slate-600 tabular-nums shrink-0">
+                  {filteredEtapas.length} {filteredEtapas.length === 1 ? 'etapa' : 'etapas'}
+                </span>
               </div>
-              <span className="font-mono text-xs font-semibold text-slate-600 tabular-nums shrink-0">
-                {filteredEtapas.length} {filteredEtapas.length === 1 ? 'etapa' : 'etapas'}
-              </span>
+
+              {canSeeFinance && (
+                <div className="grid grid-cols-1 gap-3 border-t border-slate-100 pt-3 sm:grid-cols-4">
+                  <div>
+                    <span className="block text-[11px] font-medium text-slate-500">
+                      Custo Total de Mão de Obra
+                    </span>
+                    <span className="font-mono text-sm font-bold text-blue-700 tabular-nums">
+                      {formatCurrency(
+                        statusFilter === 'todas'
+                          ? projectCostSummary.custoTotalMaoDeObra
+                          : filteredFinanceTotals.mo
+                      )}
+                    </span>
+                  </div>
+                  <div>
+                    <span className="block text-[11px] font-medium text-slate-500">
+                      Custo Total de Materiais
+                    </span>
+                    <span className="font-mono text-sm font-bold text-emerald-700 tabular-nums">
+                      {formatCurrency(
+                        statusFilter === 'todas'
+                          ? projectCostSummary.custoTotalMateriais
+                          : filteredFinanceTotals.material
+                      )}
+                    </span>
+                  </div>
+                  <div>
+                    <span className="block text-[11px] font-medium text-slate-500">
+                      Outros Custos Previstos
+                    </span>
+                    <span className="font-mono text-sm font-bold text-slate-700 tabular-nums">
+                      {formatCurrency(
+                        statusFilter === 'todas'
+                          ? projectCostSummary.outrosCustosObra
+                          : filteredFinanceTotals.outros
+                      )}
+                    </span>
+                  </div>
+                  <div>
+                    <span className="block text-[11px] font-medium text-slate-500">
+                      {statusFilter === 'todas'
+                        ? 'Custo Total da Obra (MO + Mat. + Custos)'
+                        : 'Total das Etapas Filtradas'}
+                    </span>
+                    <span className="font-mono text-sm font-bold text-slate-900 tabular-nums">
+                      {formatCurrency(
+                        statusFilter === 'todas'
+                          ? projectCostSummary.custoTotalDaObra
+                          : filteredFinanceTotals.total
+                      )}
+                    </span>
+                  </div>
+                </div>
+              )}
             </div>
 
             <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4">
@@ -1179,6 +1521,10 @@ export const CronogramaView: React.FC<CronogramaViewProps> = ({
                       ? 100
                       : 0;
                 const dayInfo = getStageDayInfo(etp);
+                const moVal = getStageLaborValue(etp);
+                const matVal = getStageMaterialValue(etp);
+                const outrosVal = getStageOutrosValue(etp);
+                const totalVal = getStageTotalValue(etp);
 
                 return (
                   <button
@@ -1213,7 +1559,47 @@ export const CronogramaView: React.FC<CronogramaViewProps> = ({
                       />
                     </div>
 
-                    <div className="flex items-center justify-between gap-2 w-full text-[11px] tabular-nums">
+                    <div className="w-full space-y-1 border-t border-slate-200/80 pt-2 text-[11px] tabular-nums">
+                      <div className="flex items-center justify-between gap-2">
+                        <span className="text-slate-500">Metragem</span>
+                        <span className="font-mono font-semibold text-slate-800">
+                          {formatNumber(etp.metragemExecutada)} / {formatNumber(etp.metragemPrevista)}{' '}
+                          {etp.unidade}
+                        </span>
+                      </div>
+                      {canSeeFinance && (
+                        <>
+                          <div className="flex items-center justify-between gap-2">
+                            <span className="text-slate-500">Mão de Obra</span>
+                            <span className="font-mono font-semibold text-blue-700">
+                              {formatCurrency(moVal)}
+                            </span>
+                          </div>
+                          <div className="flex items-center justify-between gap-2">
+                            <span className="text-slate-500">Material</span>
+                            <span className="font-mono font-semibold text-emerald-700">
+                              {formatCurrency(matVal)}
+                            </span>
+                          </div>
+                          {outrosVal > 0 && (
+                            <div className="flex items-center justify-between gap-2">
+                              <span className="text-slate-500">Outros Custos</span>
+                              <span className="font-mono font-medium text-slate-600">
+                                {formatCurrency(outrosVal)}
+                              </span>
+                            </div>
+                          )}
+                          <div className="flex items-center justify-between gap-2">
+                            <span className="text-slate-500">Total Etapa</span>
+                            <span className="font-mono font-bold text-slate-900">
+                              {formatCurrency(totalVal)}
+                            </span>
+                          </div>
+                        </>
+                      )}
+                    </div>
+
+                    <div className="flex items-center justify-between gap-2 w-full border-t border-slate-200/60 pt-1.5 text-[11px] tabular-nums">
                       <span
                         className={`inline-flex items-center gap-1 font-semibold ${
                           dayInfo.state === 'finished'
@@ -1693,7 +2079,11 @@ export const CronogramaView: React.FC<CronogramaViewProps> = ({
                       <th className="px-4 py-3 font-semibold text-right">Apontado</th>
                       <th className="px-4 py-3 font-semibold text-right">Avanço</th>
                       {canSeeFinance && (
-                        <th className="px-4 py-3 font-semibold text-right">Orçado</th>
+                        <>
+                          <th className="px-4 py-3 font-semibold text-right">Mão de Obra (R$)</th>
+                          <th className="px-4 py-3 font-semibold text-right">Material (R$)</th>
+                          <th className="px-4 py-3 font-semibold text-right">Total Etapa</th>
+                        </>
                       )}
                       <th className="px-4 py-3 font-semibold">Situação</th>
                       {canEdit && <th className="px-4 py-3 font-semibold text-right">Ações</th>}
@@ -1797,25 +2187,75 @@ export const CronogramaView: React.FC<CronogramaViewProps> = ({
                             {formatNumber(pct, 1)}%
                           </td>
                           {canSeeFinance && (
-                            <td className="px-4 py-3 text-right font-mono text-slate-700 tabular-nums whitespace-nowrap">
-                              {canEdit ? (
-                                <input
-                                  type="number"
-                                  step="0.01"
-                                  min="0"
-                                  value={etp.valorOrcado}
-                                  onChange={(e) =>
-                                    onUpdateEtapa(etp.id, {
-                                      valorOrcado: Math.max(0, Number(e.target.value) || 0),
-                                    })
-                                  }
-                                  className="w-24 rounded border border-slate-200 bg-white px-2 py-1 text-right text-xs font-mono text-slate-900 tabular-nums focus:border-blue-600 focus:outline-none"
-                                  aria-label={`Valor orçado de ${etp.nome}`}
-                                />
-                              ) : (
-                                <span>R$ {formatNumber(etp.valorOrcado)}</span>
-                              )}
-                            </td>
+                            <>
+                              <td className="px-4 py-3 text-right font-mono text-blue-700 tabular-nums whitespace-nowrap">
+                                {canEdit ? (
+                                  <input
+                                    type="number"
+                                    step="0.01"
+                                    min="0"
+                                    value={getStageLaborValue(etp)}
+                                    onChange={(e) =>
+                                      handleStageFinancialUpdate(etp, 'maoDeObra', e.target.value)
+                                    }
+                                    className="w-28 rounded border border-slate-200 bg-white px-2 py-1 text-right text-xs font-mono text-slate-900 tabular-nums focus:border-blue-600 focus:outline-none"
+                                    aria-label={`Valor da mão de obra de ${etp.nome}`}
+                                  />
+                                ) : (
+                                  <span>{formatCurrency(getStageLaborValue(etp))}</span>
+                                )}
+                              </td>
+                              <td className="px-4 py-3 text-right font-mono text-emerald-700 tabular-nums whitespace-nowrap">
+                                {canEdit ? (
+                                  <input
+                                    type="number"
+                                    step="0.01"
+                                    min="0"
+                                    value={getStageMaterialValue(etp)}
+                                    onChange={(e) =>
+                                      handleStageFinancialUpdate(etp, 'material', e.target.value)
+                                    }
+                                    className="w-28 rounded border border-slate-200 bg-white px-2 py-1 text-right text-xs font-mono text-slate-900 tabular-nums focus:border-blue-600 focus:outline-none"
+                                    aria-label={`Valor de material de ${etp.nome}`}
+                                  />
+                                ) : (
+                                  <span>{formatCurrency(getStageMaterialValue(etp))}</span>
+                                )}
+                              </td>
+                              <td className="px-4 py-3 text-right font-mono text-slate-700 tabular-nums whitespace-nowrap">
+                                {canEdit ? (
+                                  <div className="inline-flex flex-col items-end">
+                                    <input
+                                      type="number"
+                                      step="0.01"
+                                      min="0"
+                                      value={getStageTotalValue(etp)}
+                                      onChange={(e) =>
+                                        handleStageFinancialUpdate(etp, 'total', e.target.value)
+                                      }
+                                      className="w-28 rounded border border-slate-200 bg-white px-2 py-1 text-right text-xs font-mono font-semibold text-slate-900 tabular-nums focus:border-blue-600 focus:outline-none"
+                                      aria-label={`Valor total da etapa ${etp.nome}`}
+                                    />
+                                    {getStageOutrosValue(etp) > 0 && (
+                                      <span className="mt-0.5 text-[10px] text-slate-500">
+                                        Outros: {formatCurrency(getStageOutrosValue(etp))}
+                                      </span>
+                                    )}
+                                  </div>
+                                ) : (
+                                  <div className="inline-flex flex-col items-end">
+                                    <span className="font-semibold text-slate-900">
+                                      {formatCurrency(getStageTotalValue(etp))}
+                                    </span>
+                                    {getStageOutrosValue(etp) > 0 && (
+                                      <span className="text-[10px] text-slate-500">
+                                        Outros: {formatCurrency(getStageOutrosValue(etp))}
+                                      </span>
+                                    )}
+                                  </div>
+                                )}
+                              </td>
+                            </>
                           )}
                           <td className="px-4 py-3 whitespace-nowrap">
                             {canEdit ? (
@@ -1900,6 +2340,31 @@ export const CronogramaView: React.FC<CronogramaViewProps> = ({
                       );
                     })}
                   </tbody>
+                  {canSeeFinance && filteredEtapas.length > 0 && (
+                    <tfoot>
+                      <tr className="border-t border-slate-200 bg-slate-50 text-xs font-bold text-slate-900">
+                        <td className="px-4 py-3" colSpan={5}>
+                          Totais ({filteredEtapas.length}{' '}
+                          {filteredEtapas.length === 1 ? 'etapa' : 'etapas'})
+                        </td>
+                        <td className="px-4 py-3 text-right font-mono text-blue-700 tabular-nums whitespace-nowrap">
+                          {formatCurrency(filteredFinanceTotals.mo)}
+                        </td>
+                        <td className="px-4 py-3 text-right font-mono text-emerald-700 tabular-nums whitespace-nowrap">
+                          {formatCurrency(filteredFinanceTotals.material)}
+                        </td>
+                        <td className="px-4 py-3 text-right font-mono tabular-nums whitespace-nowrap">
+                          <div>{formatCurrency(filteredFinanceTotals.total)}</div>
+                          {filteredFinanceTotals.outros > 0 && (
+                            <div className="text-[10px] font-medium text-slate-500">
+                              Outros: {formatCurrency(filteredFinanceTotals.outros)}
+                            </div>
+                          )}
+                        </td>
+                        <td colSpan={canEdit ? 2 : 1} />
+                      </tr>
+                    </tfoot>
+                  )}
                 </table>
               </div>
             </section>
@@ -1987,21 +2452,111 @@ export const CronogramaView: React.FC<CronogramaViewProps> = ({
                 </div>
               </div>
 
-              <div className="grid grid-cols-2 gap-3">
-                <div>
-                  <label className="mb-1 block text-xs font-medium text-slate-700">
-                    Valor Orçado (R$)
-                  </label>
-                  <input
-                    type="number"
-                    step="0.01"
-                    min="0"
-                    value={valorOrcado}
-                    onChange={(e) => setValorOrcado(e.target.value)}
-                    placeholder="0,00"
-                    className="w-full rounded-lg border border-slate-200 px-3 py-2 text-sm tabular-nums focus:border-blue-600 focus:outline-none"
-                  />
+              {canSeeFinance ? (
+                <div className="space-y-3">
+                  <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
+                    <div>
+                      <label className="mb-1 block text-xs font-medium text-slate-700">
+                        Mão de Obra (R$)
+                      </label>
+                      <input
+                        type="number"
+                        step="0.01"
+                        min="0"
+                        value={valorMaoDeObra}
+                        onChange={(e) => {
+                          const raw = e.target.value;
+                          const nextMo = roundTwo(Math.max(0, Number(raw) || 0));
+                          const matVal = roundTwo(Math.max(0, Number(valorMaterial) || 0));
+                          const outrosVal = roundTwo(Math.max(0, Number(valorOutrosCustos) || 0));
+                          setValorMaoDeObra(raw);
+                          const sumTotal = roundTwo(nextMo + matVal + outrosVal);
+                          setValorOrcado(sumTotal > 0 ? String(sumTotal) : '');
+                        }}
+                        placeholder="0,00"
+                        className="w-full rounded-lg border border-slate-200 px-3 py-2 text-sm font-mono tabular-nums focus:border-blue-600 focus:outline-none"
+                      />
+                    </div>
+                    <div>
+                      <label className="mb-1 block text-xs font-medium text-slate-700">
+                        Material (R$)
+                      </label>
+                      <input
+                        type="number"
+                        step="0.01"
+                        min="0"
+                        value={valorMaterial}
+                        onChange={(e) => {
+                          const raw = e.target.value;
+                          const nextMat = roundTwo(Math.max(0, Number(raw) || 0));
+                          const moVal = roundTwo(Math.max(0, Number(valorMaoDeObra) || 0));
+                          const outrosVal = roundTwo(Math.max(0, Number(valorOutrosCustos) || 0));
+                          setValorMaterial(raw);
+                          const sumTotal = roundTwo(moVal + nextMat + outrosVal);
+                          setValorOrcado(sumTotal > 0 ? String(sumTotal) : '');
+                        }}
+                        placeholder="0,00"
+                        className="w-full rounded-lg border border-slate-200 px-3 py-2 text-sm font-mono tabular-nums focus:border-blue-600 focus:outline-none"
+                      />
+                    </div>
+                    <div>
+                      <label className="mb-1 block text-xs font-medium text-slate-700">
+                        Outros Custos (R$)
+                      </label>
+                      <input
+                        type="number"
+                        step="0.01"
+                        min="0"
+                        value={valorOutrosCustos}
+                        onChange={(e) => {
+                          const raw = e.target.value;
+                          const nextOutros = roundTwo(Math.max(0, Number(raw) || 0));
+                          const moVal = roundTwo(Math.max(0, Number(valorMaoDeObra) || 0));
+                          const matVal = roundTwo(Math.max(0, Number(valorMaterial) || 0));
+                          setValorOutrosCustos(raw);
+                          const sumTotal = roundTwo(moVal + matVal + nextOutros);
+                          setValorOrcado(sumTotal > 0 ? String(sumTotal) : '');
+                        }}
+                        placeholder="0,00"
+                        className="w-full rounded-lg border border-slate-200 px-3 py-2 text-sm font-mono tabular-nums focus:border-blue-600 focus:outline-none"
+                      />
+                    </div>
+                  </div>
+
+                  <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+                    <div>
+                      <label className="mb-1 block text-xs font-medium text-slate-700">
+                        Total Etapa (Mão de Obra + Material + Custos)
+                      </label>
+                      <input
+                        type="number"
+                        step="0.01"
+                        min="0"
+                        value={valorOrcado}
+                        onChange={(e) => setValorOrcado(e.target.value)}
+                        placeholder="0,00"
+                        className="w-full rounded-lg border border-slate-200 px-3 py-2 text-sm font-mono font-semibold tabular-nums focus:border-blue-600 focus:outline-none"
+                      />
+                    </div>
+                    <div>
+                      <label className="mb-1 block text-xs font-medium text-slate-700">
+                        Situação
+                      </label>
+                      <select
+                        value={status}
+                        onChange={(e) => setStatus(e.target.value as StageStatus)}
+                        className="w-full rounded-lg border border-slate-200 bg-white px-3 py-2 text-sm focus:border-blue-600 focus:outline-none"
+                      >
+                        {Object.entries(STATUS_LABELS).map(([k, lbl]) => (
+                          <option key={k} value={k}>
+                            {lbl}
+                          </option>
+                        ))}
+                      </select>
+                    </div>
+                  </div>
                 </div>
+              ) : (
                 <div>
                   <label className="mb-1 block text-xs font-medium text-slate-700">Situação</label>
                   <select
@@ -2016,7 +2571,7 @@ export const CronogramaView: React.FC<CronogramaViewProps> = ({
                     ))}
                   </select>
                 </div>
-              </div>
+              )}
 
               <div className="grid grid-cols-2 gap-3">
                 <div>
