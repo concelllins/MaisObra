@@ -26,11 +26,14 @@ import {
   UserRole,
 } from '../types';
 import { formatDateBR, formatNumber, todayISO } from '../utils/format';
+import { NavSignal } from '../utils/navTopics';
 
 interface DiarioViewProps {
   project: ObraProject;
   activeRole: UserRole;
   canRegister: boolean;
+  navSignal?: NavSignal | null;
+  onTopicSync?: (topicId: string) => void;
   onAddDiario: (entry: Omit<DiarioEntry, 'id'>) => void;
   onUpdateDiario: (id: string, patch: Partial<DiarioEntry>) => void;
   onDeleteDiario: (id: string) => void;
@@ -64,6 +67,8 @@ export const DiarioView: React.FC<DiarioViewProps> = ({
   project,
   activeRole,
   canRegister,
+  navSignal,
+  onTopicSync,
   onAddDiario,
   onUpdateDiario,
   onDeleteDiario,
@@ -79,6 +84,17 @@ export const DiarioView: React.FC<DiarioViewProps> = ({
   const [selectedDate, setSelectedDate] = useState(today);
   const [modalOpen, setModalOpen] = useState(false);
   const [editingEntryId, setEditingEntryId] = useState<string | null>(null);
+
+  React.useEffect(() => {
+    if (!navSignal || navSignal.type !== 'view') return;
+    if (navSignal.value === 'calendario' || navSignal.value === 'lista') {
+      setViewMode(navSignal.value);
+    }
+  }, [navSignal?.seq]);
+
+  React.useEffect(() => {
+    onTopicSync?.(`view:${viewMode}`);
+  }, [viewMode, onTopicSync]);
 
   const gestorOnlyEdit = project.apenasGestorEditaDiario !== false;
   const isGestor = activeRole === 'gestor';

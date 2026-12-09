@@ -518,6 +518,9 @@ export const ConfiguracoesView: React.FC<ConfiguracoesViewProps> = ({
   const [pOrcamento, setPOrcamento] = useState(
     project.orcamentoTotalPrevisto ? String(project.orcamentoTotalPrevisto) : ''
   );
+  const [pAdicionais, setPAdicionais] = useState(
+    project.custosAdicionais ? String(project.custosAdicionais) : ''
+  );
   const [pMaoDeObra, setPMaoDeObra] = useState(
     project.custoEstimadoMaoDeObra ? String(project.custoEstimadoMaoDeObra) : ''
   );
@@ -549,25 +552,30 @@ export const ConfiguracoesView: React.FC<ConfiguracoesViewProps> = ({
 
   useEffect(() => {
     const costSummary = computeProjectLaborSummary(project);
-    const totalOrc = costSummary.custoTotalDaObra;
+    const totalPrevisto =
+      project.orcamentoTotalPrevisto > 0
+        ? project.orcamentoTotalPrevisto
+        : costSummary.custoTotalPrevisto;
     const derivedLaborCost = costSummary.custoTotalMaoDeObra;
     const derivedLaborPct =
-      totalOrc > 0 && derivedLaborCost > 0
-        ? Math.round(((derivedLaborCost / totalOrc) * 100) * 100) / 100
+      totalPrevisto > 0 && derivedLaborCost > 0
+        ? Math.round(((derivedLaborCost / totalPrevisto) * 100) * 100) / 100
         : project.percentualMaoDeObra || 0;
     const derivedMatCost = costSummary.custoTotalMateriais;
     const derivedMatPct =
-      totalOrc > 0 && derivedMatCost > 0
-        ? Math.round(((derivedMatCost / totalOrc) * 100) * 100) / 100
+      totalPrevisto > 0 && derivedMatCost > 0
+        ? Math.round(((derivedMatCost / totalPrevisto) * 100) * 100) / 100
         : project.percentualMateriais || 0;
-    const derivedOutros = costSummary.outrosCustosObra;
+    const derivedOutros = Math.max(0, project.outrosCustosPrevistos || 0);
+    const derivedAdicionais = Math.max(0, project.custosAdicionais || 0);
 
     setPNome(project.nome);
     setPEndereco(project.endereco);
     setPResp(project.responsavelTecnico);
     setPCliente(project.clienteNome);
     setPArea(project.areaTotalPrevista ? String(project.areaTotalPrevista) : '');
-    setPOrcamento(totalOrc ? String(totalOrc) : '');
+    setPOrcamento(totalPrevisto ? String(totalPrevisto) : '');
+    setPAdicionais(derivedAdicionais ? String(derivedAdicionais) : '');
     setPMaoDeObra(derivedLaborCost ? String(derivedLaborCost) : '');
     setPMaoDeObraPct(derivedLaborPct ? String(derivedLaborPct) : '');
     setPMateriais(derivedMatCost ? String(derivedMatCost) : '');
@@ -610,11 +618,10 @@ export const ConfiguracoesView: React.FC<ConfiguracoesViewProps> = ({
     const laborVal = Math.max(0, Number(pMaoDeObra) || 0);
     const matVal = Math.max(0, Number(pMateriais) || 0);
     const outrosVal = Math.max(0, Number(pOutrosCustos) || 0);
+    const adicionaisVal = Math.max(0, Number(pAdicionais) || 0);
     const rawOrc = Math.max(0, Number(pOrcamento) || 0);
     const totalOrc =
-      (laborVal > 0 && matVal > 0) || outrosVal > 0 || laborVal + matVal + outrosVal > rawOrc
-        ? Math.round((laborVal + matVal + outrosVal) * 100) / 100
-        : rawOrc;
+      rawOrc > 0 ? rawOrc : Math.round((laborVal + matVal + outrosVal) * 100) / 100;
     const laborPct =
       totalOrc > 0 && laborVal > 0
         ? Math.round(((laborVal / totalOrc) * 100) * 100) / 100
@@ -631,6 +638,7 @@ export const ConfiguracoesView: React.FC<ConfiguracoesViewProps> = ({
       clienteNome: pCliente.trim(),
       areaTotalPrevista: Math.max(0, Number(pArea) || 0),
       orcamentoTotalPrevisto: totalOrc,
+      custosAdicionais: Math.round(adicionaisVal * 100) / 100,
       custoEstimadoMaoDeObra: laborVal,
       percentualMaoDeObra: laborPct,
       custoEstimadoMateriais: matVal,
@@ -675,7 +683,7 @@ export const ConfiguracoesView: React.FC<ConfiguracoesViewProps> = ({
 
       {/* Banco de Dados na Nuvem (Supabase) — Logo no Topo para Gestor */}
       {isGestor && (
-        <section className="rounded-xl border border-slate-200 bg-white p-6 space-y-5">
+        <section id="sec-cfg-cloud" className="rounded-xl border border-slate-200 bg-white p-6 space-y-5 scroll-mt-20">
           <div className="flex flex-col gap-3 border-b border-slate-100 pb-4 sm:flex-row sm:items-center sm:justify-between">
             <div className="flex items-start gap-3">
               <Database className="mt-0.5 h-5 w-5 text-blue-700 shrink-0" />
@@ -966,7 +974,8 @@ export const ConfiguracoesView: React.FC<ConfiguracoesViewProps> = ({
       <div className="grid grid-cols-1 gap-6 xl:grid-cols-12">
         {/* Dados do Usuário Editáveis */}
         <section
-          className={`rounded-xl border border-slate-200 bg-white p-6 ${
+          id="sec-cfg-usuario"
+          className={`rounded-xl border border-slate-200 bg-white p-6 scroll-mt-20 ${
             canEditProjectSummary ? 'xl:col-span-6' : 'xl:col-span-12'
           }`}
         >
@@ -1106,7 +1115,7 @@ export const ConfiguracoesView: React.FC<ConfiguracoesViewProps> = ({
 
         {/* Parâmetros da Obra (Resumido - somente Gestor ou Construtor) */}
         {canEditProjectSummary && (
-          <section className="rounded-xl border border-slate-200 bg-white p-6 xl:col-span-6">
+          <section id="sec-cfg-obra" className="rounded-xl border border-slate-200 bg-white p-6 xl:col-span-6 scroll-mt-20">
           <div className="flex items-center justify-between border-b border-slate-100 pb-4">
             <div className="flex items-center gap-2.5">
               <Building2 className="h-5 w-5 text-blue-700" />
@@ -1301,10 +1310,10 @@ export const ConfiguracoesView: React.FC<ConfiguracoesViewProps> = ({
                     const outros = Math.max(0, Number(pOutrosCustos) || 0);
                     const currentOrc = Math.max(0, Number(pOrcamento) || 0);
                     const nextTotal =
-                      (mo > 0 && mat > 0) || outros > 0 || mo + mat + outros > currentOrc
-                        ? Math.round((mo + mat + outros) * 100) / 100
-                        : currentOrc;
-                    if (nextTotal !== currentOrc && nextTotal > 0) {
+                      currentOrc > 0
+                        ? currentOrc
+                        : Math.round((mo + mat + outros) * 100) / 100;
+                    if (currentOrc <= 0 && nextTotal > 0) {
                       setPOrcamento(String(nextTotal));
                     }
                     if (nextTotal > 0) {
@@ -1364,10 +1373,10 @@ export const ConfiguracoesView: React.FC<ConfiguracoesViewProps> = ({
                     const outros = Math.max(0, Number(pOutrosCustos) || 0);
                     const currentOrc = Math.max(0, Number(pOrcamento) || 0);
                     const nextTotal =
-                      (mo > 0 && mat > 0) || outros > 0 || mo + mat + outros > currentOrc
-                        ? Math.round((mo + mat + outros) * 100) / 100
-                        : currentOrc;
-                    if (nextTotal !== currentOrc && nextTotal > 0) {
+                      currentOrc > 0
+                        ? currentOrc
+                        : Math.round((mo + mat + outros) * 100) / 100;
+                    if (currentOrc <= 0 && nextTotal > 0) {
                       setPOrcamento(String(nextTotal));
                     }
                     if (nextTotal > 0) {
@@ -1427,10 +1436,10 @@ export const ConfiguracoesView: React.FC<ConfiguracoesViewProps> = ({
                     const mat = Math.max(0, Number(pMateriais) || 0);
                     const currentOrc = Math.max(0, Number(pOrcamento) || 0);
                     const nextTotal =
-                      (mo > 0 && mat > 0) || outros > 0 || mo + mat + outros > currentOrc
-                        ? Math.round((mo + mat + outros) * 100) / 100
-                        : currentOrc;
-                    if (nextTotal > 0) {
+                      currentOrc > 0
+                        ? currentOrc
+                        : Math.round((mo + mat + outros) * 100) / 100;
+                    if (currentOrc <= 0 && nextTotal > 0) {
                       setPOrcamento(String(nextTotal));
                       if (mo > 0) {
                         setPMaoDeObraPct(
@@ -1448,6 +1457,20 @@ export const ConfiguracoesView: React.FC<ConfiguracoesViewProps> = ({
                   className="w-full rounded-lg border border-slate-200 px-3 py-2 text-sm tabular-nums focus:border-blue-600 focus:outline-none"
                 />
               </div>
+              <div>
+                <label className="mb-1 block text-xs font-medium text-slate-700">
+                  Prejuízo Extra / Ajuste (R$)
+                </label>
+                <input
+                  type="number"
+                  step="0.01"
+                  min="0"
+                  value={pAdicionais}
+                  onChange={(e) => setPAdicionais(e.target.value)}
+                  placeholder="0,00"
+                  className="w-full rounded-lg border border-slate-200 px-3 py-2 text-sm tabular-nums focus:border-blue-600 focus:outline-none"
+                />
+              </div>
             </div>
 
             <div className="flex flex-wrap items-center justify-between gap-2 pt-2">
@@ -1458,7 +1481,8 @@ export const ConfiguracoesView: React.FC<ConfiguracoesViewProps> = ({
                     <>
                       {project.areaTotalPrevista > 0 && `${formatNumber(project.areaTotalPrevista)} m²`}
                       {project.areaTotalPrevista > 0 && cs.custoTotalDaObra > 0 && ' · '}
-                      {cs.custoTotalDaObra > 0 && formatCurrency(cs.custoTotalDaObra)}
+                      {cs.custoTotalDaObra > 0 && `Total: ${formatCurrency(cs.custoTotalDaObra)}`}
+                      {cs.custoTotalEfetivo > 0 && ` · Efetivo: ${formatCurrency(cs.custoTotalEfetivo)}`}
                       {cs.custoTotalMaoDeObra > 0 && ` · MO: ${formatCurrency(cs.custoTotalMaoDeObra)}`}
                       {cs.custoTotalMateriais > 0 && ` · Mat: ${formatCurrency(cs.custoTotalMateriais)}`}
                     </>
@@ -1581,7 +1605,7 @@ export const ConfiguracoesView: React.FC<ConfiguracoesViewProps> = ({
       )}
 
       {/* Idioma + Template Claro / Escuro */}
-      <div className="grid grid-cols-1 gap-6 lg:grid-cols-2">
+      <div id="sec-cfg-aparencia" className="grid grid-cols-1 gap-6 lg:grid-cols-2 scroll-mt-20">
         {/* Idioma */}
         <section className="rounded-xl border border-slate-200 bg-white p-6 space-y-4">
           <div className="flex items-center gap-2.5">
@@ -1858,7 +1882,7 @@ export const ConfiguracoesView: React.FC<ConfiguracoesViewProps> = ({
 
       {/* Credenciais & Login do Visitante e Equipe da Obra (Configurável pelo Gestor) */}
       {isGestor && (
-        <section className="rounded-xl border border-slate-200 bg-white p-6 space-y-6">
+        <section id="sec-cfg-visitante" className="rounded-xl border border-slate-200 bg-white p-6 space-y-6 scroll-mt-20">
           <div className="flex flex-col gap-3 border-b border-slate-100 pb-4 sm:flex-row sm:items-center sm:justify-between">
             <div className="flex items-start gap-2.5">
               <UserCheck className="mt-0.5 h-5 w-5 text-blue-700 shrink-0" />
@@ -2160,7 +2184,7 @@ export const ConfiguracoesView: React.FC<ConfiguracoesViewProps> = ({
 
       {/* Arquivar ou Excluir Obra (Somente Gestor) */}
       {isGestor && (
-      <section className="rounded-xl border border-slate-200 bg-white p-6 space-y-5">
+      <section id="sec-cfg-ciclo" className="rounded-xl border border-slate-200 bg-white p-6 space-y-5 scroll-mt-20">
         <div className="flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
           <div className="flex items-start gap-3">
             <Archive className="mt-0.5 h-5 w-5 text-amber-600 shrink-0" />

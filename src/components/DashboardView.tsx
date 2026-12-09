@@ -18,8 +18,13 @@ import {
 import { CriticalAlert, ObraProject, TabId, UserRole } from '../types';
 import { formatCurrency, formatDateBR, formatNumber } from '../utils/format';
 import {
+  buildProjectPatchFromPropertyField,
   computePhysicalProgress,
   computeProjectFinancialSummary,
+  computePropertyMetricsSummary,
+  parseFlexibleDecimal,
+  PropertyEditableField,
+  roundTwo,
 } from '../utils/viability';
 
 interface DashboardViewProps {
@@ -31,6 +36,7 @@ interface DashboardViewProps {
   onNavigate: (tab: TabId) => void;
   onEditProject: () => void;
   onUpdateCover: (capaUrl: string) => void;
+  onUpdateProjectDetails: (patch: Partial<ObraProject>) => void;
   onOpenGallery: () => void;
   onOpenWhatsApp: (message: string) => void;
 }
@@ -66,11 +72,15 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
   onNavigate,
   onEditProject,
   onUpdateCover,
+  onUpdateProjectDetails,
   onOpenGallery,
   onOpenWhatsApp,
 }) => {
   const [imgError, setImgError] = useState(false);
   const [hoveredStageId, setHoveredStageId] = useState<string | null>(null);
+  const [editingField, setEditingField] = useState<PropertyEditableField | null>(null);
+  const [draftValue, setDraftValue] = useState('');
+  const cancelEditRef = useRef(false);
   const coverInputRef = useRef<HTMLInputElement | null>(null);
 
   useEffect(() => {
@@ -120,6 +130,8 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
     return {
       avancoFisico,
       orcamentoBase: finSummary.custoTotalDaObra,
+      custoTotalEfetivo: finSummary.custoTotalEfetivo,
+      totalPrejuizo: finSummary.totalPrejuizo,
       totalGasto: finSummary.totalLancado,
       totalPago: finSummary.totalPago,
       totalEmAberto: finSummary.totalEmAberto,
@@ -160,10 +172,199 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
     [stageChartRows]
   );
 
+  const propMetrics = useMemo(
+    () => computePropertyMetricsSummary(project, finSummary),
+    [project, finSummary]
+  );
+  const {
+    metragemImovel,
+    valorTotalPrevistoImovel,
+    custosAdicionais,
+    prejuizoPerdasTotal,
+    totalPrejuizo,
+    custoTotalDaObra,
+    custoTotalEfetivo,
+    valorPorM2Acabado,
+    maoDeObraContratoTotal,
+    valorM2MoContrato,
+  } = propMetrics;
+
+  const previewValues = useMemo(() => {
+    const computeRestante = (basePrevisto: number, prejuizoVal: number) =>
+      roundTwo(
+        (finSummary.todasEtapasOrcadas ? finSummary.sumEtapasOrcado : basePrevisto) +
+          prejuizoVal -
+          finSummary.totalPago
+      );
+
+    if (!editingField) {
+      return {
+        area: metragemImovel,
+        total: valorTotalPrevistoImovel,
+        prejuizoManual: custosAdicionais,
+        prejuizoTotal: totalPrejuizo,
+        custoTotal: custoTotalDaObra,
+        custoTotalEfetivo,
+        restanteParaTermino: finSummary.valorRestanteObra,
+        m2: valorPorM2Acabado,
+        moM2: valorM2MoContrato,
+        moTotal: maoDeObraContratoTotal,
+      };
+    }
+    const parsed = roundTwo(parseFlexibleDecimal(draftValue));
+    if (editingField === 'prejuizo') {
+      const nextPrejuizoTotal = roundTwo(prejuizoPerdasTotal + parsed);
+      return {
+        area: metragemImovel,
+        total: valorTotalPrevistoImovel,
+        prejuizoManual: parsed,
+        prejuizoTotal: nextPrejuizoTotal,
+        custoTotal: roundTwo(valorTotalPrevistoImovel + nextPrejuizoTotal),
+        custoTotalEfetivo: roundTwo(
+          maoDeObraContratoTotal + finSummary.custoTotalMateriais + nextPrejuizoTotal
+        ),
+        restanteParaTermino: computeRestante(valorTotalPrevistoImovel, nextPrejuizoTotal),
+        m2: valorPorM2Acabado,
+        moM2: valorM2MoContrato,
+        moTotal: maoDeObraContratoTotal,
+      };
+    }
+    if (editingField === 'area') {
+      const nextArea = parsed;
+      const nextTotal =
+        valorTotalPrevistoImovel > 0
+          ? valorTotalPrevistoImovel
+          : nextArea > 0 && valorPorM2Acabado > 0
+            ? roundTwo(nextArea * valorPorM2Acabado)
+            : 0;
+      const nextM2 = nextArea > 0 ? roundTwo(nextTotal / nextArea) : valorPorM2Acabado;
+      const nextMoTotal =
+        maoDeObraContratoTotal > 0
+          ? maoDeObraContratoTotal
+          : nextArea > 0 && valorM2MoContrato > 0
+            ? roundTwo(nextArea * valorM2MoContrato)
+            : 0;
+      const nextMoM2 = nextArea > 0 ? roundTwo(nextMoTotal / nextArea) : valorM2MoContrato;
+      return {
+        area: nextArea,
+        total: nextTotal,
+        prejuizoManual: custosAdicionais,
+        prejuizoTotal: totalPrejuizo,
+        custoTotal: roundTwo(nextTotal + totalPrejuizo),
+        custoTotalEfetivo: roundTwo(
+          nextMoTotal + finSummary.custoTotalMateriais + totalPrejuizo
+        ),
+        restanteParaTermino: computeRestante(nextTotal, totalPrejuizo),
+        m2: nextM2,
+        moM2: nextMoM2,
+        moTotal: nextMoTotal,
+      };
+    }
+    if (editingField === 'total') {
+      const nextTotal = parsed;
+      const nextM2 =
+        metragemImovel > 0 ? roundTwo(nextTotal / metragemImovel) : valorPorM2Acabado;
+      return {
+        area: metragemImovel,
+        total: nextTotal,
+        prejuizoManual: custosAdicionais,
+        prejuizoTotal: totalPrejuizo,
+        custoTotal: roundTwo(nextTotal + totalPrejuizo),
+        custoTotalEfetivo,
+        restanteParaTermino: computeRestante(nextTotal, totalPrejuizo),
+        m2: nextM2,
+        moM2: valorM2MoContrato,
+        moTotal: maoDeObraContratoTotal,
+      };
+    }
+    if (editingField === 'm2') {
+      const nextM2 = parsed;
+      const nextTotal =
+        metragemImovel > 0 ? roundTwo(metragemImovel * nextM2) : valorTotalPrevistoImovel;
+      return {
+        area: metragemImovel,
+        total: nextTotal,
+        prejuizoManual: custosAdicionais,
+        prejuizoTotal: totalPrejuizo,
+        custoTotal: roundTwo(nextTotal + totalPrejuizo),
+        custoTotalEfetivo,
+        restanteParaTermino: computeRestante(nextTotal, totalPrejuizo),
+        m2: nextM2,
+        moM2: valorM2MoContrato,
+        moTotal: maoDeObraContratoTotal,
+      };
+    }
+    const nextMoM2 = parsed;
+    const nextMoTotal =
+      metragemImovel > 0 ? roundTwo(metragemImovel * nextMoM2) : maoDeObraContratoTotal;
+    return {
+      area: metragemImovel,
+      total: valorTotalPrevistoImovel,
+      prejuizoManual: custosAdicionais,
+      prejuizoTotal: totalPrejuizo,
+      custoTotal: custoTotalDaObra,
+      custoTotalEfetivo: roundTwo(
+        nextMoTotal + finSummary.custoTotalMateriais + totalPrejuizo
+      ),
+      restanteParaTermino: finSummary.valorRestanteObra,
+      m2: valorPorM2Acabado,
+      moM2: nextMoM2,
+      moTotal: nextMoTotal,
+    };
+  }, [
+    editingField,
+    draftValue,
+    metragemImovel,
+    valorTotalPrevistoImovel,
+    custosAdicionais,
+    prejuizoPerdasTotal,
+    totalPrejuizo,
+    custoTotalDaObra,
+    custoTotalEfetivo,
+    finSummary.custoTotalMateriais,
+    finSummary.todasEtapasOrcadas,
+    finSummary.sumEtapasOrcado,
+    finSummary.totalPago,
+    finSummary.valorRestanteObra,
+    valorPorM2Acabado,
+    valorM2MoContrato,
+    maoDeObraContratoTotal,
+  ]);
+
+  const startEditingField = (field: PropertyEditableField) => {
+    cancelEditRef.current = false;
+    setEditingField(field);
+    if (field === 'area') {
+      setDraftValue(metragemImovel > 0 ? String(metragemImovel).replace('.', ',') : '');
+    } else if (field === 'total') {
+      setDraftValue(
+        valorTotalPrevistoImovel > 0 ? String(valorTotalPrevistoImovel).replace('.', ',') : ''
+      );
+    } else if (field === 'm2') {
+      setDraftValue(valorPorM2Acabado > 0 ? String(valorPorM2Acabado).replace('.', ',') : '');
+    } else if (field === 'prejuizo') {
+      setDraftValue(custosAdicionais > 0 ? String(custosAdicionais).replace('.', ',') : '');
+    } else {
+      setDraftValue(valorM2MoContrato > 0 ? String(valorM2MoContrato).replace('.', ',') : '');
+    }
+  };
+
+  const commitEditingField = (field: PropertyEditableField) => {
+    if (cancelEditRef.current) {
+      cancelEditRef.current = false;
+      setEditingField(null);
+      return;
+    }
+    const parsed = roundTwo(parseFlexibleDecimal(draftValue));
+    setEditingField(null);
+    const patch = buildProjectPatchFromPropertyField(project, finSummary, field, parsed);
+    onUpdateProjectDetails(patch);
+  };
+
   const summaryWhatsAppMessage = `Resumo da Obra: *${project.nome}*
 Avanço Físico: ${formatNumber(metrics.avancoFisico, 1)}%
-Metragem do Imóvel: ${formatNumber(metrics.metragensM2Prev)} m²
-${canSeeFinance ? `Custo Total da Obra: ${formatCurrency(metrics.orcamentoBase)} · Valores Pagos: ${formatCurrency(metrics.totalPago)} · Restante para Término: ${formatCurrency(metrics.valorRestanteObra)}\n` : ''}Etapas cadastradas: ${project.etapas.length} · Fotos registradas: ${project.fotos.length}
+Metragem do Imóvel: ${formatNumber(metragemImovel)} m²${canSeeFinance && valorPorM2Acabado > 0 ? ` · Valor m² acabado: ${formatCurrency(valorPorM2Acabado)}/m²` : ''}${canSeeFinance && valorM2MoContrato > 0 ? ` · M.O. contrato: ${formatCurrency(valorM2MoContrato)}/m²` : ''}
+${canSeeFinance ? `Valor Total Previsto: ${formatCurrency(valorTotalPrevistoImovel)}${totalPrejuizo > 0 ? ` · Prejuízo: ${formatCurrency(totalPrejuizo)}` : ''} · Custo Total da Obra: ${formatCurrency(custoTotalDaObra)} · Custo Total Efetivo: ${formatCurrency(custoTotalEfetivo)} · Valores Pagos: ${formatCurrency(metrics.totalPago)} · Restante para Término: ${formatCurrency(metrics.valorRestanteObra)}\n` : ''}Etapas cadastradas: ${project.etapas.length} · Fotos registradas: ${project.fotos.length}
 Atualizado em ${formatDateBR(new Date().toISOString())}`;
 
   const needsInitialSetup =
@@ -185,7 +386,7 @@ Atualizado em ${formatDateBR(new Date().toISOString())}`;
     return (
       <div className="space-y-6">
         {/* Panoramic Banner for Visitor */}
-        <section className="overflow-hidden rounded-2xl border border-slate-200 bg-white">
+        <section id="sec-dash-resumo" className="overflow-hidden rounded-2xl border border-slate-200 bg-white scroll-mt-20">
           <div className="grid grid-cols-1 lg:grid-cols-12 items-stretch">
             <div className="relative min-h-[220px] lg:col-span-4 bg-slate-900">
               {!imgError && project.capaUrl ? (
@@ -261,7 +462,7 @@ Atualizado em ${formatDateBR(new Date().toISOString())}`;
         </section>
 
         {/* Panoramic 3-Card Summary */}
-        <section className="grid grid-cols-1 gap-4 sm:grid-cols-3">
+        <section id="sec-dash-kpis" className="grid grid-cols-1 gap-4 sm:grid-cols-3 scroll-mt-20">
           <div className="rounded-xl border border-slate-200 bg-white p-5">
             <div className="flex items-center justify-between text-xs text-slate-500">
               <span>Área Prevista do Empreendimento</span>
@@ -404,7 +605,7 @@ Atualizado em ${formatDateBR(new Date().toISOString())}`;
   return (
     <div className="space-y-6">
       {/* Project Header Banner */}
-      <section className="overflow-hidden rounded-2xl border border-slate-200 bg-white">
+      <section id="sec-dash-resumo" className="overflow-hidden rounded-2xl border border-slate-200 bg-white scroll-mt-20">
         <div className="grid grid-cols-1 lg:grid-cols-12 items-stretch">
           <div className="relative min-h-[236px] lg:h-auto lg:col-span-4 bg-slate-900">
             <input
@@ -564,7 +765,7 @@ Atualizado em ${formatDateBR(new Date().toISOString())}`;
       </section>
 
       {/* 4-Column KPI Strip */}
-      <section className="grid grid-cols-1 gap-4 sm:grid-cols-2 xl:grid-cols-4">
+      <section id="sec-dash-kpis" className="grid grid-cols-1 gap-4 sm:grid-cols-2 xl:grid-cols-4 scroll-mt-20">
         <div className="rounded-2xl border border-slate-200 bg-white p-5">
           <div className="flex items-center justify-between text-xs text-slate-500">
             <span className="font-medium">Avanço Físico Total</span>
@@ -584,30 +785,231 @@ Atualizado em ${formatDateBR(new Date().toISOString())}`;
           </p>
         </div>
 
-        <div className="rounded-2xl border border-slate-200 bg-white p-5">
-          <div className="flex items-center justify-between text-xs text-slate-500">
-            <span className="font-medium">Metragem do Imóvel</span>
-            <Ruler className="h-4 w-4 text-slate-600" />
+        <div className="rounded-2xl border border-slate-200 bg-white p-5 flex flex-col justify-between">
+          <div>
+            <div className="flex items-center justify-between text-xs text-slate-500">
+              <span className="font-medium">Metragem do Imóvel</span>
+              <Ruler className="h-4 w-4 text-slate-600" />
+            </div>
+
+            {/* Metragem Editável */}
+            <div className="mt-2.5">
+              {canEditStages ? (
+                <label className="block">
+                  <span className="sr-only">Metragem do imóvel em m²</span>
+                  <div className="flex items-center rounded-lg border border-slate-200 bg-slate-50 px-2.5 py-1.5 transition-colors focus-within:border-blue-600 focus-within:bg-white">
+                    <input
+                      type="text"
+                      inputMode="decimal"
+                      aria-label="Metragem do imóvel em metros quadrados"
+                      value={
+                        editingField === 'area'
+                          ? draftValue
+                          : formatNumber(
+                              previewValues.area,
+                              Number.isInteger(previewValues.area) ? 0 : 2
+                            )
+                      }
+                      onFocus={(e) => {
+                        startEditingField('area');
+                        requestAnimationFrame(() => e.target.select());
+                      }}
+                      onChange={(e) => setDraftValue(e.target.value)}
+                      onBlur={() => commitEditingField('area')}
+                      onKeyDown={(e) => {
+                        if (e.key === 'Enter') {
+                          e.currentTarget.blur();
+                        } else if (e.key === 'Escape') {
+                          cancelEditRef.current = true;
+                          e.currentTarget.blur();
+                        }
+                      }}
+                      className="w-full min-w-0 bg-transparent font-mono text-xl sm:text-2xl font-semibold tracking-tight text-slate-900 tabular-nums focus:outline-none"
+                    />
+                    <span className="ml-1.5 shrink-0 font-mono text-sm font-semibold text-slate-500">
+                      m²
+                    </span>
+                    <Edit3 className="ml-1.5 h-3.5 w-3.5 shrink-0 text-slate-400" />
+                  </div>
+                </label>
+              ) : (
+                <p className="font-mono text-2xl sm:text-[26px] font-semibold tracking-tight text-slate-900 tabular-nums">
+                  {formatNumber(metragemImovel)} m²
+                </p>
+              )}
+            </div>
+
+            {canSeeFinance ? (
+              <div className="mt-3 space-y-2">
+                {/* Valor Total Previsto Editável */}
+                <div>
+                  <span className="block text-[11px] font-medium text-slate-500">
+                    Valor Total Previsto
+                  </span>
+                  {canEditStages ? (
+                    <div className="mt-1 flex items-center rounded-lg border border-slate-200 bg-slate-50 px-2.5 py-1 transition-colors focus-within:border-blue-600 focus-within:bg-white">
+                      <span className="mr-1.5 shrink-0 font-mono text-xs font-medium text-slate-500">
+                        R$
+                      </span>
+                      <input
+                        type="text"
+                        inputMode="decimal"
+                        aria-label="Valor total previsto do imóvel"
+                        value={
+                          editingField === 'total'
+                            ? draftValue
+                            : formatNumber(previewValues.total, 2)
+                        }
+                        onFocus={(e) => {
+                          startEditingField('total');
+                          requestAnimationFrame(() => e.target.select());
+                        }}
+                        onChange={(e) => setDraftValue(e.target.value)}
+                        onBlur={() => commitEditingField('total')}
+                        onKeyDown={(e) => {
+                          if (e.key === 'Enter') {
+                            e.currentTarget.blur();
+                          } else if (e.key === 'Escape') {
+                            cancelEditRef.current = true;
+                            e.currentTarget.blur();
+                          }
+                        }}
+                        className="w-full min-w-0 bg-transparent font-mono text-xs font-semibold text-slate-900 tabular-nums focus:outline-none"
+                      />
+                      <Edit3 className="ml-1.5 h-3 w-3 shrink-0 text-slate-400" />
+                    </div>
+                  ) : (
+                    <p className="mt-0.5 font-mono text-xs font-semibold text-slate-900 tabular-nums">
+                      {formatCurrency(valorTotalPrevistoImovel)}
+                    </p>
+                  )}
+                </div>
+
+                {/* Valor por m² Acabado (Valor Total ÷ Metragem) — também editável */}
+                <div className="rounded-lg border border-blue-200 bg-blue-50 px-2.5 py-2">
+                  <div className="flex items-center justify-between gap-1">
+                    <span className="text-[11px] font-semibold text-blue-800">
+                      Valor do m² acabado
+                    </span>
+                    <span className="text-[10px] text-blue-700">Total ÷ m²</span>
+                  </div>
+                  {canEditStages ? (
+                    <div className="mt-1 flex items-center rounded border border-blue-200 bg-white px-2 py-1 focus-within:border-blue-600">
+                      <span className="mr-1 shrink-0 font-mono text-xs font-medium text-slate-500">
+                        R$
+                      </span>
+                      <input
+                        type="text"
+                        inputMode="decimal"
+                        aria-label="Valor por metro quadrado acabado"
+                        value={
+                          editingField === 'm2' ? draftValue : formatNumber(previewValues.m2, 2)
+                        }
+                        onFocus={(e) => {
+                          startEditingField('m2');
+                          requestAnimationFrame(() => e.target.select());
+                        }}
+                        onChange={(e) => setDraftValue(e.target.value)}
+                        onBlur={() => commitEditingField('m2')}
+                        onKeyDown={(e) => {
+                          if (e.key === 'Enter') {
+                            e.currentTarget.blur();
+                          } else if (e.key === 'Escape') {
+                            cancelEditRef.current = true;
+                            e.currentTarget.blur();
+                          }
+                        }}
+                        className="w-full min-w-0 bg-transparent font-mono text-sm font-bold text-blue-800 tabular-nums focus:outline-none"
+                      />
+                      <span className="ml-1 shrink-0 font-mono text-[11px] font-semibold text-blue-700">
+                        /m²
+                      </span>
+                    </div>
+                  ) : (
+                    <p className="mt-0.5 font-mono text-sm font-bold text-blue-800 tabular-nums">
+                      {metragemImovel > 0 ? `${formatCurrency(valorPorM2Acabado)}/m²` : '—'}
+                    </p>
+                  )}
+                </div>
+
+                {/* Valor cobrado de m² da Mão de Obra no contrato — também editável */}
+                <div className="rounded-lg border border-slate-200 bg-slate-50 px-2.5 py-2">
+                  <div className="flex items-center justify-between gap-1">
+                    <span className="text-[11px] font-semibold text-slate-700">
+                      Valor m² M.O. (contrato)
+                    </span>
+                    <span className="font-mono text-[10px] text-slate-500 tabular-nums">
+                      {previewValues.moTotal > 0 ? formatCompactBRL(previewValues.moTotal) : 'M.O. ÷ m²'}
+                    </span>
+                  </div>
+                  {canEditStages ? (
+                    <div className="mt-1 flex items-center rounded border border-slate-200 bg-white px-2 py-1 focus-within:border-blue-600">
+                      <span className="mr-1 shrink-0 font-mono text-xs font-medium text-slate-500">
+                        R$
+                      </span>
+                      <input
+                        type="text"
+                        inputMode="decimal"
+                        aria-label="Valor cobrado por metro quadrado de mão de obra no contrato"
+                        value={
+                          editingField === 'moM2'
+                            ? draftValue
+                            : formatNumber(previewValues.moM2, 2)
+                        }
+                        onFocus={(e) => {
+                          startEditingField('moM2');
+                          requestAnimationFrame(() => e.target.select());
+                        }}
+                        onChange={(e) => setDraftValue(e.target.value)}
+                        onBlur={() => commitEditingField('moM2')}
+                        onKeyDown={(e) => {
+                          if (e.key === 'Enter') {
+                            e.currentTarget.blur();
+                          } else if (e.key === 'Escape') {
+                            cancelEditRef.current = true;
+                            e.currentTarget.blur();
+                          }
+                        }}
+                        className="w-full min-w-0 bg-transparent font-mono text-xs font-bold text-slate-900 tabular-nums focus:outline-none"
+                      />
+                      <span className="ml-1 shrink-0 font-mono text-[11px] font-semibold text-slate-500">
+                        /m²
+                      </span>
+                      <Edit3 className="ml-1 h-3 w-3 shrink-0 text-slate-400" />
+                    </div>
+                  ) : (
+                    <p className="mt-0.5 font-mono text-xs font-bold text-slate-900 tabular-nums">
+                      {valorM2MoContrato > 0 ? `${formatCurrency(valorM2MoContrato)}/m²` : '—'}
+                    </p>
+                  )}
+                </div>
+
+                {previewValues.prejuizoTotal > 0 && (
+                  <p className="text-[10px] text-red-700 tabular-nums">
+                    + Prejuízo ({formatCurrency(previewValues.prejuizoTotal)}) = {formatCurrency(previewValues.custoTotal)}
+                  </p>
+                )}
+              </div>
+            ) : (
+              <p className="mt-3 text-xs text-slate-500 tabular-nums">
+                Metragem prevista do imóvel
+              </p>
+            )}
           </div>
-          <p className="mt-2.5 font-mono text-2xl sm:text-[26px] font-semibold tracking-tight text-slate-900 tabular-nums">
-            {formatNumber(metrics.metragensM2Prev)} m²
-          </p>
-          <p className="mt-3 text-xs text-slate-500 tabular-nums">
-            Metragem prevista do imóvel
-          </p>
+
           {canEditStages ? (
             <button
               type="button"
               onClick={onEditProject}
-              className="mt-2 inline-flex items-center gap-1 text-xs font-medium text-blue-700 hover:text-blue-800"
+              className="mt-2.5 inline-flex items-center gap-1 text-xs font-medium text-blue-700 hover:text-blue-800"
             >
-              Ajustar metragem prevista <ArrowUpRight className="h-3.5 w-3.5" />
+              Parâmetros completos da obra <ArrowUpRight className="h-3.5 w-3.5" />
             </button>
           ) : (
             <button
               type="button"
               onClick={() => onNavigate('cronograma')}
-              className="mt-2 inline-flex items-center gap-1 text-xs font-medium text-blue-700 hover:text-blue-800"
+              className="mt-2.5 inline-flex items-center gap-1 text-xs font-medium text-blue-700 hover:text-blue-800"
             >
               Ver cronograma <ArrowUpRight className="h-3.5 w-3.5" />
             </button>
@@ -615,44 +1017,130 @@ Atualizado em ${formatDateBR(new Date().toISOString())}`;
         </div>
 
         {canSeeFinance ? (
-          <div className="rounded-2xl border border-slate-200 bg-white p-5">
-            <div className="flex items-center justify-between text-xs text-slate-500">
-              <span className="font-medium">Executado Financeiro</span>
-              <span
-                className={`text-xs font-medium tabular-nums ${
-                  metrics.valorRestanteObra < 0 ? 'text-red-600' : 'text-emerald-700'
-                }`}
-              >
-                {formatNumber(metrics.pctPago, 1)}% pago
-              </span>
-            </div>
-            <p
-              className={`mt-2.5 font-mono text-2xl sm:text-[26px] font-semibold tracking-tight tabular-nums ${
-                metrics.valorRestanteObra < 0 ? 'text-red-600' : 'text-slate-900'
-              }`}
-            >
-              {formatCurrency(metrics.valorRestanteObra)}
-            </p>
-            <p className="mt-1 text-xs font-medium text-slate-600">
-              Valor restante para o término da obra
-            </p>
-            <p className="mt-2.5 text-xs text-slate-500 tabular-nums">
-              Custo Total da Obra:{' '}
-              <span className="font-medium text-slate-700">{formatCurrency(metrics.orcamentoBase)}</span>
-            </p>
-            <p className="mt-1 text-xs text-slate-500 tabular-nums">
-              Valores Pagos (−):{' '}
-              <span className="font-medium text-blue-700">{formatCurrency(metrics.totalPago)}</span>
-            </p>
-            {metrics.totalEmAberto > 0 && (
-              <p className="mt-1 text-[11px] text-amber-700 tabular-nums">
-                Em aberto (previsto/atrasado): {formatCurrency(metrics.totalEmAberto)}
+          <div className="rounded-2xl border border-slate-200 bg-white p-5 flex flex-col justify-between">
+            <div>
+              <div className="flex items-center justify-between text-xs text-slate-500">
+                <span className="font-medium">Custo Total Efetivo</span>
+                <span
+                  className={`text-xs font-medium tabular-nums ${
+                    metrics.valorRestanteObra < 0 ? 'text-red-600' : 'text-emerald-700'
+                  }`}
+                >
+                  {formatNumber(metrics.pctPago, 1)}% pago
+                </span>
+              </div>
+              <p className="mt-2.5 font-mono text-2xl sm:text-[26px] font-semibold tracking-tight text-slate-900 tabular-nums">
+                {formatCurrency(previewValues.custoTotalEfetivo)}
               </p>
-            )}
+              <p className="mt-1 text-xs font-medium text-slate-600">
+                Mão de Obra + Materiais + Prejuízo (etapas)
+              </p>
+
+              <div className="mt-2.5 space-y-1 text-xs text-slate-500 tabular-nums">
+                <div className="flex items-center justify-between gap-2">
+                  <span>Mão de Obra (etapas):</span>
+                  <span className="font-medium text-blue-700">
+                    {formatCurrency(previewValues.moTotal)}
+                  </span>
+                </div>
+                <div className="flex items-center justify-between gap-2">
+                  <span>Materiais (etapas):</span>
+                  <span className="font-medium text-slate-800">
+                    {formatCurrency(finSummary.custoTotalMateriais)}
+                  </span>
+                </div>
+                {prejuizoPerdasTotal > 0 && (
+                  <div className="flex items-center justify-between gap-2">
+                    <span>Perdas / Retrabalhos:</span>
+                    <span className="font-medium text-red-700">
+                      {formatCurrency(prejuizoPerdasTotal)}
+                    </span>
+                  </div>
+                )}
+                <div className="flex items-center justify-between gap-2">
+                  <span>Prejuízo extra (+):</span>
+                  {canEditStages ? (
+                    <div className="flex items-center rounded border border-slate-200 bg-slate-50 px-2 py-0.5 focus-within:border-blue-600 focus-within:bg-white max-w-[140px]">
+                      <span className="mr-1 font-mono text-[11px] text-slate-500">R$</span>
+                      <input
+                        type="text"
+                        inputMode="decimal"
+                        aria-label="Prejuízo adicional da obra"
+                        value={
+                          editingField === 'prejuizo'
+                            ? draftValue
+                            : formatNumber(previewValues.prejuizoManual, 2)
+                        }
+                        onFocus={(e) => {
+                          startEditingField('prejuizo');
+                          requestAnimationFrame(() => e.target.select());
+                        }}
+                        onChange={(e) => setDraftValue(e.target.value)}
+                        onBlur={() => commitEditingField('prejuizo')}
+                        onKeyDown={(e) => {
+                          if (e.key === 'Enter') {
+                            e.currentTarget.blur();
+                          } else if (e.key === 'Escape') {
+                            cancelEditRef.current = true;
+                            e.currentTarget.blur();
+                          }
+                        }}
+                        className="w-full min-w-0 bg-transparent text-right font-mono text-xs font-semibold text-red-700 tabular-nums focus:outline-none"
+                      />
+                    </div>
+                  ) : (
+                    <span className="font-medium text-red-700">
+                      {formatCurrency(custosAdicionais)}
+                    </span>
+                  )}
+                </div>
+
+                <div className="border-t border-slate-100 pt-1.5 space-y-1">
+                  <div className="flex items-center justify-between gap-2">
+                    <span>Custo Total (Previsto + Prejuízo):</span>
+                    <span className="font-semibold text-slate-900">
+                      {formatCurrency(previewValues.custoTotal)}
+                    </span>
+                  </div>
+                  <div className="flex items-center justify-between gap-2">
+                    <span>Pagos / Medições:</span>
+                    <span className="font-medium text-blue-700">
+                      {formatCurrency(metrics.totalPago)}
+                    </span>
+                  </div>
+                  <div className="flex items-center justify-between gap-2">
+                    <span>Restante p/ término:</span>
+                    <span
+                      className={`font-semibold ${
+                        previewValues.restanteParaTermino < 0
+                          ? 'text-red-600'
+                          : 'text-emerald-700'
+                      }`}
+                    >
+                      {formatCurrency(previewValues.restanteParaTermino)}
+                    </span>
+                  </div>
+                  {finSummary.todasEtapasOrcadas &&
+                    Math.abs(finSummary.diferencaEtapasVsPrevisto) >= 0.01 && (
+                      <p className="text-[10px] text-blue-700">
+                        Base etapas ({finSummary.totalEtapasCount}/{finSummary.totalEtapasCount}):{' '}
+                        {formatCurrency(finSummary.sumEtapasOrcado)} (
+                        {finSummary.diferencaEtapasVsPrevisto > 0 ? '+' : ''}
+                        {formatCurrency(finSummary.diferencaEtapasVsPrevisto)} vs previsto)
+                      </p>
+                    )}
+                  {finSummary.outrosCustosObra > 0 && (
+                    <p className="text-[10px] text-slate-400">
+                      Outros custos ({formatCurrency(finSummary.outrosCustosObra)}) inclusos no Previsto
+                    </p>
+                  )}
+                </div>
+              </div>
+            </div>
             <button
               type="button"
               onClick={() => onNavigate('financeiro')}
-              className="mt-2 inline-flex items-center gap-1 text-xs font-medium text-blue-700 hover:text-blue-800"
+              className="mt-2.5 inline-flex items-center gap-1 text-xs font-medium text-blue-700 hover:text-blue-800"
             >
               Abrir controle financeiro <ArrowUpRight className="h-3.5 w-3.5" />
             </button>
@@ -704,7 +1192,7 @@ Atualizado em ${formatDateBR(new Date().toISOString())}`;
       {/* Main Analytics + Critical Alerts Grid */}
       <section className="grid grid-cols-1 gap-6 lg:grid-cols-12">
         {/* Stage Performance X,Y Chart */}
-        <div className="rounded-xl border border-slate-200 bg-white p-6 lg:col-span-7 flex flex-col justify-between">
+        <div id="sec-dash-chart" className="rounded-xl border border-slate-200 bg-white p-6 lg:col-span-7 flex flex-col justify-between scroll-mt-20">
           <div className="border-b border-slate-100 pb-4 space-y-3">
             <div className="flex flex-wrap items-start justify-between gap-3">
               <div>
@@ -1156,7 +1644,7 @@ Atualizado em ${formatDateBR(new Date().toISOString())}`;
 
         {/* Critical Push Alerts & Quick Shortcuts */}
         <div className="space-y-6 lg:col-span-5">
-          <div className="rounded-xl border border-slate-200 bg-white p-6">
+          <div id="sec-dash-alerts" className="rounded-xl border border-slate-200 bg-white p-6 scroll-mt-20">
             <div className="flex items-center justify-between border-b border-slate-100 pb-4">
               <div>
                 <h2 className="text-base font-semibold text-slate-900">
@@ -1209,7 +1697,7 @@ Atualizado em ${formatDateBR(new Date().toISOString())}`;
             )}
           </div>
 
-          <div className="rounded-xl border border-slate-200 bg-white p-6">
+          <div id="sec-dash-actions" className="rounded-xl border border-slate-200 bg-white p-6 scroll-mt-20">
             <h2 className="text-base font-semibold text-slate-900">Ações Rápidas de Campo</h2>
             <p className="mt-0.5 text-xs text-slate-500">
               Acesso direto para diário, relatório fotográfico e assinaturas

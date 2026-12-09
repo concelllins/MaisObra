@@ -85,6 +85,7 @@ export const ProjectModal: React.FC<ProjectModalProps> = ({
   const [responsavelTecnico, setResponsavelTecnico] = useState('');
   const [areaTotalPrevista, setAreaTotalPrevista] = useState('');
   const [orcamentoTotalPrevisto, setOrcamentoTotalPrevisto] = useState('');
+  const [custosAdicionaisInput, setCustosAdicionaisInput] = useState('');
   const [laborCostInput, setLaborCostInput] = useState('');
   const [laborPctInput, setLaborPctInput] = useState('');
   const [materialCostInput, setMaterialCostInput] = useState('');
@@ -101,19 +102,25 @@ export const ProjectModal: React.FC<ProjectModalProps> = ({
     if (!isOpen) return;
     if (mode === 'edit' && initialProject) {
       const summary = computeProjectLaborSummary(initialProject);
-      const totalVal = Math.max(0, summary.custoTotalDaObra || 0);
+      const previstoVal = Math.max(
+        0,
+        initialProject.orcamentoTotalPrevisto > 0
+          ? initialProject.orcamentoTotalPrevisto
+          : summary.custoTotalPrevisto || 0
+      );
+      const adicionaisVal = Math.max(0, initialProject.custosAdicionais || 0);
       const laborCost = Math.max(0, summary.custoTotalMaoDeObra || 0);
       const materialCost = Math.max(0, summary.custoTotalMateriais || 0);
-      const outrosCost = Math.max(0, summary.outrosCustosObra || 0);
+      const outrosCost = Math.max(0, initialProject.outrosCustosPrevistos || 0);
       const laborPct =
-        totalVal > 0 && laborCost > 0
-          ? roundTwo((laborCost / totalVal) * 100)
+        previstoVal > 0 && laborCost > 0
+          ? roundTwo((laborCost / previstoVal) * 100)
           : typeof initialProject.percentualMaoDeObra === 'number'
             ? initialProject.percentualMaoDeObra
             : 0;
       const materialPct =
-        totalVal > 0 && materialCost > 0
-          ? roundTwo((materialCost / totalVal) * 100)
+        previstoVal > 0 && materialCost > 0
+          ? roundTwo((materialCost / previstoVal) * 100)
           : typeof initialProject.percentualMateriais === 'number'
             ? initialProject.percentualMateriais
             : 0;
@@ -127,7 +134,8 @@ export const ProjectModal: React.FC<ProjectModalProps> = ({
       setAreaTotalPrevista(
         initialProject.areaTotalPrevista ? String(initialProject.areaTotalPrevista) : ''
       );
-      setOrcamentoTotalPrevisto(totalVal ? String(roundTwo(totalVal)) : '');
+      setOrcamentoTotalPrevisto(previstoVal ? String(roundTwo(previstoVal)) : '');
+      setCustosAdicionaisInput(adicionaisVal ? String(roundTwo(adicionaisVal)) : '');
       setLaborCostInput(laborCost ? String(roundTwo(laborCost)) : '');
       setLaborPctInput(laborPct ? String(roundTwo(laborPct)) : '');
       setMaterialCostInput(materialCost ? String(roundTwo(materialCost)) : '');
@@ -136,6 +144,8 @@ export const ProjectModal: React.FC<ProjectModalProps> = ({
       setDataInicio(initialProject.dataInicio);
       setDataPrevisaoFim(initialProject.dataPrevisaoFim);
       setCapaUrl(initialProject.capaUrl || COVER_IMAGE_URL);
+
+      const totalVal = roundTwo(previstoVal);
 
       const mappedRows: EditableStageRow[] = initialProject.etapas.map((etp) => {
         const moVal = roundTwo(
@@ -190,6 +200,7 @@ export const ProjectModal: React.FC<ProjectModalProps> = ({
       setResponsavelTecnico('');
       setAreaTotalPrevista('');
       setOrcamentoTotalPrevisto('');
+      setCustosAdicionaisInput('');
       setLaborCostInput('');
       setLaborPctInput('');
       setMaterialCostInput('');
@@ -257,6 +268,28 @@ export const ProjectModal: React.FC<ProjectModalProps> = ({
     [outrosCostInput]
   );
 
+  const custosAdicionaisValue = useMemo(
+    () => parseNumericInput(custosAdicionaisInput),
+    [custosAdicionaisInput]
+  );
+
+  const perdasRegistradasTotal = useMemo(() => {
+    if (!initialProject?.perdas?.length) return 0;
+    return roundTwo(
+      initialProject.perdas.reduce((acc, p) => acc + Math.max(0, Number(p.custoEstimado) || 0), 0)
+    );
+  }, [initialProject?.perdas]);
+
+  const totalPrejuizoModal = useMemo(
+    () => roundTwo(perdasRegistradasTotal + custosAdicionaisValue),
+    [perdasRegistradasTotal, custosAdicionaisValue]
+  );
+
+  const custoTotalObraModal = useMemo(
+    () => roundTwo(totalBudgetValue + totalPrejuizoModal),
+    [totalBudgetValue, totalPrejuizoModal]
+  );
+
   const stageTotals = useMemo(() => {
     let totalPct = 0;
     let totalValue = 0;
@@ -280,27 +313,27 @@ export const ProjectModal: React.FC<ProjectModalProps> = ({
   }, [stageRows, totalBudgetValue]);
 
   const syncTotalsFromComponents = (nextLabor: number, nextMat: number, nextOutros: number) => {
-    const hasCombinedBreakdown =
-      (nextLabor > 0 && nextMat > 0) ||
-      nextOutros > 0 ||
-      nextLabor + nextMat + nextOutros > totalBudgetValue;
-    if (!hasCombinedBreakdown) return;
+    // Só preenche Valor Total Previsto automaticamente se ainda não foi definido pelo usuário
+    if (totalBudgetValue > 0) {
+      setLaborPctInput(nextLabor > 0 ? String(roundTwo((nextLabor / totalBudgetValue) * 100)) : '0');
+      setMaterialPctInput(nextMat > 0 ? String(roundTwo((nextMat / totalBudgetValue) * 100)) : '0');
+      return;
+    }
 
     const nextTotal = roundTwo(nextLabor + nextMat + nextOutros);
-    setOrcamentoTotalPrevisto(nextTotal > 0 ? String(nextTotal) : '');
-    if (nextTotal > 0) {
-      setLaborPctInput(nextLabor > 0 ? String(roundTwo((nextLabor / nextTotal) * 100)) : '0');
-      setMaterialPctInput(nextMat > 0 ? String(roundTwo((nextMat / nextTotal) * 100)) : '0');
-    }
+    if (nextTotal <= 0) return;
+    setOrcamentoTotalPrevisto(String(nextTotal));
+    setLaborPctInput(nextLabor > 0 ? String(roundTwo((nextLabor / nextTotal) * 100)) : '0');
+    setMaterialPctInput(nextMat > 0 ? String(roundTwo((nextMat / nextTotal) * 100)) : '0');
     setStageRows((prev) =>
       prev.map((row) => {
         const hasExplicitStage = row.valorMaoDeObra > 0 || row.valorMaterial > 0;
         if (hasExplicitStage) {
-          const pct = nextTotal > 0 ? roundTwo((row.valorOrcado / nextTotal) * 100) : 0;
+          const pct = roundTwo((row.valorOrcado / nextTotal) * 100);
           return { ...row, pctInput: String(pct) };
         }
         const pct = parseNumericInput(row.pctInput);
-        const nextVal = nextTotal > 0 ? roundTwo((nextTotal * pct) / 100) : 0;
+        const nextVal = roundTwo((nextTotal * pct) / 100);
         return { ...row, valorOrcado: nextVal, valorInput: String(nextVal) };
       })
     );
@@ -431,12 +464,16 @@ export const ProjectModal: React.FC<ProjectModalProps> = ({
     if (sumMat > 0) setMaterialCostInput(String(sumMat));
 
     const effectiveTotal =
-      sumMo > 0 || sumMat > 0
-        ? Math.max(roundTwo(sumMo + sumMat + outros), sumTotalStages)
-        : totalBudgetValue;
+      totalBudgetValue > 0
+        ? totalBudgetValue
+        : sumMo > 0 || sumMat > 0
+          ? Math.max(roundTwo(sumMo + sumMat + outros), sumTotalStages)
+          : 0;
 
     if (effectiveTotal > 0 && (sumMo > 0 || sumMat > 0)) {
-      setOrcamentoTotalPrevisto(String(effectiveTotal));
+      if (totalBudgetValue <= 0) {
+        setOrcamentoTotalPrevisto(String(effectiveTotal));
+      }
       if (sumMo > 0) setLaborPctInput(String(roundTwo((sumMo / effectiveTotal) * 100)));
       if (sumMat > 0) setMaterialPctInput(String(roundTwo((sumMat / effectiveTotal) * 100)));
       return nextRows.map((r) => ({
@@ -621,6 +658,7 @@ export const ProjectModal: React.FC<ProjectModalProps> = ({
       responsavelTecnico: responsavelTecnico.trim(),
       areaTotalPrevista: Math.max(0, Number(areaTotalPrevista) || 0),
       orcamentoTotalPrevisto: effectiveTotal,
+      custosAdicionais: roundTwo(custosAdicionaisValue),
       custoEstimadoMaoDeObra: roundTwo(laborCostValue),
       percentualMaoDeObra: roundTwo(laborPctValue),
       custoEstimadoMateriais: roundTwo(materialCostValue),
@@ -675,10 +713,12 @@ export const ProjectModal: React.FC<ProjectModalProps> = ({
                   <span>Custo Total da Obra</span>
                 </div>
                 <p className="mt-1.5 font-mono text-base font-bold text-slate-900 tabular-nums">
-                  {formatCurrency(totalBudgetValue)}
+                  {formatCurrency(custoTotalObraModal)}
                 </p>
                 <p className="mt-0.5 text-[11px] font-medium text-slate-500">
-                  MO + Materiais + Custos
+                  {totalPrejuizoModal > 0
+                    ? `Previsto ${formatCurrency(totalBudgetValue)} + Prejuízo`
+                    : 'Outros custos inclusos no previsto'}
                 </p>
               </div>
 
@@ -820,7 +860,7 @@ export const ProjectModal: React.FC<ProjectModalProps> = ({
 
                 <div>
                   <label className="mb-1 block text-xs font-semibold text-slate-700">
-                    Custo Total da Obra (R$)
+                    Valor Total Previsto (R$)
                   </label>
                   <input
                     type="number"
@@ -828,9 +868,27 @@ export const ProjectModal: React.FC<ProjectModalProps> = ({
                     min="0"
                     value={orcamentoTotalPrevisto}
                     onChange={(e) => handleTotalBudgetChange(e.target.value)}
-                    placeholder="Ex: 850000"
+                    placeholder="Ex: 750000"
                     className="w-full rounded-lg border border-slate-200 px-3 py-2 text-sm font-semibold tabular-nums focus:border-blue-600 focus:outline-none"
                   />
+                </div>
+
+                <div>
+                  <label className="mb-1 block text-xs font-semibold text-slate-700">
+                    Prejuízo Extra / Ajuste (R$)
+                  </label>
+                  <input
+                    type="number"
+                    step="0.01"
+                    min="0"
+                    value={custosAdicionaisInput}
+                    onChange={(e) => setCustosAdicionaisInput(e.target.value)}
+                    placeholder="Ex: 0"
+                    className="w-full rounded-lg border border-slate-200 px-3 py-2 text-sm font-semibold tabular-nums focus:border-blue-600 focus:outline-none"
+                  />
+                  <p className="mt-1 text-[11px] font-mono text-slate-500 tabular-nums">
+                    Prejuízo Total: <strong className="text-red-700">{formatCurrency(totalPrejuizoModal)}</strong> · Custo Total: <strong className="text-slate-900">{formatCurrency(custoTotalObraModal)}</strong>
+                  </p>
                 </div>
 
                 {/* Custo Estimado de Mão de Obra */}
@@ -851,7 +909,7 @@ export const ProjectModal: React.FC<ProjectModalProps> = ({
 
                 <div>
                   <label className="mb-1 block text-xs font-semibold text-slate-700">
-                    % Mão de Obra sobre o Custo Total
+                    % Mão de Obra sobre o Previsto
                   </label>
                   <div className="relative">
                     <input
@@ -886,7 +944,7 @@ export const ProjectModal: React.FC<ProjectModalProps> = ({
 
                 <div>
                   <label className="mb-1 block text-xs font-semibold text-slate-700">
-                    % Materiais sobre o Custo Total
+                    % Materiais sobre o Previsto
                   </label>
                   <div className="relative">
                     <input
@@ -903,9 +961,9 @@ export const ProjectModal: React.FC<ProjectModalProps> = ({
                   </div>
                 </div>
 
-                <div className="sm:col-span-2">
+                <div>
                   <label className="mb-1 block text-xs font-semibold text-slate-700">
-                    Outros Custos Previstos (Taxas, Projetos, Administração — R$)
+                    Outros Custos (Inclusos no Valor Previsto — R$)
                   </label>
                   <input
                     type="number"

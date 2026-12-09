@@ -10,10 +10,13 @@ import {
 } from 'lucide-react';
 import { EstoqueItem, ObraProject, UnitMeasure } from '../types';
 import { formatCurrency, formatDateBR, formatNumber } from '../utils/format';
+import { NavSignal } from '../utils/navTopics';
 
 interface EstoqueViewProps {
   project: ObraProject;
   canManage: boolean;
+  navSignal?: NavSignal | null;
+  onTopicSync?: (topicId: string) => void;
   onAddItem: (item: Omit<EstoqueItem, 'id' | 'movimentos'>) => void;
   onMoveItem: (
     itemId: string,
@@ -30,15 +33,29 @@ const UNITS: UnitMeasure[] = ['sc', 'un', 'm³', 'm²', 'm', 'kg', 'L'];
 export const EstoqueView: React.FC<EstoqueViewProps> = ({
   project,
   canManage,
+  navSignal,
+  onTopicSync,
   onAddItem,
   onMoveItem,
   onDeleteItem,
 }) => {
   const [newModalOpen, setNewModalOpen] = useState(false);
+  const [stockFilter, setStockFilter] = useState<'todos' | 'critico'>('todos');
   const [moveModal, setMoveModal] = useState<{
     item: EstoqueItem;
     tipo: 'entrada' | 'saida';
   } | null>(null);
+
+  React.useEffect(() => {
+    if (!navSignal || navSignal.type !== 'stock') return;
+    if (navSignal.value === 'todos' || navSignal.value === 'critico') {
+      setStockFilter(navSignal.value);
+    }
+  }, [navSignal?.seq]);
+
+  React.useEffect(() => {
+    onTopicSync?.(`stock:${stockFilter}`);
+  }, [stockFilter, onTopicSync]);
 
   // New item form
   const [material, setMaterial] = useState('');
@@ -170,7 +187,9 @@ export const EstoqueView: React.FC<EstoqueViewProps> = ({
                 </tr>
               </thead>
               <tbody className="divide-y divide-slate-100">
-                {project.estoque.map((item) => {
+                {project.estoque
+                  .filter((i) => stockFilter === 'todos' || i.quantidadeAtual <= i.estoqueMinimo)
+                  .map((item) => {
                   const isLow = item.quantidadeAtual <= item.estoqueMinimo;
                   const lastMove = item.movimentos[0];
                   return (

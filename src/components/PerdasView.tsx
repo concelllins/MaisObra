@@ -16,10 +16,13 @@ import {
   UnitMeasure,
 } from '../types';
 import { downloadCSV, formatCurrency, formatDateBR, formatNumber, todayISO } from '../utils/format';
+import { NavSignal } from '../utils/navTopics';
 
 interface PerdasViewProps {
   project: ObraProject;
   canRegister: boolean;
+  navSignal?: NavSignal | null;
+  onTopicSync?: (topicId: string) => void;
   onAddPerda: (perda: Omit<PerdaRetrabalho, 'id'>) => void;
   onToggleStatus: (id: string) => void;
   onDeletePerda: (id: string) => void;
@@ -39,12 +42,23 @@ const UNITS: UnitMeasure[] = ['m²', 'm³', 'm', 'un', 'sc', 'kg', 'L', 'vb'];
 export const PerdasView: React.FC<PerdasViewProps> = ({
   project,
   canRegister,
+  navSignal,
+  onTopicSync,
   onAddPerda,
   onToggleStatus,
   onDeletePerda,
 }) => {
   const [modalOpen, setModalOpen] = useState(false);
   const [tipoFilter, setTipoFilter] = useState<'todos' | PerdaTipo>('todos');
+
+  React.useEffect(() => {
+    if (!navSignal || navSignal.type !== 'tipo') return;
+    setTipoFilter((navSignal.value as 'todos' | PerdaTipo) || 'todos');
+  }, [navSignal?.seq]);
+
+  React.useEffect(() => {
+    onTopicSync?.(`tipo:${tipoFilter}`);
+  }, [tipoFilter, onTopicSync]);
 
   // Form
   const [data, setData] = useState(todayISO());

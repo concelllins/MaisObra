@@ -26,10 +26,13 @@ import {
   ObraProject,
 } from '../types';
 import { downloadCSV, formatCurrency, formatDateBR, todayISO } from '../utils/format';
+import { NavSignal } from '../utils/navTopics';
 
 interface ColaboradoresViewProps {
   project: ObraProject;
   canManage: boolean;
+  navSignal?: NavSignal | null;
+  onTopicSync?: (topicId: string) => void;
   onAddColaborador: (
     item: Omit<ColaboradorItem, 'id' | 'criadoEm' | 'faltas'> & {
       faltas?: ColaboradorFalta[];
@@ -106,6 +109,8 @@ function computeJornada(entrada: string, saida: string): string {
 export const ColaboradoresView: React.FC<ColaboradoresViewProps> = ({
   project,
   canManage,
+  navSignal,
+  onTopicSync,
   onAddColaborador,
   onUpdateColaborador,
   onDeleteColaborador,
@@ -120,6 +125,16 @@ export const ColaboradoresView: React.FC<ColaboradoresViewProps> = ({
   const [onlyActive, setOnlyActive] = useState(false);
   const [maximizedId, setMaximizedId] = useState<string | null>(null);
   const [confirmDeleteId, setConfirmDeleteId] = useState<string | null>(null);
+
+  React.useEffect(() => {
+    if (!navSignal || navSignal.type !== 'mod') return;
+    setMaximizedId(null);
+    setModalidadeFilter((navSignal.value as 'todos' | ColaboradorModalidade) || 'todos');
+  }, [navSignal?.seq]);
+
+  React.useEffect(() => {
+    onTopicSync?.(`mod:${modalidadeFilter}`);
+  }, [modalidadeFilter, onTopicSync]);
 
   // Modal create/edit state
   const [formOpen, setFormOpen] = useState(false);

@@ -153,7 +153,7 @@ Acesse o portal para visualizar o relatório completo e assinar digitalmente.`;
       </div>
 
       {/* Automated Delivery Bar */}
-      <section className="rounded-xl border border-slate-200 bg-white p-5">
+      <section id="sec-fotos-auto" className="rounded-xl border border-slate-200 bg-white p-5 scroll-mt-20">
         <div className="flex flex-col gap-4 lg:flex-row lg:items-center lg:justify-between">
           <div>
             <h2 className="text-sm font-semibold text-slate-900">
@@ -237,7 +237,7 @@ Acesse o portal para visualizar o relatório completo e assinar digitalmente.`;
           )}
         </div>
       ) : (
-        <div className="grid grid-cols-1 gap-5 md:grid-cols-2 xl:grid-cols-3">
+        <div id="sec-fotos-galeria" className="grid grid-cols-1 gap-5 md:grid-cols-2 xl:grid-cols-3 scroll-mt-20">
           {project.fotos.map((foto) => (
             <article
               key={foto.id}

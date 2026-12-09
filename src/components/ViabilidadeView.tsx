@@ -25,10 +25,12 @@ import {
   normalizeViabilidadeConfig,
   roundTwo,
 } from '../utils/viability';
+import { NavSignal } from '../utils/navTopics';
 
 interface ViabilidadeViewProps {
   project: ObraProject;
   canEdit: boolean;
+  navSignal?: NavSignal | null;
   onUpdateViabilidade: (patch: Partial<ViabilidadeConfig>) => void;
   onUpdateProjectDetails: (patch: Partial<ObraProject>) => void;
   onUpdateEtapa?: (etapaId: string, patch: Partial<Etapa>) => void;
@@ -41,6 +43,7 @@ type ChartMode = 'etapas_xy' | 'mensal_xy' | 'dispersao_xy';
 export const ViabilidadeView: React.FC<ViabilidadeViewProps> = ({
   project,
   canEdit,
+  navSignal,
   onUpdateViabilidade,
   onUpdateProjectDetails,
   onUpdateEtapa,
@@ -57,6 +60,21 @@ export const ViabilidadeView: React.FC<ViabilidadeViewProps> = ({
   const [hoveredMonthIdx, setHoveredMonthIdx] = useState<number | null>(null);
   const [selectedStageId, setSelectedStageId] = useState<string>('');
   const [editingRowId, setEditingRowId] = useState<string | null>(null);
+
+  React.useEffect(() => {
+    if (!navSignal) return;
+    if (navSignal.type === 'chart') {
+      if (
+        navSignal.value === 'etapas_xy' ||
+        navSignal.value === 'mensal_xy' ||
+        navSignal.value === 'dispersao_xy'
+      ) {
+        setChartMode(navSignal.value);
+      }
+    } else if (navSignal.type === 'stage') {
+      setSelectedStageId(navSignal.value);
+    }
+  }, [navSignal?.seq]);
   const [rowMoOrcadaInput, setRowMoOrcadaInput] = useState('');
   const [rowMatOrcadoInput, setRowMatOrcadoInput] = useState('');
   const [rowMoPrevistaInput, setRowMoPrevistaInput] = useState('');
@@ -72,14 +90,9 @@ export const ViabilidadeView: React.FC<ViabilidadeViewProps> = ({
   const applyGlobalClientMo = (val: number) => {
     const cleanVal = roundTwo(Math.max(0, val));
     const hasStageMo = project.etapas.some((e) => (e.valorMaoDeObra || 0) > 0);
-    const nextTotalObra =
-      analysis.custoTotalMateriais > 0 || analysis.outrosCustosObra > 0
-        ? Math.max(
-            analysis.custoTotalDaObra,
-            roundTwo(cleanVal + analysis.custoTotalMateriais + analysis.outrosCustosObra)
-          )
-        : Math.max(analysis.custoTotalDaObra, cleanVal);
-    const pct = nextTotalObra > 0 ? roundTwo((cleanVal / nextTotalObra) * 100) : 0;
+    const refPrevisto =
+      analysis.custoTotalPrevisto > 0 ? analysis.custoTotalPrevisto : cleanVal;
+    const pct = refPrevisto > 0 ? roundTwo((cleanVal / refPrevisto) * 100) : 0;
 
     if (hasStageMo && project.etapas.length > 0) {
       const currentSum = analysis.stageRows.reduce((s, r) => s + r.maoDeObraOrcada, 0);
@@ -90,8 +103,8 @@ export const ViabilidadeView: React.FC<ViabilidadeViewProps> = ({
             ? row.maoDeObraOrcada / currentSum
             : 1 / project.etapas.length;
         const stageMo = roundTwo(cleanVal * weight);
-        const stageMat = Math.max(0, etp.valorMaterial ?? (row?.materialOrcado || 0));
-        const stageOutros = Math.max(0, etp.valorOutrosCustos ?? (row?.outrosCustosEtapa || 0));
+        const stageMat = Math.max(0, etp.valorMaterial ?? 0);
+        const stageOutros = Math.max(0, etp.valorOutrosCustos ?? 0);
         return {
           ...etp,
           valorMaoDeObra: stageMo,
@@ -101,15 +114,23 @@ export const ViabilidadeView: React.FC<ViabilidadeViewProps> = ({
       onUpdateProjectDetails({
         custoEstimadoMaoDeObra: cleanVal,
         percentualMaoDeObra: pct,
-        orcamentoTotalPrevisto: nextTotalObra,
+        ...(project.areaTotalPrevista > 0
+          ? { valorM2MaoDeObraContrato: roundTwo(cleanVal / project.areaTotalPrevista) }
+          : {}),
+        ...(analysis.custoTotalPrevisto <= 0 && refPrevisto > 0
+          ? { orcamentoTotalPrevisto: refPrevisto }
+          : {}),
         etapas: updatedEtapas,
       });
     } else {
       onUpdateProjectDetails({
         custoEstimadoMaoDeObra: cleanVal,
         percentualMaoDeObra: pct,
-        ...(nextTotalObra > analysis.custoTotalDaObra
-          ? { orcamentoTotalPrevisto: nextTotalObra }
+        ...(project.areaTotalPrevista > 0
+          ? { valorM2MaoDeObraContrato: roundTwo(cleanVal / project.areaTotalPrevista) }
+          : {}),
+        ...(analysis.custoTotalPrevisto <= 0 && refPrevisto > 0
+          ? { orcamentoTotalPrevisto: refPrevisto }
           : {}),
       });
     }
@@ -123,14 +144,9 @@ export const ViabilidadeView: React.FC<ViabilidadeViewProps> = ({
   const applyGlobalClientMaterial = (val: number) => {
     const cleanVal = roundTwo(Math.max(0, val));
     const hasStageMat = project.etapas.some((e) => (e.valorMaterial || 0) > 0);
-    const nextTotalObra =
-      analysis.custoTotalMaoDeObra > 0 || analysis.outrosCustosObra > 0
-        ? Math.max(
-            analysis.custoTotalDaObra,
-            roundTwo(analysis.custoTotalMaoDeObra + cleanVal + analysis.outrosCustosObra)
-          )
-        : Math.max(analysis.custoTotalDaObra, cleanVal);
-    const pct = nextTotalObra > 0 ? roundTwo((cleanVal / nextTotalObra) * 100) : 0;
+    const refPrevisto =
+      analysis.custoTotalPrevisto > 0 ? analysis.custoTotalPrevisto : cleanVal;
+    const pct = refPrevisto > 0 ? roundTwo((cleanVal / refPrevisto) * 100) : 0;
 
     if (hasStageMat && project.etapas.length > 0) {
       const currentSum = analysis.stageRows.reduce((s, r) => s + r.materialOrcado, 0);
@@ -141,8 +157,8 @@ export const ViabilidadeView: React.FC<ViabilidadeViewProps> = ({
             ? row.materialOrcado / currentSum
             : 1 / project.etapas.length;
         const stageMat = roundTwo(cleanVal * weight);
-        const stageMo = Math.max(0, etp.valorMaoDeObra ?? (row?.maoDeObraOrcada || 0));
-        const stageOutros = Math.max(0, etp.valorOutrosCustos ?? (row?.outrosCustosEtapa || 0));
+        const stageMo = Math.max(0, etp.valorMaoDeObra ?? 0);
+        const stageOutros = Math.max(0, etp.valorOutrosCustos ?? 0);
         return {
           ...etp,
           valorMaterial: stageMat,
@@ -152,15 +168,17 @@ export const ViabilidadeView: React.FC<ViabilidadeViewProps> = ({
       onUpdateProjectDetails({
         custoEstimadoMateriais: cleanVal,
         percentualMateriais: pct,
-        orcamentoTotalPrevisto: nextTotalObra,
+        ...(analysis.custoTotalPrevisto <= 0 && refPrevisto > 0
+          ? { orcamentoTotalPrevisto: refPrevisto }
+          : {}),
         etapas: updatedEtapas,
       });
     } else {
       onUpdateProjectDetails({
         custoEstimadoMateriais: cleanVal,
         percentualMateriais: pct,
-        ...(nextTotalObra > analysis.custoTotalDaObra
-          ? { orcamentoTotalPrevisto: nextTotalObra }
+        ...(analysis.custoTotalPrevisto <= 0 && refPrevisto > 0
+          ? { orcamentoTotalPrevisto: refPrevisto }
           : {}),
       });
     }
@@ -474,10 +492,12 @@ export const ViabilidadeView: React.FC<ViabilidadeViewProps> = ({
             {formatCurrency(analysis.custoTotalDaObra)}
           </p>
           <p className="mt-2 text-xs text-slate-500 tabular-nums">
-            MO {formatCurrency(analysis.custoTotalMaoDeObra)} + Mat.{' '}
-            {formatCurrency(analysis.custoTotalMateriais)}
+            Previsto {formatCurrency(analysis.custoTotalPrevisto)}
             {analysis.outrosCustosObra > 0
-              ? ` + Custos ${formatCurrency(analysis.outrosCustosObra)}`
+              ? ` (Outros incl. ${formatCurrency(analysis.outrosCustosObra)})`
+              : ''}
+            {analysis.totalPrejuizo > 0
+              ? ` + Prejuízo ${formatCurrency(analysis.totalPrejuizo)}`
               : ''}
           </p>
         </div>
@@ -548,7 +568,7 @@ export const ViabilidadeView: React.FC<ViabilidadeViewProps> = ({
       </section>
 
       {/* Dedicated Pointing Section: Client Billing (MO + Mat) vs Effective Manager Costs (MO + Mat) */}
-      <section className="rounded-xl border border-slate-200 bg-white p-5 space-y-4">
+      <section id="sec-viab-custos" className="rounded-xl border border-slate-200 bg-white p-5 space-y-4 scroll-mt-20">
         <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-100 pb-3">
           <div className="flex items-center gap-2">
             <Layers className="h-4 w-4 text-blue-700 shrink-0" />
@@ -827,7 +847,7 @@ export const ViabilidadeView: React.FC<ViabilidadeViewProps> = ({
       </section>
 
       {/* Interactive Profit Target & Dual Viability Diagnostic */}
-      <section className="rounded-xl border border-slate-200 bg-white p-5 sm:p-6 space-y-5">
+      <section id="sec-viab-metas" className="rounded-xl border border-slate-200 bg-white p-5 sm:p-6 space-y-5 scroll-mt-20">
         <div className="flex flex-col gap-4 border-b border-slate-100 pb-4 lg:flex-row lg:items-center lg:justify-between">
           <div>
             <div className="flex items-center gap-2">
@@ -1364,7 +1384,7 @@ export const ViabilidadeView: React.FC<ViabilidadeViewProps> = ({
       </section>
 
       {/* Interactive XY Chart Section */}
-      <section className="rounded-xl border border-slate-200 bg-white p-5 sm:p-6 space-y-4">
+      <section id="sec-viab-grafico" className="rounded-xl border border-slate-200 bg-white p-5 sm:p-6 space-y-4 scroll-mt-20">
         <div className="flex flex-col gap-3 border-b border-slate-100 pb-4 lg:flex-row lg:items-center lg:justify-between">
           <div>
             <h2 className="text-base font-semibold text-slate-900">
@@ -2139,7 +2159,7 @@ export const ViabilidadeView: React.FC<ViabilidadeViewProps> = ({
       </section>
 
       {/* Stage-by-Stage Viability Table (Client MO+Mat vs Gestor Efetivo MO+Mat) */}
-      <section className="rounded-xl border border-slate-200 bg-white overflow-hidden">
+      <section id="sec-viab-tabela" className="rounded-xl border border-slate-200 bg-white overflow-hidden scroll-mt-20">
         <div className="flex flex-wrap items-center justify-between gap-3 border-b border-slate-200 px-5 py-4">
           <div>
             <h2 className="text-sm font-semibold text-slate-900">
@@ -2203,10 +2223,13 @@ export const ViabilidadeView: React.FC<ViabilidadeViewProps> = ({
               <tbody className="divide-y divide-slate-100">
                 {analysis.stageRows.map((row) => {
                   const isEditing = editingRowId === row.id;
+                  const isHighlighted = selectedStageId === row.id;
                   return (
                     <tr
                       key={row.id}
-                      className={isEditing ? 'bg-blue-50/70' : 'hover:bg-slate-50'}
+                      className={
+                        isEditing || isHighlighted ? 'bg-blue-50/70' : 'hover:bg-slate-50'
+                      }
                     >
                       <td className="px-4 py-3">
                         <p className="font-medium text-slate-900">{row.nome}</p>

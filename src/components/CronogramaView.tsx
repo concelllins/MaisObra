@@ -23,11 +23,14 @@ import {
 import { Etapa, ObraProject, StageStatus, UnitMeasure } from '../types';
 import { formatCurrency, formatDateBR, formatNumber, todayISO } from '../utils/format';
 import { computeProjectLaborSummary } from '../utils/viability';
+import { NavSignal } from '../utils/navTopics';
 
 interface CronogramaViewProps {
   project: ObraProject;
   canEdit: boolean;
   canSeeFinance: boolean;
+  navSignal?: NavSignal | null;
+  onTopicSync?: (topicId: string) => void;
   onAddEtapa: (etapa: Omit<Etapa, 'id'>) => void;
   onUpdateEtapa: (id: string, patch: Partial<Etapa>) => void;
   onDeleteEtapa: (id: string) => void;
@@ -107,6 +110,8 @@ export const CronogramaView: React.FC<CronogramaViewProps> = ({
   project,
   canEdit,
   canSeeFinance,
+  navSignal,
+  onTopicSync,
   onAddEtapa,
   onUpdateEtapa,
   onDeleteEtapa,
@@ -200,6 +205,33 @@ export const CronogramaView: React.FC<CronogramaViewProps> = ({
     setTagSavedFeedback(null);
   }, [maximizedEtapa?.id]);
 
+  useEffect(() => {
+    if (!navSignal) return;
+    if (navSignal.type === 'stage') {
+      if (project.etapas.some((e) => e.id === navSignal.value)) {
+        setMaximizedEtapaId(navSignal.value);
+        setIsTagEditing(false);
+      }
+    } else if (navSignal.type === 'view') {
+      setMaximizedEtapaId(null);
+      if (navSignal.value === 'ambos' || navSignal.value === 'gantt' || navSignal.value === 'tabela') {
+        setViewMode(navSignal.value);
+      }
+      if (navSignal.value === 'ambos') {
+        setStatusFilter('todas');
+      }
+    }
+  }, [navSignal?.seq, project.etapas]);
+
+  useEffect(() => {
+    if (!onTopicSync) return;
+    if (maximizedEtapaId) {
+      onTopicSync(`stage:${maximizedEtapaId}`);
+    } else {
+      onTopicSync(`view:${viewMode}`);
+    }
+  }, [maximizedEtapaId, viewMode, onTopicSync]);
+
   const getStageLaborValue = (etp: Etapa): number => {
     if (typeof etp.valorMaoDeObra === 'number') {
       return Math.max(0, roundTwo(etp.valorMaoDeObra));
@@ -243,23 +275,38 @@ export const CronogramaView: React.FC<CronogramaViewProps> = ({
 
   const projectCostSummary = useMemo(() => computeProjectLaborSummary(project), [project]);
 
+  const prejuizoByStageMap = useMemo(() => {
+    const map = new Map<string, number>();
+    (project.perdas || []).forEach((p) => {
+      if (!p.etapaId) return;
+      const val = Math.max(0, Number(p.custoEstimado) || 0);
+      if (val > 0) {
+        map.set(p.etapaId, roundTwo((map.get(p.etapaId) ?? 0) + val));
+      }
+    });
+    return map;
+  }, [project.perdas]);
+
   const filteredFinanceTotals = useMemo(() => {
     return filteredEtapas.reduce(
       (acc, etp) => {
         const mo = getStageLaborValue(etp);
         const material = getStageMaterialValue(etp);
         const outros = getStageOutrosValue(etp);
+        const prejuizo = prejuizoByStageMap.get(etp.id) ?? 0;
         const total = getStageTotalValue(etp);
         return {
           mo: roundTwo(acc.mo + mo),
           material: roundTwo(acc.material + material),
           outros: roundTwo(acc.outros + outros),
+          prejuizo: roundTwo(acc.prejuizo + prejuizo),
+          efetivo: roundTwo(acc.efetivo + mo + material + prejuizo),
           total: roundTwo(acc.total + total),
         };
       },
-      { mo: 0, material: 0, outros: 0, total: 0 }
+      { mo: 0, material: 0, outros: 0, prejuizo: 0, efetivo: 0, total: 0 }
     );
-  }, [filteredEtapas, project.viabilidadeConfig?.maoDeObraEtapaOrcada]);
+  }, [filteredEtapas, project.viabilidadeConfig?.maoDeObraEtapaOrcada, prejuizoByStageMap]);
 
   const handleStageFinancialUpdate = (
     etp: Etapa,
@@ -1457,7 +1504,7 @@ export const CronogramaView: React.FC<CronogramaViewProps> = ({
               </div>
 
               {canSeeFinance && (
-                <div className="grid grid-cols-1 gap-3 border-t border-slate-100 pt-3 sm:grid-cols-4">
+                <div className="grid grid-cols-1 gap-3 border-t border-slate-100 pt-3 sm:grid-cols-2 lg:grid-cols-4">
                   <div>
                     <span className="block text-[11px] font-medium text-slate-500">
                       Custo Total de Mão de Obra
@@ -1484,29 +1531,41 @@ export const CronogramaView: React.FC<CronogramaViewProps> = ({
                   </div>
                   <div>
                     <span className="block text-[11px] font-medium text-slate-500">
-                      Outros Custos Previstos
+                      {statusFilter === 'todas'
+                        ? 'Prejuízo (soma ao Previsto)'
+                        : 'Prejuízo (etapas filtradas)'}
                     </span>
-                    <span className="font-mono text-sm font-bold text-slate-700 tabular-nums">
+                    <span className="font-mono text-sm font-bold text-red-700 tabular-nums">
                       {formatCurrency(
                         statusFilter === 'todas'
-                          ? projectCostSummary.outrosCustosObra
-                          : filteredFinanceTotals.outros
+                          ? projectCostSummary.totalPrejuizo
+                          : filteredFinanceTotals.prejuizo
                       )}
                     </span>
+                    {projectCostSummary.outrosCustosObra > 0 && statusFilter === 'todas' && (
+                      <span className="block font-mono text-[10px] text-slate-500 tabular-nums">
+                        Outros custos (inclusos): {formatCurrency(projectCostSummary.outrosCustosObra)}
+                      </span>
+                    )}
                   </div>
                   <div>
                     <span className="block text-[11px] font-medium text-slate-500">
                       {statusFilter === 'todas'
-                        ? 'Custo Total da Obra (MO + Mat. + Custos)'
-                        : 'Total das Etapas Filtradas'}
+                        ? 'Custo Total Efetivo (MO + Mat. + Prej.)'
+                        : 'Efetivo das Etapas Filtradas'}
                     </span>
                     <span className="font-mono text-sm font-bold text-slate-900 tabular-nums">
                       {formatCurrency(
                         statusFilter === 'todas'
-                          ? projectCostSummary.custoTotalDaObra
-                          : filteredFinanceTotals.total
+                          ? projectCostSummary.custoTotalEfetivo
+                          : filteredFinanceTotals.efetivo
                       )}
                     </span>
+                    {statusFilter === 'todas' && (
+                      <span className="block font-mono text-[10px] text-slate-500 tabular-nums">
+                        Total da Obra (Prev. + Prej.): {formatCurrency(projectCostSummary.custoTotalDaObra)}
+                      </span>
+                    )}
                   </div>
                 </div>
               )}
@@ -1524,6 +1583,7 @@ export const CronogramaView: React.FC<CronogramaViewProps> = ({
                 const moVal = getStageLaborValue(etp);
                 const matVal = getStageMaterialValue(etp);
                 const outrosVal = getStageOutrosValue(etp);
+                const prejuizoVal = prejuizoByStageMap.get(etp.id) ?? 0;
                 const totalVal = getStageTotalValue(etp);
 
                 return (
@@ -1583,9 +1643,17 @@ export const CronogramaView: React.FC<CronogramaViewProps> = ({
                           </div>
                           {outrosVal > 0 && (
                             <div className="flex items-center justify-between gap-2">
-                              <span className="text-slate-500">Outros Custos</span>
+                              <span className="text-slate-500">Outros Custos (incluso)</span>
                               <span className="font-mono font-medium text-slate-600">
                                 {formatCurrency(outrosVal)}
+                              </span>
+                            </div>
+                          )}
+                          {prejuizoVal > 0 && (
+                            <div className="flex items-center justify-between gap-2">
+                              <span className="text-red-700">Prejuízo</span>
+                              <span className="font-mono font-semibold text-red-700">
+                                {formatCurrency(prejuizoVal)}
                               </span>
                             </div>
                           )}

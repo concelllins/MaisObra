@@ -429,6 +429,9 @@ export interface ObraProject {
   responsavelTecnico: string;
   areaTotalPrevista: number;
   orcamentoTotalPrevisto: number;
+  custosAdicionais?: number;
+  valorPorM2Previsto?: number;
+  valorM2MaoDeObraContrato?: number;
   custoEstimadoMaoDeObra?: number;
   percentualMaoDeObra?: number;
   custoEstimadoMateriais?: number;

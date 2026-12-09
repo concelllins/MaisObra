@@ -28,12 +28,15 @@ import {
 } from '../types';
 import { PROPOSTA_CATEGORIAS } from '../utils/categories';
 import { formatCurrency, formatDateBR } from '../utils/format';
+import { NavSignal } from '../utils/navTopics';
 
 interface OrcamentosPropostasViewProps {
   project: ObraProject;
   fornecedores: Fornecedor[];
   canManage: boolean;
   canManageSuppliers: boolean;
+  navSignal?: NavSignal | null;
+  onTopicSync?: (topicId: string) => void;
   onAddEnvio: (item: Omit<VisitanteEnvioItem, 'id' | 'criadoEm'>) => VisitanteEnvioItem;
   onUpdateEnvio: (id: string, patch: Partial<VisitanteEnvioItem>) => void;
   onDeleteEnvio: (id: string) => void;
@@ -83,6 +86,8 @@ export const OrcamentosPropostasView: React.FC<OrcamentosPropostasViewProps> = (
   fornecedores,
   canManage,
   canManageSuppliers,
+  navSignal,
+  onTopicSync,
   onAddEnvio,
   onUpdateEnvio,
   onDeleteEnvio,
@@ -96,6 +101,28 @@ export const OrcamentosPropostasView: React.FC<OrcamentosPropostasViewProps> = (
   const [selectedItemId, setSelectedItemId] = useState<string | null>(null);
   const [notesDraft, setNotesDraft] = useState('');
   const [notesSaved, setNotesSaved] = useState(false);
+
+  useEffect(() => {
+    if (!navSignal) return;
+    if (navSignal.type === 'tipo') {
+      setTipoFilter(navSignal.value as 'todos' | VisitanteEnvioTipo);
+      setStatusFilter('todos');
+      setSelectedItemId(null);
+    } else if (navSignal.type === 'status') {
+      setStatusFilter(navSignal.value as 'todos' | VisitanteEnvioStatus);
+      setTipoFilter('todos');
+      setSelectedItemId(null);
+    }
+  }, [navSignal?.seq]);
+
+  useEffect(() => {
+    if (!onTopicSync) return;
+    if (statusFilter !== 'todos') {
+      onTopicSync(`status:${statusFilter}`);
+    } else {
+      onTopicSync(`tipo:${tipoFilter}`);
+    }
+  }, [tipoFilter, statusFilter, onTopicSync]);
 
   // Manual creation modal (for Gestor/Construtor to add quotes received externally)
   const [createOpen, setCreateOpen] = useState(false);

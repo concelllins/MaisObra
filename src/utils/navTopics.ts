@@ -1,0 +1,777 @@
+import { ObraProject, TabId, UserRole } from '../types';
+import { formatNumber } from './format';
+import { FINANCE_CATEGORIES_ORDER } from './viability';
+
+export interface NavSignal {
+  seq: number;
+  type: string;
+  value: string;
+  sectionId?: string;
+}
+
+export interface TopicItem {
+  id: string;
+  label: string;
+  shortLabel?: string;
+  meta?: string;
+  metaTone?: 'emerald' | 'amber' | 'red' | 'blue' | 'slate';
+  actionType: string;
+  actionValue: string;
+  sectionId?: string;
+}
+
+export interface TopicGroup {
+  heading: string;
+  items: TopicItem[];
+}
+
+export function getTabTopics(params: {
+  tab: TabId;
+  project: ObraProject;
+  activeRole: UserRole;
+  canSeeFinance: boolean;
+  canManageSuppliers: boolean;
+}): TopicGroup[] {
+  const { tab, project, activeRole, canSeeFinance, canManageSuppliers } = params;
+
+  switch (tab) {
+    case 'dashboard': {
+      if (activeRole === 'visitante') {
+        return [
+          {
+            heading: 'Visão Panorâmica',
+            items: [
+              {
+                id: 'sec:sec-dash-resumo',
+                label: 'Resumo da Obra',
+                actionType: 'section',
+                actionValue: 'resumo',
+                sectionId: 'sec-dash-resumo',
+              },
+              {
+                id: 'sec:sec-dash-kpis',
+                label: 'Metragens & Frentes',
+                actionType: 'section',
+                actionValue: 'kpis',
+                sectionId: 'sec-dash-kpis',
+              },
+            ],
+          },
+        ];
+      }
+      return [
+        {
+          heading: 'Painel Geral',
+          items: [
+            {
+              id: 'sec:sec-dash-resumo',
+              label: 'Visão Geral da Obra',
+              actionType: 'section',
+              actionValue: 'resumo',
+              sectionId: 'sec-dash-resumo',
+            },
+            {
+              id: 'sec:sec-dash-kpis',
+              label: 'Indicadores (KPIs)',
+              actionType: 'section',
+              actionValue: 'kpis',
+              sectionId: 'sec-dash-kpis',
+            },
+            {
+              id: 'sec:sec-dash-chart',
+              label: 'Gráfico X, Y por Etapa',
+              actionType: 'section',
+              actionValue: 'chart',
+              sectionId: 'sec-dash-chart',
+            },
+            {
+              id: 'sec:sec-dash-alerts',
+              label: 'Alertas Críticos',
+              actionType: 'section',
+              actionValue: 'alerts',
+              sectionId: 'sec-dash-alerts',
+            },
+            {
+              id: 'sec:sec-dash-actions',
+              label: 'Ações Rápidas',
+              actionType: 'section',
+              actionValue: 'actions',
+              sectionId: 'sec-dash-actions',
+            },
+          ],
+        },
+      ];
+    }
+
+    case 'cronograma': {
+      const viewItems: TopicItem[] = [
+        {
+          id: 'view:ambos',
+          label: 'Todas as Etapas',
+          shortLabel: 'Todas',
+          meta: `${project.etapas.length}`,
+          metaTone: 'slate',
+          actionType: 'view',
+          actionValue: 'ambos',
+        },
+        {
+          id: 'view:gantt',
+          label: 'Gráficos de Tempo',
+          shortLabel: 'Gráficos',
+          actionType: 'view',
+          actionValue: 'gantt',
+        },
+        {
+          id: 'view:tabela',
+          label: 'Tabela Geral',
+          shortLabel: 'Tabela',
+          actionType: 'view',
+          actionValue: 'tabela',
+        },
+      ];
+
+      const stageItems: TopicItem[] = project.etapas.map((etp) => {
+        const pct =
+          etp.metragemPrevista > 0
+            ? Math.min(100, (etp.metragemExecutada / etp.metragemPrevista) * 100)
+            : etp.status === 'concluida'
+              ? 100
+              : 0;
+        const tone: TopicItem['metaTone'] =
+          pct >= 100 || etp.status === 'concluida'
+            ? 'emerald'
+            : etp.status === 'atrasada'
+              ? 'red'
+              : etp.status === 'em_andamento'
+                ? 'blue'
+                : 'slate';
+        return {
+          id: `stage:${etp.id}`,
+          label: etp.nome,
+          meta: `${formatNumber(pct, 0)}%`,
+          metaTone: tone,
+          actionType: 'stage',
+          actionValue: etp.id,
+        };
+      });
+
+      const groups: TopicGroup[] = [{ heading: 'Visualização', items: viewItems }];
+      if (stageItems.length > 0) {
+        groups.push({
+          heading: `Etapas (${stageItems.length})`,
+          items: stageItems,
+        });
+      }
+      return groups;
+    }
+
+    case 'viabilidade': {
+      const groups: TopicGroup[] = [
+        {
+          heading: 'Análise & Custos',
+          items: [
+            {
+              id: 'sec:sec-viab-custos',
+              label: 'Custo Efetivo & Lucro',
+              shortLabel: 'Custos & Lucro',
+              actionType: 'section',
+              actionValue: 'custos',
+              sectionId: 'sec-viab-custos',
+            },
+            {
+              id: 'sec:sec-viab-metas',
+              label: 'Projeção & Metas',
+              shortLabel: 'Metas',
+              actionType: 'section',
+              actionValue: 'metas',
+              sectionId: 'sec-viab-metas',
+            },
+            {
+              id: 'chart:etapas_xy',
+              label: 'Gráfico XY — Por Etapa',
+              shortLabel: 'XY Etapas',
+              actionType: 'chart',
+              actionValue: 'etapas_xy',
+              sectionId: 'sec-viab-grafico',
+            },
+            {
+              id: 'chart:mensal_xy',
+              label: 'Gráfico XY — Mensal',
+              shortLabel: 'XY Mensal',
+              actionType: 'chart',
+              actionValue: 'mensal_xy',
+              sectionId: 'sec-viab-grafico',
+            },
+            {
+              id: 'chart:dispersao_xy',
+              label: 'Gráfico XY — Dispersão',
+              shortLabel: 'Dispersão',
+              actionType: 'chart',
+              actionValue: 'dispersao_xy',
+              sectionId: 'sec-viab-grafico',
+            },
+            {
+              id: 'sec:sec-viab-tabela',
+              label: 'Tabela por Etapa',
+              shortLabel: 'Tabela',
+              actionType: 'section',
+              actionValue: 'tabela',
+              sectionId: 'sec-viab-tabela',
+            },
+          ],
+        },
+      ];
+
+      if (project.etapas.length > 0) {
+        groups.push({
+          heading: `Etapas (${project.etapas.length})`,
+          items: project.etapas.map((etp) => ({
+            id: `stage:${etp.id}`,
+            label: etp.nome,
+            actionType: 'stage',
+            actionValue: etp.id,
+            sectionId: 'sec-viab-tabela',
+          })),
+        });
+      }
+      return groups;
+    }
+
+    case 'resumo': {
+      return [
+        {
+          heading: 'Resumo da Obra',
+          items: [
+            {
+              id: 'sec:sec-resumo-kpis',
+              label: 'Indicadores Gerais',
+              shortLabel: 'Indicadores',
+              actionType: 'section',
+              actionValue: 'kpis',
+              sectionId: 'sec-resumo-kpis',
+            },
+            {
+              id: 'sec:sec-resumo-etapas',
+              label: 'Etapas & Avanço Físico',
+              shortLabel: 'Etapas',
+              actionType: 'section',
+              actionValue: 'etapas',
+              sectionId: 'sec-resumo-etapas',
+            },
+            {
+              id: 'sec:sec-resumo-dias',
+              label: 'Dias Trabalhados × Parados',
+              shortLabel: 'Dias Obra',
+              actionType: 'section',
+              actionValue: 'dias',
+              sectionId: 'sec-resumo-dias',
+            },
+            {
+              id: 'sec:sec-resumo-faltas',
+              label: 'Faltas da Equipe',
+              shortLabel: 'Faltas',
+              actionType: 'section',
+              actionValue: 'faltas',
+              sectionId: 'sec-resumo-faltas',
+            },
+            {
+              id: 'sec:sec-resumo-sintese',
+              label: 'Síntese & Paradas',
+              shortLabel: 'Síntese',
+              actionType: 'section',
+              actionValue: 'sintese',
+              sectionId: 'sec-resumo-sintese',
+            },
+          ],
+        },
+      ];
+    }
+
+    case 'financeiro': {
+      return [
+        {
+          heading: 'Painel Financeiro',
+          items: [
+            {
+              id: 'overview:resumo',
+              label: 'Resumo & Curva Mensal',
+              shortLabel: 'Resumo',
+              actionType: 'overview',
+              actionValue: 'todas',
+              sectionId: 'sec-fin-resumo',
+            },
+            {
+              id: 'sec:sec-fin-calculadora',
+              label: 'Calculadora m² & Efetivo',
+              shortLabel: 'Calculadora',
+              actionType: 'section',
+              actionValue: 'calculadora',
+              sectionId: 'sec-fin-calculadora',
+            },
+            {
+              id: 'sec:sec-fin-categorias',
+              label: 'Desembolso por Categoria',
+              shortLabel: 'Categorias',
+              actionType: 'section',
+              actionValue: 'categorias',
+              sectionId: 'sec-fin-categorias',
+            },
+            {
+              id: 'filter:todas',
+              label: 'Todos os Lançamentos',
+              shortLabel: 'Lançamentos',
+              meta: `${project.financeiro.length}`,
+              metaTone: 'slate',
+              actionType: 'filter',
+              actionValue: 'todas',
+              sectionId: 'sec-fin-lancamentos',
+            },
+          ],
+        },
+        {
+          heading: 'Filtrar por Categoria',
+          items: FINANCE_CATEGORIES_ORDER.map((cat) => {
+            const count = project.financeiro.filter(
+              (f) => f.tipo !== 'aporte' && f.categoria === cat
+            ).length;
+            return {
+              id: `filter:${cat}`,
+              label: cat,
+              meta: count > 0 ? `${count}` : undefined,
+              metaTone: 'slate' as const,
+              actionType: 'filter',
+              actionValue: cat,
+              sectionId: 'sec-fin-lancamentos',
+            };
+          }),
+        },
+      ];
+    }
+
+    case 'compras': {
+      const items: TopicItem[] = [
+        {
+          id: 'sub:compras',
+          label: 'Compras & Notas Fiscais',
+          shortLabel: 'Compras',
+          meta: `${project.compras.length}`,
+          metaTone: 'slate',
+          actionType: 'subtab',
+          actionValue: 'compras',
+        },
+      ];
+      if (canManageSuppliers) {
+        items.push({
+          id: 'sub:fornecedores',
+          label: 'Fornecedores',
+          shortLabel: 'Fornecedores',
+          actionType: 'subtab',
+          actionValue: 'fornecedores',
+        });
+      }
+      if (activeRole === 'gestor' || activeRole === 'construtor') {
+        items.push({
+          id: 'sub:visitantes',
+          label: 'Envios de Visitantes',
+          shortLabel: 'Visitantes',
+          meta: `${(project.visitanteEnvios || []).length}`,
+          metaTone: 'blue',
+          actionType: 'subtab',
+          actionValue: 'visitantes',
+        });
+      }
+      return [{ heading: 'Suprimentos', items }];
+    }
+
+    case 'orcamentos': {
+      return [
+        {
+          heading: 'Tipo de Envio',
+          items: [
+            {
+              id: 'tipo:todos',
+              label: 'Todos os Envios',
+              shortLabel: 'Todos',
+              meta: `${(project.visitanteEnvios || []).length}`,
+              metaTone: 'slate',
+              actionType: 'tipo',
+              actionValue: 'todos',
+            },
+            {
+              id: 'tipo:proposta',
+              label: 'Propostas Comerciais',
+              shortLabel: 'Propostas',
+              actionType: 'tipo',
+              actionValue: 'proposta',
+            },
+            {
+              id: 'tipo:orcamento',
+              label: 'Orçamentos',
+              shortLabel: 'Orçamentos',
+              actionType: 'tipo',
+              actionValue: 'orcamento',
+            },
+            {
+              id: 'tipo:foto_produto',
+              label: 'Fotos de Produtos',
+              shortLabel: 'Produtos',
+              actionType: 'tipo',
+              actionValue: 'foto_produto',
+            },
+            {
+              id: 'tipo:foto_servico_acabado',
+              label: 'Serviços Acabados',
+              shortLabel: 'Serviços',
+              actionType: 'tipo',
+              actionValue: 'foto_servico_acabado',
+            },
+          ],
+        },
+        {
+          heading: 'Por Situação',
+          items: [
+            {
+              id: 'status:em_analise',
+              label: 'Em Análise',
+              actionType: 'status',
+              actionValue: 'em_analise',
+            },
+            {
+              id: 'status:aprovada',
+              label: 'Aprovadas',
+              actionType: 'status',
+              actionValue: 'aprovada',
+            },
+          ],
+        },
+      ];
+    }
+
+    case 'diario': {
+      return [
+        {
+          heading: 'Diário de Obra (RDO)',
+          items: [
+            {
+              id: 'view:calendario',
+              label: 'Modo Calendário',
+              shortLabel: 'Calendário',
+              meta: `${project.diarios.length}`,
+              metaTone: 'slate',
+              actionType: 'view',
+              actionValue: 'calendario',
+            },
+            {
+              id: 'view:lista',
+              label: 'Lista Cronológica',
+              shortLabel: 'Lista',
+              actionType: 'view',
+              actionValue: 'lista',
+            },
+          ],
+        },
+      ];
+    }
+
+    case 'colaboradores': {
+      const cols = project.colaboradores ?? [];
+      return [
+        {
+          heading: 'Modalidade da Equipe',
+          items: [
+            {
+              id: 'mod:todos',
+              label: 'Toda a Equipe',
+              shortLabel: 'Todos',
+              meta: `${cols.length}`,
+              metaTone: 'slate',
+              actionType: 'mod',
+              actionValue: 'todos',
+            },
+            {
+              id: 'mod:contratado',
+              label: 'Contratados',
+              meta: `${cols.filter((c) => c.modalidade === 'contratado').length}`,
+              metaTone: 'blue',
+              actionType: 'mod',
+              actionValue: 'contratado',
+            },
+            {
+              id: 'mod:diarista',
+              label: 'Diaristas',
+              meta: `${cols.filter((c) => c.modalidade === 'diarista').length}`,
+              metaTone: 'amber',
+              actionType: 'mod',
+              actionValue: 'diarista',
+            },
+            {
+              id: 'mod:empreita',
+              label: 'Por Empreita',
+              meta: `${cols.filter((c) => c.modalidade === 'empreita').length}`,
+              metaTone: 'emerald',
+              actionType: 'mod',
+              actionValue: 'empreita',
+            },
+          ],
+        },
+      ];
+    }
+
+    case 'fotos': {
+      return [
+        {
+          heading: 'Relatórios Fotográficos',
+          items: [
+            {
+              id: 'sec:sec-fotos-auto',
+              label: 'Entrega Automatizada',
+              shortLabel: 'Automático',
+              actionType: 'section',
+              actionValue: 'auto',
+              sectionId: 'sec-fotos-auto',
+            },
+            {
+              id: 'sec:sec-fotos-galeria',
+              label: 'Galeria de Campo',
+              shortLabel: 'Galeria',
+              meta: `${project.fotos.length}`,
+              metaTone: 'slate',
+              actionType: 'section',
+              actionValue: 'galeria',
+              sectionId: 'sec-fotos-galeria',
+            },
+          ],
+        },
+      ];
+    }
+
+    case 'assinaturas': {
+      const pendentes = project.assinaturas.filter((a) => a.status === 'pendente').length;
+      const assinados = project.assinaturas.filter((a) => a.status === 'assinado').length;
+      return [
+        {
+          heading: 'Documentos',
+          items: [
+            {
+              id: 'status:todos',
+              label: 'Todos os Documentos',
+              shortLabel: 'Todos',
+              meta: `${project.assinaturas.length}`,
+              metaTone: 'slate',
+              actionType: 'status',
+              actionValue: 'todos',
+            },
+            {
+              id: 'status:pendente',
+              label: 'Pendentes',
+              meta: `${pendentes}`,
+              metaTone: pendentes > 0 ? 'amber' : 'slate',
+              actionType: 'status',
+              actionValue: 'pendente',
+            },
+            {
+              id: 'status:assinado',
+              label: 'Assinados',
+              meta: `${assinados}`,
+              metaTone: 'emerald',
+              actionType: 'status',
+              actionValue: 'assinado',
+            },
+          ],
+        },
+      ];
+    }
+
+    case 'estoque': {
+      const criticos = project.estoque.filter((i) => i.quantidadeAtual <= i.estoqueMinimo).length;
+      return [
+        {
+          heading: 'Estoque de Materiais',
+          items: [
+            {
+              id: 'stock:todos',
+              label: 'Todos os Materiais',
+              shortLabel: 'Todos',
+              meta: `${project.estoque.length}`,
+              metaTone: 'slate',
+              actionType: 'stock',
+              actionValue: 'todos',
+            },
+            {
+              id: 'stock:critico',
+              label: 'Abaixo do Mínimo',
+              shortLabel: 'Críticos',
+              meta: `${criticos}`,
+              metaTone: criticos > 0 ? 'red' : 'emerald',
+              actionType: 'stock',
+              actionValue: 'critico',
+            },
+          ],
+        },
+      ];
+    }
+
+    case 'perdas': {
+      return [
+        {
+          heading: 'Perdas & Retrabalhos',
+          items: [
+            {
+              id: 'tipo:todos',
+              label: 'Todos os Registros',
+              shortLabel: 'Todos',
+              meta: `${project.perdas.length}`,
+              metaTone: 'slate',
+              actionType: 'tipo',
+              actionValue: 'todos',
+            },
+            {
+              id: 'tipo:perda_material',
+              label: 'Perdas de Material',
+              shortLabel: 'Material',
+              actionType: 'tipo',
+              actionValue: 'perda_material',
+            },
+            {
+              id: 'tipo:retrabalho',
+              label: 'Retrabalhos',
+              actionType: 'tipo',
+              actionValue: 'retrabalho',
+            },
+          ],
+        },
+      ];
+    }
+
+    case 'permissoes': {
+      return [
+        {
+          heading: 'Portais & Permissões',
+          items: [
+            {
+              id: 'sec:sec-perm-portais',
+              label: 'Perfis de Acesso',
+              shortLabel: 'Perfis',
+              actionType: 'section',
+              actionValue: 'portais',
+              sectionId: 'sec-perm-portais',
+            },
+            {
+              id: 'sec:sec-perm-matriz',
+              label: 'Matriz de Permissões',
+              shortLabel: 'Matriz',
+              actionType: 'section',
+              actionValue: 'matriz',
+              sectionId: 'sec-perm-matriz',
+            },
+            {
+              id: 'sec:sec-perm-push',
+              label: 'Notificações Push',
+              shortLabel: 'Push',
+              actionType: 'section',
+              actionValue: 'push',
+              sectionId: 'sec-perm-push',
+            },
+          ],
+        },
+      ];
+    }
+
+    case 'visitante_portal': {
+      return [
+        {
+          heading: 'Portal do Visitante',
+          items: [
+            {
+              id: 'sec:sec-visit-empresa',
+              label: 'Cadastro da Empresa (CNPJ)',
+              shortLabel: 'Empresa',
+              actionType: 'section',
+              actionValue: 'empresa',
+              sectionId: 'sec-visit-empresa',
+            },
+            {
+              id: 'sec:sec-visit-envio',
+              label: 'Enviar Proposta / Fotos',
+              shortLabel: 'Enviar',
+              actionType: 'section',
+              actionValue: 'envio',
+              sectionId: 'sec-visit-envio',
+            },
+            {
+              id: 'sec:sec-visit-historico',
+              label: 'Meus Envios',
+              shortLabel: 'Envios',
+              meta: `${(project.visitanteEnvios || []).length}`,
+              metaTone: 'slate',
+              actionType: 'section',
+              actionValue: 'historico',
+              sectionId: 'sec-visit-historico',
+            },
+          ],
+        },
+      ];
+    }
+
+    case 'configuracoes': {
+      const items: TopicItem[] = [
+        {
+          id: 'sec:sec-cfg-usuario',
+          label: 'Dados do Usuário & Senha',
+          shortLabel: 'Usuário',
+          actionType: 'section',
+          actionValue: 'usuario',
+          sectionId: 'sec-cfg-usuario',
+        },
+        {
+          id: 'sec:sec-cfg-obra',
+          label: 'Parâmetros da Obra',
+          shortLabel: 'Obra',
+          actionType: 'section',
+          actionValue: 'obra',
+          sectionId: 'sec-cfg-obra',
+        },
+        {
+          id: 'sec:sec-cfg-aparencia',
+          label: 'Idioma, Tema, Cores & Layout',
+          shortLabel: 'Aparência',
+          actionType: 'section',
+          actionValue: 'aparencia',
+          sectionId: 'sec-cfg-aparencia',
+        },
+        {
+          id: 'sec:sec-cfg-cloud',
+          label: 'Banco de Dados (Nuvem)',
+          shortLabel: 'Nuvem',
+          actionType: 'section',
+          actionValue: 'cloud',
+          sectionId: 'sec-cfg-cloud',
+        },
+      ];
+      if (activeRole === 'gestor') {
+        items.push(
+          {
+            id: 'sec:sec-cfg-visitante',
+            label: 'Login do Visitante',
+            shortLabel: 'Visitante',
+            actionType: 'section',
+            actionValue: 'visitante',
+            sectionId: 'sec-cfg-visitante',
+          },
+          {
+            id: 'sec:sec-cfg-ciclo',
+            label: 'Arquivar ou Excluir Obra',
+            shortLabel: 'Arquivar',
+            actionType: 'section',
+            actionValue: 'ciclo',
+            sectionId: 'sec-cfg-ciclo',
+          }
+        );
+      }
+      return [{ heading: 'Configurações', items }];
+    }
+
+    default:
+      return canSeeFinance ? [] : [];
+  }
+}

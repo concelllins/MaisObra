@@ -123,7 +123,7 @@ export const PermissoesView: React.FC<PermissoesViewProps> = ({
       </div>
 
       {/* Isolated Portals Overview Cards */}
-      <section className="grid grid-cols-1 gap-4 sm:grid-cols-2 xl:grid-cols-4">
+      <section id="sec-perm-portais" className="grid grid-cols-1 gap-4 sm:grid-cols-2 xl:grid-cols-4 scroll-mt-20">
         {ROLES.map((role) => {
           const isCurrent = activeRole === role.id;
           return (
@@ -153,7 +153,7 @@ export const PermissoesView: React.FC<PermissoesViewProps> = ({
       </section>
 
       {/* Granular Permissions Matrix */}
-      <section className="overflow-hidden rounded-xl border border-slate-200 bg-white">
+      <section id="sec-perm-matriz" className="overflow-hidden rounded-xl border border-slate-200 bg-white scroll-mt-20">
         <div className="flex items-center justify-between border-b border-slate-200 px-6 py-4">
           <div className="flex items-center gap-2">
             <Shield className="h-4 w-4 text-blue-700" />
@@ -233,7 +233,7 @@ export const PermissoesView: React.FC<PermissoesViewProps> = ({
       </section>
 
       {/* Push Notifications Configuration */}
-      <section className="rounded-xl border border-slate-200 bg-white p-6 space-y-4">
+      <section id="sec-perm-push" className="rounded-xl border border-slate-200 bg-white p-6 space-y-4 scroll-mt-20">
         <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between border-b border-slate-100 pb-4">
           <div className="flex items-start gap-3">
             <Bell className="mt-0.5 h-5 w-5 text-blue-700" />

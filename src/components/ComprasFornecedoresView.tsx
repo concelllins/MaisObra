@@ -35,12 +35,15 @@ import {
   formatNumber,
   todayISO,
 } from '../utils/format';
+import { NavSignal } from '../utils/navTopics';
 
 interface ComprasFornecedoresViewProps {
   project: ObraProject;
   fornecedores: Fornecedor[];
   activeRole: UserRole;
   canManageSuppliers: boolean;
+  navSignal?: NavSignal | null;
+  onTopicSync?: (topicId: string) => void;
   onAddCompra: (compra: Omit<CompraItem, 'id'>) => CompraItem;
   onUpdateCompra: (id: string, patch: Partial<CompraItem>) => void;
   onDeleteCompra: (id: string) => void;
@@ -78,6 +81,8 @@ export const ComprasFornecedoresView: React.FC<ComprasFornecedoresViewProps> = (
   fornecedores,
   activeRole,
   canManageSuppliers,
+  navSignal,
+  onTopicSync,
   onAddCompra,
   onUpdateCompra,
   onDeleteCompra,
@@ -89,6 +94,21 @@ export const ComprasFornecedoresView: React.FC<ComprasFornecedoresViewProps> = (
 }) => {
   const [subTab, setSubTab] = useState<'compras' | 'fornecedores' | 'visitantes'>('compras');
   const [searchTerm, setSearchTerm] = useState('');
+
+  React.useEffect(() => {
+    if (!navSignal || navSignal.type !== 'subtab') return;
+    if (
+      navSignal.value === 'compras' ||
+      (navSignal.value === 'fornecedores' && canManageSuppliers) ||
+      (navSignal.value === 'visitantes' && (activeRole === 'gestor' || activeRole === 'construtor'))
+    ) {
+      setSubTab(navSignal.value);
+    }
+  }, [navSignal?.seq, canManageSuppliers, activeRole]);
+
+  React.useEffect(() => {
+    onTopicSync?.(`sub:${subTab}`);
+  }, [subTab, onTopicSync]);
   const [docFilter, setDocFilter] = useState<'todos' | DocumentoCompraTipo>('todos');
   const [compraModal, setCompraModal] = useState(false);
   const [fornModal, setFornModal] = useState(false);

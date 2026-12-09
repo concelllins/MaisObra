@@ -451,7 +451,7 @@ export const ResumoView: React.FC<ResumoViewProps> = ({
       </div>
 
       {/* 4 Simplified Executive KPI Cards */}
-      <section className="grid grid-cols-1 gap-4 sm:grid-cols-2 xl:grid-cols-4">
+      <section id="sec-resumo-kpis" className="grid grid-cols-1 gap-4 sm:grid-cols-2 xl:grid-cols-4 scroll-mt-20">
         <div className="rounded-xl border border-slate-200 bg-white p-5">
           <div className="flex items-center justify-between text-xs text-slate-500">
             <span className="font-medium">Etapas da Obra</span>
@@ -515,7 +515,7 @@ export const ResumoView: React.FC<ResumoViewProps> = ({
       {/* Main 2x2 Charts Grid */}
       <section className="grid grid-cols-1 gap-6 lg:grid-cols-12">
         {/* CHART 1: Etapas da Obra */}
-        <div className="rounded-xl border border-slate-200 bg-white p-6 lg:col-span-6 flex flex-col justify-between space-y-4">
+        <div id="sec-resumo-etapas" className="rounded-xl border border-slate-200 bg-white p-6 lg:col-span-6 flex flex-col justify-between space-y-4 scroll-mt-20">
           <div className="space-y-3 border-b border-slate-100 pb-4">
             <div className="flex flex-wrap items-start justify-between gap-3">
               <div>
@@ -684,7 +684,7 @@ export const ResumoView: React.FC<ResumoViewProps> = ({
         </div>
 
         {/* CHART 2: Dias Trabalhados vs Dias Parados */}
-        <div className="rounded-xl border border-slate-200 bg-white p-6 lg:col-span-6 flex flex-col justify-between space-y-4">
+        <div id="sec-resumo-dias" className="rounded-xl border border-slate-200 bg-white p-6 lg:col-span-6 flex flex-col justify-between space-y-4 scroll-mt-20">
           <div className="flex flex-wrap items-start justify-between gap-3 border-b border-slate-100 pb-4">
             <div>
               <h2 className="text-base font-semibold text-slate-900">
@@ -984,7 +984,7 @@ export const ResumoView: React.FC<ResumoViewProps> = ({
         </div>
 
         {/* CHART 3: Faltas da Equipe */}
-        <div className="rounded-xl border border-slate-200 bg-white p-6 lg:col-span-6 flex flex-col justify-between space-y-4">
+        <div id="sec-resumo-faltas" className="rounded-xl border border-slate-200 bg-white p-6 lg:col-span-6 flex flex-col justify-between space-y-4 scroll-mt-20">
           <div className="space-y-3 border-b border-slate-100 pb-4">
             <div className="flex flex-wrap items-start justify-between gap-3">
               <div>
@@ -1220,7 +1220,7 @@ export const ResumoView: React.FC<ResumoViewProps> = ({
         </div>
 
         {/* CHART 4: Resumo Simplificado + Motivos de Dias Parados */}
-        <div className="rounded-xl border border-slate-200 bg-white p-6 lg:col-span-6 space-y-5">
+        <div id="sec-resumo-sintese" className="rounded-xl border border-slate-200 bg-white p-6 lg:col-span-6 space-y-5 scroll-mt-20">
           <div className="border-b border-slate-100 pb-4">
             <h2 className="text-base font-semibold text-slate-900">
               Síntese da Obra & Motivos de Parada
@@ -1280,8 +1280,19 @@ export const ResumoView: React.FC<ResumoViewProps> = ({
                     </span>
                   </dd>
                 </div>
-                <div className="flex items-center justify-between px-4 py-2.5">
-                  <dt className="text-slate-600">Valor restante para o término da obra</dt>
+                <div className="flex items-center justify-between gap-2 px-4 py-2.5">
+                  <dt className="text-slate-600">
+                    <span>Valor restante para o término da obra</span>
+                    {costSummary.todasEtapasOrcadas &&
+                      Math.abs(costSummary.diferencaEtapasVsPrevisto) >= 0.01 && (
+                        <span className="block text-[11px] text-blue-700">
+                          Base: {costSummary.totalEtapasCount} etapas orçadas (
+                          {formatCurrency(costSummary.sumEtapasOrcado)} ·{' '}
+                          {costSummary.diferencaEtapasVsPrevisto > 0 ? '+' : ''}
+                          {formatCurrency(costSummary.diferencaEtapasVsPrevisto)} vs previsto)
+                        </span>
+                      )}
+                  </dt>
                   <dd
                     className={`font-mono font-semibold tabular-nums ${
                       projectSnapshot.valorRestanteObra < 0 ? 'text-red-600' : 'text-emerald-700'
@@ -1302,6 +1313,12 @@ export const ResumoView: React.FC<ResumoViewProps> = ({
                   </div>
                 )}
                 <div className="flex items-center justify-between px-4 py-2.5">
+                  <dt className="text-slate-600">Custo total efetivo (MO + Mat. + Prejuízo)</dt>
+                  <dd className="font-mono font-semibold text-slate-900 tabular-nums">
+                    {formatCurrency(costSummary.custoTotalEfetivo)}
+                  </dd>
+                </div>
+                <div className="flex items-center justify-between px-4 py-2.5">
                   <dt className="text-slate-600">Custo total de mão de obra</dt>
                   <dd className="font-mono font-semibold text-slate-900 tabular-nums">
                     {formatCurrency(costSummary.custoTotalMaoDeObra)}{' '}
@@ -1319,9 +1336,17 @@ export const ResumoView: React.FC<ResumoViewProps> = ({
                     </span>
                   </dd>
                 </div>
+                {costSummary.totalPrejuizo > 0 && (
+                  <div className="flex items-center justify-between px-4 py-2.5">
+                    <dt className="text-slate-600">Prejuízo (adiciona ao total)</dt>
+                    <dd className="font-mono font-semibold text-red-700 tabular-nums">
+                      +{formatCurrency(costSummary.totalPrejuizo)}
+                    </dd>
+                  </div>
+                )}
                 {costSummary.outrosCustosObra > 0 && (
                   <div className="flex items-center justify-between px-4 py-2.5">
-                    <dt className="text-slate-600">Outros custos previstos</dt>
+                    <dt className="text-slate-600">Outros custos (inclusos no previsto)</dt>
                     <dd className="font-mono font-semibold text-slate-900 tabular-nums">
                       {formatCurrency(costSummary.outrosCustosObra)}{' '}
                       <span className="text-slate-600">

@@ -317,9 +317,7 @@ function syncProjectTotalsFromStages(
     const mat =
       typeof e.valorMaterial === 'number'
         ? Math.max(0, roundTwo(e.valorMaterial))
-        : typeof e.valorMaoDeObra === 'number' && e.valorMaoDeObra > 0
-          ? Math.max(0, roundTwo((e.valorOrcado || 0) - mo))
-          : 0;
+        : 0;
     const outros =
       typeof e.valorOutrosCustos === 'number'
         ? Math.max(0, roundTwo(e.valorOutrosCustos))
@@ -331,11 +329,9 @@ function syncProjectTotalsFromStages(
   };
 
   let prevSumStageTotals = 0;
-  let prevSumStageOutros = 0;
   (prevProject.etapas || []).forEach((e) => {
     const v = getStageValues(e, false);
     prevSumStageTotals += v.total;
-    prevSumStageOutros += v.outros;
   });
 
   let sumMo = 0;
@@ -361,49 +357,31 @@ function syncProjectTotalsFromStages(
       (typeof e.valorMaoDeObra === 'number' && e.valorMaoDeObra > 0)
   );
   const hasAnyStageMat = nextEtapas.some(
-    (e) =>
-      (typeof e.valorMaterial === 'number' && e.valorMaterial > 0) ||
-      (typeof e.valorMaoDeObra === 'number' &&
-        e.valorMaoDeObra > 0 &&
-        (e.valorOrcado || 0) > e.valorMaoDeObra)
+    (e) => typeof e.valorMaterial === 'number' && e.valorMaterial > 0
   );
   const hasAnyStageOutros = nextEtapas.some(
     (e) => typeof e.valorOutrosCustos === 'number'
-  );
-
-  const unallocatedGlobalOutros = Math.max(
-    0,
-    roundTwo((prevProject.outrosCustosPrevistos || 0) - prevSumStageOutros)
   );
 
   const nextMoCost = hasAnyStageMo ? sumMo : prevProject.custoEstimadoMaoDeObra;
   const nextMatCost = hasAnyStageMat ? sumMat : prevProject.custoEstimadoMateriais;
   const nextOutrosCost =
     hasAnyStageOutros || sumStageOutros > 0
-      ? roundTwo(sumStageOutros + unallocatedGlobalOutros)
+      ? sumStageOutros
       : prevProject.outrosCustosPrevistos;
 
   const prevAlignedWithStages =
     prevSumStageTotals > 0 &&
-    Math.abs((prevProject.orcamentoTotalPrevisto || 0) - (prevSumStageTotals + unallocatedGlobalOutros)) < 1;
+    Math.abs((prevProject.orcamentoTotalPrevisto || 0) - prevSumStageTotals) < 1;
 
-  const minFromComponents = roundTwo(
-    (nextMoCost || 0) + (nextMatCost || 0) + Math.max(0, nextOutrosCost || 0)
-  );
-  const stagesWithGlobalOutros = roundTwo(
-    Math.max(sumStageTotals, sumMo + sumMat + sumStageOutros) + unallocatedGlobalOutros
-  );
+  const stagesBudgetSum = roundTwo(Math.max(sumStageTotals, sumMo + sumMat + sumStageOutros));
 
   const nextTotalBudget =
-    (prevProject.orcamentoTotalPrevisto || 0) <= 0 || prevAlignedWithStages
-      ? roundTwo(Math.max(stagesWithGlobalOutros, minFromComponents))
-      : roundTwo(
-          Math.max(
-            prevProject.orcamentoTotalPrevisto || 0,
-            stagesWithGlobalOutros,
-            minFromComponents
-          )
-        );
+    (prevProject.orcamentoTotalPrevisto || 0) <= 0
+      ? stagesBudgetSum
+      : prevAlignedWithStages && stagesBudgetSum > 0
+        ? stagesBudgetSum
+        : roundTwo(prevProject.orcamentoTotalPrevisto || 0);
 
   const syncedEtapas =
     nextTotalBudget > 0 && sumStageTotals > 0
@@ -1702,6 +1680,7 @@ export function useObraStore() {
       [
         'etapas',
         'orcamentoTotalPrevisto',
+        'custosAdicionais',
         'custoEstimadoMaoDeObra',
         'percentualMaoDeObra',
         'custoEstimadoMateriais',

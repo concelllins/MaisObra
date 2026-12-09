@@ -179,7 +179,7 @@ export const VisitantePortalView: React.FC<VisitantePortalViewProps> = ({
 
       <div className="grid grid-cols-1 gap-6 xl:grid-cols-12">
         {/* Card 1: Cadastro da Empresa (CNPJ) */}
-        <section className="rounded-xl border border-slate-200 bg-white p-6 xl:col-span-5">
+        <section id="sec-visit-empresa" className="rounded-xl border border-slate-200 bg-white p-6 xl:col-span-5 scroll-mt-20">
           <div className="flex items-center gap-2.5 border-b border-slate-100 pb-4">
             <Building2 className="h-5 w-5 text-blue-700 shrink-0" />
             <div>
@@ -319,7 +319,7 @@ export const VisitantePortalView: React.FC<VisitantePortalViewProps> = ({
         </section>
 
         {/* Card 2: Enviar Proposta, Orçamento, Fotos de Produto ou Serviço Acabado */}
-        <section className="rounded-xl border border-slate-200 bg-white p-6 xl:col-span-7">
+        <section id="sec-visit-envio" className="rounded-xl border border-slate-200 bg-white p-6 xl:col-span-7 scroll-mt-20">
           <div className="flex items-center gap-2.5 border-b border-slate-100 pb-4">
             <Send className="h-5 w-5 text-blue-700 shrink-0" />
             <div>
@@ -560,7 +560,7 @@ export const VisitantePortalView: React.FC<VisitantePortalViewProps> = ({
       </div>
 
       {/* Lista de Envios do Visitante */}
-      <section className="rounded-xl border border-slate-200 bg-white overflow-hidden">
+      <section id="sec-visit-historico" className="rounded-xl border border-slate-200 bg-white overflow-hidden scroll-mt-20">
         <div className="border-b border-slate-200 px-5 py-4 flex items-center justify-between">
           <div>
             <h2 className="text-sm font-semibold text-slate-900">

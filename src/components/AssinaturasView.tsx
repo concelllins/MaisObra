@@ -18,11 +18,14 @@ import {
   generateSignatureHash,
   todayISO,
 } from '../utils/format';
+import { NavSignal } from '../utils/navTopics';
 
 interface AssinaturasViewProps {
   project: ObraProject;
   activeRole: UserRole;
   canSign: boolean;
+  navSignal?: NavSignal | null;
+  onTopicSync?: (topicId: string) => void;
   onAddDoc: (doc: Omit<DocumentoAssinatura, 'id'>) => void;
   onSignDoc: (
     id: string,
@@ -48,12 +51,26 @@ export const AssinaturasView: React.FC<AssinaturasViewProps> = ({
   project,
   activeRole,
   canSign,
+  navSignal,
+  onTopicSync,
   onAddDoc,
   onSignDoc,
   onDeleteDoc,
 }) => {
   const [createOpen, setCreateOpen] = useState(false);
   const [signingDoc, setSigningDoc] = useState<DocumentoAssinatura | null>(null);
+  const [statusFilter, setStatusFilter] = useState<'todos' | 'pendente' | 'assinado'>('todos');
+
+  useEffect(() => {
+    if (!navSignal || navSignal.type !== 'status') return;
+    if (navSignal.value === 'todos' || navSignal.value === 'pendente' || navSignal.value === 'assinado') {
+      setStatusFilter(navSignal.value);
+    }
+  }, [navSignal?.seq]);
+
+  useEffect(() => {
+    onTopicSync?.(`status:${statusFilter}`);
+  }, [statusFilter, onTopicSync]);
 
   // Create form
   const [titulo, setTitulo] = useState('');
@@ -226,7 +243,9 @@ export const AssinaturasView: React.FC<AssinaturasViewProps> = ({
         </div>
       ) : (
         <div className="grid grid-cols-1 gap-4 lg:grid-cols-2">
-          {project.assinaturas.map((doc) => (
+          {project.assinaturas
+            .filter((d) => statusFilter === 'todos' || d.status === statusFilter)
+            .map((doc) => (
             <article
               key={doc.id}
               className="rounded-xl border border-slate-200 bg-white p-5 flex flex-col justify-between space-y-4"
