@@ -25,6 +25,9 @@ export interface ProjectLaborSummary {
   custoTotalEtapasComPrejuizo: number;
   baseRestanteObra: number;
   diferencaEtapasVsPrevisto: number;
+  orcamentosAprovadosPropostas: number;
+  comprasAprovadasFuturas: number;
+  orcamentosAprovadosTotal: number;
   mesesObra: number;
   maoDeObraOrcadaBase: number;
   maoDeObraOrcadaTotal: number;
@@ -104,7 +107,7 @@ export interface ViabilityStageRow {
   margemMoPct: number;
   lucroMaterialPrevisto: number;
   margemMaterialPct: number;
-  lucroPrevisto: number; // Lucro Total = (MO Orçada + Material Orçado) - (Custo Efetivo MO + Custo Efetivo Material)
+  lucroPrevisto: number; // Lucro Previsto = MO Orçada (cliente) - Custo Efetivo MO (gestor)
   margemPct: number;
   saldoRealizadoPaga: number;
   metaLucroValor: number;
@@ -121,7 +124,9 @@ export interface ViabilityMonthlyPoint {
   clienteMensal: number;
   efetivoMensal: number;
   moOrcadaMensal: number;
+  matOrcadoMensal: number;
   moPrevistaMensal: number;
+  matEfetivoMensal: number;
   moPagaMensal: number;
   moCustoMensal: number;
   lucroMensal: number;
@@ -129,7 +134,9 @@ export interface ViabilityMonthlyPoint {
   clienteAcum: number;
   efetivoAcum: number;
   moOrcadaAcum: number;
+  matOrcadoAcum: number;
   moPrevistaAcum: number;
+  matEfetivoAcum: number;
   moPagaAcum: number;
   moCustoAcum: number;
   lucroAcum: number;
@@ -317,7 +324,6 @@ export function computeProjectViability(project: ObraProject): ProjectViabilityA
 
   const stageIds = new Set(etapas.map((e) => e.id));
   const explicitStageOrcadaMap = cfg.maoDeObraEtapaOrcada || {};
-  const explicitStagePagaMap = cfg.maoDeObraEtapaPaga || {};
   const explicitStageMatEfetivoMap = cfg.materialEtapaEfetivo || {};
 
   // Stage explicit presence flags (unified precedence: etapa.valorMaoDeObra -> maoDeObraEtapaOrcada)
@@ -339,9 +345,6 @@ export function computeProjectViability(project: ObraProject): ProjectViabilityA
   const hasAnyExplicitStagePrevista = etapas.some(
     (e) => typeof cfg.maoDeObraEtapaPrevista[e.id] === 'number'
   );
-  const hasAnyExplicitStagePaga = etapas.some(
-    (e) => typeof explicitStagePagaMap[e.id] === 'number'
-  );
   const hasAnyExplicitStageMatEfetivo = etapas.some(
     (e) => typeof explicitStageMatEfetivoMap[e.id] === 'number'
   );
@@ -349,12 +352,7 @@ export function computeProjectViability(project: ObraProject): ProjectViabilityA
   // Per-stage effective total (using MO + Material + Outros when >= valorOrcado, with % fallback if unpopulated)
   const effectiveStageTotal = (e: ObraProject['etapas'][number]): number => {
     const mo = resolveExplicitStageMo(e) ?? 0;
-    const mat =
-      typeof e.valorMaterial === 'number'
-        ? Math.max(0, e.valorMaterial)
-        : typeof e.valorMaoDeObra === 'number' && e.valorMaoDeObra > 0
-          ? Math.max(0, (e.valorOrcado || 0) - mo)
-          : 0;
+    const mat = typeof e.valorMaterial === 'number' ? Math.max(0, e.valorMaterial) : 0;
     const outros = typeof e.valorOutrosCustos === 'number' ? Math.max(0, e.valorOutrosCustos) : 0;
     const explicitComp = roundTwo(mo + mat + outros);
     const pctFallback =
@@ -370,12 +368,7 @@ export function computeProjectViability(project: ObraProject): ProjectViabilityA
 
   const explicitStageTotal = (e: ObraProject['etapas'][number]): number => {
     const mo = resolveExplicitStageMo(e) ?? 0;
-    const mat =
-      typeof e.valorMaterial === 'number'
-        ? Math.max(0, e.valorMaterial)
-        : typeof e.valorMaoDeObra === 'number' && e.valorMaoDeObra > 0
-          ? Math.max(0, (e.valorOrcado || 0) - mo)
-          : 0;
+    const mat = typeof e.valorMaterial === 'number' ? Math.max(0, e.valorMaterial) : 0;
     const outros = typeof e.valorOutrosCustos === 'number' ? Math.max(0, e.valorOutrosCustos) : 0;
     const explicitComp = roundTwo(mo + mat + outros);
     return roundTwo(Math.max(0, e.valorOrcado || 0, explicitComp));
@@ -502,10 +495,11 @@ export function computeProjectViability(project: ObraProject): ProjectViabilityA
 
   // 1. Mão de Obra Orçada Base & Material Orçado Base
   const maoDeObraOrcadaBase =
-    typeof cfg.maoDeObraTotalOrcada === 'number' && cfg.maoDeObraTotalOrcada > 0
+    typeof cfg.maoDeObraTotalOrcada === 'number' &&
+    (cfg.maoDeObraTotalOrcada > 0 || typeof project.custoEstimadoMaoDeObra !== 'number')
       ? roundTwo(Math.max(0, cfg.maoDeObraTotalOrcada))
-      : typeof project.custoEstimadoMaoDeObra === 'number' && project.custoEstimadoMaoDeObra > 0
-        ? roundTwo(project.custoEstimadoMaoDeObra)
+      : typeof project.custoEstimadoMaoDeObra === 'number'
+        ? roundTwo(Math.max(0, project.custoEstimadoMaoDeObra))
         : typeof project.percentualMaoDeObra === 'number' &&
             project.percentualMaoDeObra > 0 &&
             rawProjectBudget > 0
@@ -513,8 +507,8 @@ export function computeProjectViability(project: ObraProject): ProjectViabilityA
           : 0;
 
   const materialOrcadoBase =
-    typeof project.custoEstimadoMateriais === 'number' && project.custoEstimadoMateriais > 0
-      ? roundTwo(project.custoEstimadoMateriais)
+    typeof project.custoEstimadoMateriais === 'number'
+      ? roundTwo(Math.max(0, project.custoEstimadoMateriais))
       : typeof project.percentualMateriais === 'number' &&
           project.percentualMateriais > 0 &&
           rawProjectBudget > 0
@@ -522,7 +516,6 @@ export function computeProjectViability(project: ObraProject): ProjectViabilityA
         : 0;
 
   const hasGlobalPrevista = typeof cfg.maoDeObraTotalPrevista === 'number';
-  const hasGlobalPaga = typeof cfg.maoDeObraTotalPaga === 'number';
   const hasGlobalMatEfetivo = typeof cfg.materialTotalEfetivo === 'number';
 
   const usingEquipeFallback =
@@ -543,17 +536,10 @@ export function computeProjectViability(project: ObraProject): ProjectViabilityA
   });
 
   // Precompute material weights per stage for global effective material distribution
-  const rawStageMaterials = etapas.map((etp) => {
-    const mo = resolveExplicitStageMo(etp) ?? 0;
-    if (typeof etp.valorMaterial === 'number') return Math.max(0, etp.valorMaterial);
-    if (typeof etp.valorMaoDeObra === 'number' && etp.valorMaoDeObra > 0) {
-      return Math.max(0, (etp.valorOrcado || 0) - mo);
-    }
-    return 0;
-  });
+  const rawStageMaterials = etapas.map((etp) =>
+    typeof etp.valorMaterial === 'number' ? Math.max(0, etp.valorMaterial) : 0
+  );
   const sumRawStageMaterials = rawStageMaterials.reduce((a, b) => a + b, 0);
-
-  const sumFinMoPagoAllocated = Array.from(finMoPagoByStage.values()).reduce((a, b) => a + b, 0);
 
   // First pass: resolve MO Orçada, Material Orçado, Outros Custos, Efetivos & Profit per stage
   const prelimStageRows = etapas.map((etp, idx) => {
@@ -622,22 +608,14 @@ export function computeProjectViability(project: ObraProject): ProjectViabilityA
 
     const custoEfetivoStageTotal = roundTwo(maoDeObraPrevista + materialEfetivo);
 
-    // 5) Mão de Obra Paga (Financeiro)
-    const hasExplicitMoPaga = typeof explicitStagePagaMap[etp.id] === 'number';
-    const paidShare =
-      sumFinMoPagoAllocated > 0 && finMoPago > 0
-        ? finMoPago / sumFinMoPagoAllocated
-        : shareOfBudget;
-    const maoDeObraPaga = hasExplicitMoPaga
-      ? roundTwo(Math.max(0, explicitStagePagaMap[etp.id]))
-      : !hasAnyExplicitStagePaga && hasGlobalPaga
-        ? roundTwo(Math.max(0, cfg.maoDeObraTotalPaga || 0) * paidShare)
-        : finMoPago;
+    // 5) Mão de Obra Paga (estritamente pelos lançamentos financeiros pagos)
+    const hasExplicitMoPaga = false;
+    const maoDeObraPaga = finMoPago;
 
     const maoDeObra = roundTwo(maoDeObraPrevista);
     const pagoExcedeuPrevisto = maoDeObraPaga > maoDeObra + 0.01 && maoDeObra > 0;
 
-    // Lucro na etapa: Cliente (MO + Mat) - Efetivo Gestor (MO + Mat)
+    // Lucro na etapa: Mão de Obra Orçada (Cliente) - Custo Efetivo de Mão de Obra (Gestor)
     const lucroMoPrevisto = roundTwo(maoDeObraOrcada - maoDeObraPrevista);
     const margemMoPct =
       maoDeObraOrcada > 0 ? roundTwo((lucroMoPrevisto / maoDeObraOrcada) * 100) : 0;
@@ -645,9 +623,8 @@ export function computeProjectViability(project: ObraProject): ProjectViabilityA
     const margemMaterialPct =
       materialOrcado > 0 ? roundTwo((lucroMaterialPrevisto / materialOrcado) * 100) : 0;
 
-    const lucroPrevisto = roundTwo(clienteStageTotal - custoEfetivoStageTotal);
-    const margemPct =
-      clienteStageTotal > 0 ? roundTwo((lucroPrevisto / clienteStageTotal) * 100) : 0;
+    const lucroPrevisto = lucroMoPrevisto;
+    const margemPct = margemMoPct;
     const saldoRealizadoPaga = roundTwo(maoDeObraOrcada - maoDeObraPaga);
 
     const moPctSobreCustoObraEtapa =
@@ -656,10 +633,9 @@ export function computeProjectViability(project: ObraProject): ProjectViabilityA
       maoDeObraOrcada > 0 ? roundTwo((maoDeObra / maoDeObraOrcada) * 100) : 0;
     const matCustoPctSobreMatOrcado =
       materialOrcado > 0 ? roundTwo((materialEfetivo / materialOrcado) * 100) : 0;
-    const custoEfetivoPctSobreCliente =
-      clienteStageTotal > 0 ? roundTwo((custoEfetivoStageTotal / clienteStageTotal) * 100) : 0;
+    const custoEfetivoPctSobreCliente = moCustoPctSobreMoOrcada;
 
-    // Stage Profit Target (computed against Client MO + Material)
+    // Stage Profit Target (computed against Mão de Obra Orçada)
     const rawStagePct = cfg.lucroEtapaMetaPct[etp.id];
     const rawStageVal = cfg.lucroEtapaMetaValor[etp.id];
     const fallbackPct =
@@ -673,29 +649,29 @@ export function computeProjectViability(project: ObraProject): ProjectViabilityA
         typeof rawStageVal === 'number'
           ? Math.max(0, rawStageVal)
           : roundTwo(
-              (clienteStageTotal * (typeof rawStagePct === 'number' ? rawStagePct : fallbackPct)) /
+              (maoDeObraOrcada * (typeof rawStagePct === 'number' ? rawStagePct : fallbackPct)) /
                 100
             );
       metaLucroPct =
-        clienteStageTotal > 0 ? roundTwo((metaLucroValor / clienteStageTotal) * 100) : 0;
+        maoDeObraOrcada > 0 ? roundTwo((metaLucroValor / maoDeObraOrcada) * 100) : 0;
     } else {
       metaLucroPct = typeof rawStagePct === 'number' ? rawStagePct : fallbackPct;
       metaLucroValor =
-        clienteStageTotal > 0
-          ? roundTwo((clienteStageTotal * metaLucroPct) / 100)
+        maoDeObraOrcada > 0
+          ? roundTwo((maoDeObraOrcada * metaLucroPct) / 100)
           : typeof rawStageVal === 'number'
             ? rawStageVal
             : 0;
     }
 
-    const tetoMoEtapa = roundTwo(clienteStageTotal - metaLucroValor);
-    const folgaMoEtapa = roundTwo(tetoMoEtapa - custoEfetivoStageTotal);
+    const tetoMoEtapa = roundTwo(maoDeObraOrcada - metaLucroValor);
+    const folgaMoEtapa = roundTwo(tetoMoEtapa - maoDeObraPrevista);
     const diffLucroEtapa = roundTwo(lucroPrevisto - metaLucroValor);
 
     const status: 'viavel' | 'atencao' | 'inviavel' =
-      clienteStageTotal <= 0
+      maoDeObraOrcada <= 0
         ? 'atencao'
-        : lucroPrevisto < 0 || folgaMoEtapa < -0.01 * Math.max(1, clienteStageTotal)
+        : lucroPrevisto < 0 || folgaMoEtapa < -0.01 * Math.max(1, maoDeObraOrcada)
           ? 'inviavel'
           : diffLucroEtapa >= 0 && margemPct >= minViablePct
             ? 'viavel'
@@ -807,6 +783,19 @@ export function computeProjectViability(project: ObraProject): ProjectViabilityA
   const diferencaEtapasVsPrevisto = todasEtapasOrcadas
     ? roundTwo(sumEtapasOrcado - custoTotalPrevisto)
     : 0;
+  const orcamentosAprovadosPropostas = roundTwo(
+    (project.visitanteEnvios || [])
+      .filter((item) => (item.status || 'recebida') === 'aprovada')
+      .reduce((acc, item) => acc + Math.max(0, Number(item.valorProposto) || 0), 0)
+  );
+  const comprasAprovadasFuturas = roundTwo(
+    (project.compras || [])
+      .filter((c) => c.status === 'aprovado')
+      .reduce((acc, c) => acc + Math.max(0, Number(c.valorTotal) || 0), 0)
+  );
+  const orcamentosAprovadosTotal = roundTwo(
+    orcamentosAprovadosPropostas + comprasAprovadasFuturas
+  );
 
   // Populate pctOrcTotal on stageRows with final custoTotalPrevisto
   const stageRows: ViabilityStageRow[] = prelimStageRows.map((row) => ({
@@ -830,16 +819,12 @@ export function computeProjectViability(project: ObraProject): ProjectViabilityA
         ? roundTwo(Math.max(0, cfg.materialTotalEfetivo || 0))
         : 0;
 
-  const hasExplicitPaga = hasAnyExplicitStagePaga || hasGlobalPaga;
+  const hasExplicitPaga = false;
   const hasExplicitPrevista = hasAnyExplicitStagePrevista || hasGlobalPrevista;
   const hasExplicitMatEfetivo = hasAnyExplicitStageMatEfetivo || hasGlobalMatEfetivo;
 
-  const maoDeObraPagaTotal =
-    stageRows.length > 0 && hasAnyExplicitStagePaga
-      ? roundTwo(sumStageMoPaga + unallocatedFinMoPago)
-      : hasGlobalPaga
-        ? roundTwo(Math.max(0, cfg.maoDeObraTotalPaga || 0))
-        : maoDeObraPagaFin;
+  // Valor pago deriva exclusivamente dos lançamentos financeiros marcados como "pago"
+  const maoDeObraPagaTotal = maoDeObraPagaFin;
 
   const custoEfetivoMaoDeObra = roundTwo(maoDeObraPrevistaTotal);
   const custoMaoDeObraConsiderado = custoEfetivoMaoDeObra;
@@ -854,7 +839,7 @@ export function computeProjectViability(project: ObraProject): ProjectViabilityA
   const saldoAPagarPrevisto = roundTwo(custoMaoDeObraConsiderado - maoDeObraPagaTotal);
   const lucroRealizadoAtual = roundTwo(maoDeObraOrcadaTotal - maoDeObraPagaTotal);
 
-  // Profit Calculation (Cliente Pagou − Gestor Pagou)
+  // Profit Calculation: Mão de Obra Orçada (paga pelo cliente) − Custo Efetivo da Mão de Obra (gestor)
   const lucroMoTotal = roundTwo(maoDeObraOrcadaTotal - custoEfetivoMaoDeObra);
   const margemMoPct =
     maoDeObraOrcadaTotal > 0 ? roundTwo((lucroMoTotal / maoDeObraOrcadaTotal) * 100) : 0;
@@ -863,11 +848,8 @@ export function computeProjectViability(project: ObraProject): ProjectViabilityA
   const margemMaterialPct =
     materialOrcadoTotal > 0 ? roundTwo((lucroMaterialTotal / materialOrcadoTotal) * 100) : 0;
 
-  const lucroPrevistoTotal = roundTwo(totalClienteMoMaterial - custoEfetivoTotal);
-  const margemLucroTotalPct =
-    totalClienteMoMaterial > 0
-      ? roundTwo((lucroPrevistoTotal / totalClienteMoMaterial) * 100)
-      : 0;
+  const lucroPrevistoTotal = lucroMoTotal;
+  const margemLucroTotalPct = margemMoPct;
   const lucroMensalPrevisto = roundTwo(lucroPrevistoTotal / mesesObra);
 
   const percentualSobreCustoTotalObra =
@@ -892,17 +874,14 @@ export function computeProjectViability(project: ObraProject): ProjectViabilityA
     materialOrcadoTotal > 0
       ? roundTwo((custoEfetivoMaterial / materialOrcadoTotal) * 100)
       : 0;
-  const custoEfetivoPctSobreCliente =
-    totalClienteMoMaterial > 0
-      ? roundTwo((custoEfetivoTotal / totalClienteMoMaterial) * 100)
-      : 0;
+  const custoEfetivoPctSobreCliente = moCustoPctSobreMoOrcada;
 
   const moPagaPctSobreMoOrcada =
     maoDeObraOrcadaTotal > 0
       ? roundTwo((maoDeObraPagaTotal / maoDeObraOrcadaTotal) * 100)
       : 0;
 
-  // Target Profit Resolution across escopoAtivo ('total' | 'mensal' | 'etapa')
+  // Target Profit Resolution across escopoAtivo ('total' | 'mensal' | 'etapa') relative to M.O. Orçada
   let targetTotalValor = 0;
   let targetTotalPct = 0;
   let targetMensalValor = 0;
@@ -911,56 +890,56 @@ export function computeProjectViability(project: ObraProject): ProjectViabilityA
     if (cfg.metaModo === 'valor') {
       targetTotalValor = Math.max(0, cfg.lucroTotalMetaValor || 0);
       targetTotalPct =
-        totalClienteMoMaterial > 0
-          ? roundTwo((targetTotalValor / totalClienteMoMaterial) * 100)
+        maoDeObraOrcadaTotal > 0
+          ? roundTwo((targetTotalValor / maoDeObraOrcadaTotal) * 100)
           : 0;
     } else {
       targetTotalPct = Math.max(0, cfg.lucroTotalMetaPct || 0);
-      targetTotalValor = roundTwo((totalClienteMoMaterial * targetTotalPct) / 100);
+      targetTotalValor = roundTwo((maoDeObraOrcadaTotal * targetTotalPct) / 100);
     }
     targetMensalValor = roundTwo(targetTotalValor / mesesObra);
   } else if (cfg.escopoAtivo === 'mensal') {
-    const monthlyClienteBudget = totalClienteMoMaterial / mesesObra;
+    const monthlyMoOrcada = maoDeObraOrcadaTotal / mesesObra;
     if (cfg.metaModo === 'valor') {
       targetMensalValor = Math.max(0, cfg.lucroMensalMetaValor || 0);
       targetTotalValor = roundTwo(targetMensalValor * mesesObra);
       targetTotalPct =
-        monthlyClienteBudget > 0 ? roundTwo((targetMensalValor / monthlyClienteBudget) * 100) : 0;
+        monthlyMoOrcada > 0 ? roundTwo((targetMensalValor / monthlyMoOrcada) * 100) : 0;
     } else {
       targetTotalPct = Math.max(0, cfg.lucroMensalMetaPct || 0);
-      targetMensalValor = roundTwo((monthlyClienteBudget * targetTotalPct) / 100);
+      targetMensalValor = roundTwo((monthlyMoOrcada * targetTotalPct) / 100);
       targetTotalValor = roundTwo(targetMensalValor * mesesObra);
     }
   } else {
     targetTotalValor = roundTwo(stageRows.reduce((a, r) => a + r.metaLucroValor, 0));
     targetTotalPct =
-      totalClienteMoMaterial > 0
-        ? roundTwo((targetTotalValor / totalClienteMoMaterial) * 100)
+      maoDeObraOrcadaTotal > 0
+        ? roundTwo((targetTotalValor / maoDeObraOrcadaTotal) * 100)
         : 0;
     targetMensalValor = roundTwo(targetTotalValor / mesesObra);
   }
 
-  // Pricing & Cost Viability Diagnostics (Cliente [MO + Mat] vs Gestor Efetivo [MO + Mat])
+  // Pricing & Labor Cost Viability Diagnostics (M.O. Orçada vs Custo Efetivo M.O.)
   const safePct = clampPct(targetTotalPct);
   const valorClienteIdeal =
     cfg.metaModo === 'percentual' && safePct > 0 && safePct < 99.9
-      ? roundTwo(custoEfetivoTotal / (1 - safePct / 100))
-      : roundTwo(custoEfetivoTotal + targetTotalValor);
+      ? roundTwo(custoEfetivoMaoDeObra / (1 - safePct / 100))
+      : roundTwo(custoEfetivoMaoDeObra + targetTotalValor);
 
-  const diferencaPrecificacao = roundTwo(totalClienteMoMaterial - valorClienteIdeal);
+  const diferencaPrecificacao = roundTwo(maoDeObraOrcadaTotal - valorClienteIdeal);
   const reajusteNecessarioPct =
-    totalClienteMoMaterial > 0 && diferencaPrecificacao < 0
-      ? roundTwo((Math.abs(diferencaPrecificacao) / totalClienteMoMaterial) * 100)
+    maoDeObraOrcadaTotal > 0 && diferencaPrecificacao < 0
+      ? roundTwo((Math.abs(diferencaPrecificacao) / maoDeObraOrcadaTotal) * 100)
       : 0;
 
-  const tetoCustoEfetivoRaw = roundTwo(totalClienteMoMaterial - targetTotalValor);
+  const tetoCustoEfetivoRaw = roundTwo(maoDeObraOrcadaTotal - targetTotalValor);
   const tetoCustoEfetivo = Math.max(0, tetoCustoEfetivoRaw);
   const tetoCustoEfetivoPct =
-    totalClienteMoMaterial > 0 ? roundTwo((tetoCustoEfetivo / totalClienteMoMaterial) * 100) : 0;
-  const folgaCustoEfetivo = roundTwo(tetoCustoEfetivoRaw - custoEfetivoTotal);
+    maoDeObraOrcadaTotal > 0 ? roundTwo((tetoCustoEfetivo / maoDeObraOrcadaTotal) * 100) : 0;
+  const folgaCustoEfetivo = roundTwo(tetoCustoEfetivoRaw - custoEfetivoMaoDeObra);
 
   const pricingStatus: 'correta' | 'ajustar' | 'deficit' =
-    totalClienteMoMaterial <= 0
+    maoDeObraOrcadaTotal <= 0
       ? 'ajustar'
       : lucroPrevistoTotal < 0
         ? 'deficit'
@@ -969,10 +948,10 @@ export function computeProjectViability(project: ObraProject): ProjectViabilityA
           : 'ajustar';
 
   const laborStatus: 'viavel' | 'limite' | 'inviavel' =
-    totalClienteMoMaterial <= 0
+    maoDeObraOrcadaTotal <= 0
       ? 'limite'
       : folgaCustoEfetivo >= 0
-        ? folgaCustoEfetivo <= totalClienteMoMaterial * 0.03
+        ? folgaCustoEfetivo <= maoDeObraOrcadaTotal * 0.03
           ? 'limite'
           : 'viavel'
         : 'inviavel';
@@ -984,7 +963,9 @@ export function computeProjectViability(project: ObraProject): ProjectViabilityA
     clienteMensal: 0,
     efetivoMensal: 0,
     moOrcadaMensal: 0,
+    matOrcadoMensal: 0,
     moPrevistaMensal: 0,
+    matEfetivoMensal: 0,
     moPagaMensal: 0,
     moCustoMensal: 0,
     lucroMensal: 0,
@@ -992,7 +973,9 @@ export function computeProjectViability(project: ObraProject): ProjectViabilityA
     clienteAcum: 0,
     efetivoAcum: 0,
     moOrcadaAcum: 0,
+    matOrcadoAcum: 0,
     moPrevistaAcum: 0,
+    matEfetivoAcum: 0,
     moPagaAcum: 0,
     moCustoAcum: 0,
     lucroAcum: 0,
@@ -1019,7 +1002,9 @@ export function computeProjectViability(project: ObraProject): ProjectViabilityA
         monthBuckets[idx].clienteMensal += st.clienteStageTotal * weight;
         monthBuckets[idx].efetivoMensal += st.custoEfetivoStageTotal * weight;
         monthBuckets[idx].moOrcadaMensal += st.maoDeObraOrcada * weight;
+        monthBuckets[idx].matOrcadoMensal += st.materialOrcado * weight;
         monthBuckets[idx].moPrevistaMensal += st.maoDeObraPrevista * weight;
+        monthBuckets[idx].matEfetivoMensal += st.materialEfetivo * weight;
         monthBuckets[idx].moPagaMensal += st.maoDeObraPaga * weight;
         monthBuckets[idx].moCustoMensal += st.maoDeObra * weight;
       });
@@ -1030,7 +1015,9 @@ export function computeProjectViability(project: ObraProject): ProjectViabilityA
     const extraCliente = Math.max(0, totalClienteMoMaterial - sumStageCliente);
     const extraEfetivo = Math.max(0, custoEfetivoTotal - sumStageEfetivo);
     const extraOrcada = Math.max(0, maoDeObraOrcadaTotal - sumStageMoOrcada);
+    const extraMatOrcado = Math.max(0, materialOrcadoTotal - sumStageMatOrcado);
     const extraPrevista = Math.max(0, maoDeObraPrevistaTotal - sumStageMoPrevista);
+    const extraMatEfetivo = Math.max(0, materialEfetivoTotal - sumStageMatEfetivo);
     const extraPaga = Math.max(0, maoDeObraPagaTotal - sumStageMoPaga);
     const extraCusto = Math.max(0, custoMaoDeObraConsiderado - sumStageMoConsiderado);
 
@@ -1038,7 +1025,9 @@ export function computeProjectViability(project: ObraProject): ProjectViabilityA
       extraCliente > 0 ||
       extraEfetivo > 0 ||
       extraOrcada > 0 ||
+      extraMatOrcado > 0 ||
       extraPrevista > 0 ||
+      extraMatEfetivo > 0 ||
       extraPaga > 0 ||
       extraCusto > 0
     ) {
@@ -1047,7 +1036,9 @@ export function computeProjectViability(project: ObraProject): ProjectViabilityA
         b.clienteMensal += extraCliente * w;
         b.efetivoMensal += extraEfetivo * w;
         b.moOrcadaMensal += extraOrcada * w;
+        b.matOrcadoMensal += extraMatOrcado * w;
         b.moPrevistaMensal += extraPrevista * w;
+        b.matEfetivoMensal += extraMatEfetivo * w;
         b.moPagaMensal += extraPaga * w;
         b.moCustoMensal += extraCusto * w;
       });
@@ -1058,7 +1049,9 @@ export function computeProjectViability(project: ObraProject): ProjectViabilityA
       b.clienteMensal = totalClienteMoMaterial * w;
       b.efetivoMensal = custoEfetivoTotal * w;
       b.moOrcadaMensal = maoDeObraOrcadaTotal * w;
+      b.matOrcadoMensal = materialOrcadoTotal * w;
       b.moPrevistaMensal = maoDeObraPrevistaTotal * w;
+      b.matEfetivoMensal = materialEfetivoTotal * w;
       b.moPagaMensal = maoDeObraPagaTotal * w;
       b.moCustoMensal = custoMaoDeObraConsiderado * w;
     });
@@ -1067,7 +1060,9 @@ export function computeProjectViability(project: ObraProject): ProjectViabilityA
   let accCliente = 0;
   let accEfetivo = 0;
   let accOrcada = 0;
+  let accMatOrcado = 0;
   let accPrevista = 0;
+  let accMatEfetivo = 0;
   let accPaga = 0;
   let accCusto = 0;
   let accMeta = 0;
@@ -1075,15 +1070,19 @@ export function computeProjectViability(project: ObraProject): ProjectViabilityA
     b.clienteMensal = roundTwo(b.clienteMensal);
     b.efetivoMensal = roundTwo(b.efetivoMensal);
     b.moOrcadaMensal = roundTwo(b.moOrcadaMensal);
+    b.matOrcadoMensal = roundTwo(b.matOrcadoMensal);
     b.moPrevistaMensal = roundTwo(b.moPrevistaMensal);
+    b.matEfetivoMensal = roundTwo(b.matEfetivoMensal);
     b.moPagaMensal = roundTwo(b.moPagaMensal);
     b.moCustoMensal = roundTwo(b.moCustoMensal);
-    b.lucroMensal = roundTwo(b.clienteMensal - b.efetivoMensal);
+    b.lucroMensal = roundTwo(b.moOrcadaMensal - b.moPrevistaMensal);
 
     accCliente += b.clienteMensal;
     accEfetivo += b.efetivoMensal;
     accOrcada += b.moOrcadaMensal;
+    accMatOrcado += b.matOrcadoMensal;
     accPrevista += b.moPrevistaMensal;
+    accMatEfetivo += b.matEfetivoMensal;
     accPaga += b.moPagaMensal;
     accCusto += b.moCustoMensal;
     accMeta += b.metaMensal;
@@ -1091,10 +1090,12 @@ export function computeProjectViability(project: ObraProject): ProjectViabilityA
     b.clienteAcum = roundTwo(accCliente);
     b.efetivoAcum = roundTwo(accEfetivo);
     b.moOrcadaAcum = roundTwo(accOrcada);
+    b.matOrcadoAcum = roundTwo(accMatOrcado);
     b.moPrevistaAcum = roundTwo(accPrevista);
+    b.matEfetivoAcum = roundTwo(accMatEfetivo);
     b.moPagaAcum = roundTwo(accPaga);
     b.moCustoAcum = roundTwo(accCusto);
-    b.lucroAcum = roundTwo(accCliente - accEfetivo);
+    b.lucroAcum = roundTwo(accOrcada - accPrevista);
     b.metaAcum = roundTwo(accMeta);
   });
 
@@ -1130,6 +1131,9 @@ export function computeProjectViability(project: ObraProject): ProjectViabilityA
     custoTotalEtapasComPrejuizo,
     baseRestanteObra,
     diferencaEtapasVsPrevisto,
+    orcamentosAprovadosPropostas,
+    comprasAprovadasFuturas,
+    orcamentosAprovadosTotal,
     mesesObra,
     maoDeObraOrcadaBase,
     maoDeObraOrcadaTotal,
@@ -1219,6 +1223,9 @@ export function computeProjectLaborSummary(project: ObraProject): ProjectLaborSu
     custoTotalEtapasComPrejuizo: a.custoTotalEtapasComPrejuizo,
     baseRestanteObra: a.baseRestanteObra,
     diferencaEtapasVsPrevisto: a.diferencaEtapasVsPrevisto,
+    orcamentosAprovadosPropostas: a.orcamentosAprovadosPropostas,
+    comprasAprovadasFuturas: a.comprasAprovadasFuturas,
+    orcamentosAprovadosTotal: a.orcamentosAprovadosTotal,
     mesesObra: a.mesesObra,
     maoDeObraOrcadaBase: a.maoDeObraOrcadaBase,
     maoDeObraOrcadaTotal: a.maoDeObraOrcadaTotal,
@@ -1371,6 +1378,9 @@ export interface ProjectFinancialSummary {
   custoTotalEtapasComPrejuizo: number;
   baseRestanteObra: number;
   diferencaEtapasVsPrevisto: number;
+  orcamentosAprovadosPropostas: number;
+  comprasAprovadasFuturas: number;
+  orcamentosAprovadosTotal: number;
   custoTotalMaoDeObra: number;
   custoTotalMateriais: number;
   outrosCustosObra: number;
@@ -1389,6 +1399,8 @@ export interface ProjectFinancialSummary {
   desvioPagoPct: number;
   desvioLancadoPct: number;
   aportesRecebidos: number;
+  aportesLancadosRecebidos: number;
+  aportesRecebidosIsManual: boolean;
   aportesEmAberto: number;
   totalAportes: number;
   caixaLiquido: number;
@@ -1597,14 +1609,29 @@ export function computeProjectFinancialSummary(project: ObraProject): ProjectFin
   const totalEmAberto = roundTwo(totalPrevisto + totalAtrasado);
   const totalLancado = roundTwo(totalPago + totalEmAberto);
 
-  aportesRecebidos = roundTwo(aportesRecebidos);
+  const aportesLancadosRecebidos = roundTwo(aportesRecebidos);
+  const aportesRecebidosIsManual =
+    typeof project.aportesRecebidosManual === 'number' &&
+    Number.isFinite(project.aportesRecebidosManual);
+  aportesRecebidos = aportesRecebidosIsManual
+    ? roundTwo(Math.max(0, project.aportesRecebidosManual as number))
+    : aportesLancadosRecebidos;
   aportesEmAberto = roundTwo(aportesEmAberto);
   const totalAportes = roundTwo(aportesRecebidos + aportesEmAberto);
   const caixaLiquido = roundTwo(aportesRecebidos - totalPago);
 
   const custoTotalDaObra = viability.custoTotalDaObra;
   const baseRestanteObra = viability.baseRestanteObra;
-  const valorRestanteObra = roundTwo(baseRestanteObra - totalPago);
+  const orcamentosAprovadosTotal = viability.orcamentosAprovadosTotal;
+  const custosRestanteParaTermino = roundTwo(
+    viability.custoTotalMaoDeObra +
+      viability.custoTotalMateriais +
+      viability.prejuizoPerdasTotal +
+      orcamentosAprovadosTotal
+  );
+  const valorRestanteObra = roundTwo(
+    viability.custoTotalPrevisto - custosRestanteParaTermino
+  );
   const saldoOrcamentoLancado = roundTwo(baseRestanteObra - totalLancado);
   const pctPago =
     custoTotalDaObra > 0 ? roundTwo((totalPago / custoTotalDaObra) * 100) : 0;
@@ -1929,6 +1956,9 @@ export function computeProjectFinancialSummary(project: ObraProject): ProjectFin
     custoTotalEtapasComPrejuizo: viability.custoTotalEtapasComPrejuizo,
     baseRestanteObra: viability.baseRestanteObra,
     diferencaEtapasVsPrevisto: viability.diferencaEtapasVsPrevisto,
+    orcamentosAprovadosPropostas: viability.orcamentosAprovadosPropostas,
+    comprasAprovadasFuturas: viability.comprasAprovadasFuturas,
+    orcamentosAprovadosTotal: viability.orcamentosAprovadosTotal,
     custoTotalMaoDeObra: viability.custoTotalMaoDeObra,
     custoTotalMateriais: viability.custoTotalMateriais,
     outrosCustosObra: viability.outrosCustosObra,
@@ -1947,6 +1977,8 @@ export function computeProjectFinancialSummary(project: ObraProject): ProjectFin
     desvioPagoPct,
     desvioLancadoPct,
     aportesRecebidos,
+    aportesLancadosRecebidos,
+    aportesRecebidosIsManual,
     aportesEmAberto,
     totalAportes,
     caixaLiquido,
@@ -2093,6 +2125,159 @@ export function computePropertyMetricsSummary(
   };
 }
 
+export interface LivePropertyMetricsPreview {
+  area: number;
+  total: number;
+  prejuizoManual: number;
+  prejuizoTotal: number;
+  custoTotal: number;
+  custoTotalEfetivo: number;
+  restanteParaTermino: number;
+  m2: number;
+  moM2: number;
+  moTotal: number;
+  custoEfetivoMoGestor: number;
+  lucroPrevistoMo: number;
+  margemLucroMoPct: number;
+  custoTotalPorM2: number;
+  custoTotalEfetivoPorM2: number;
+  valorPagoPorM2: number;
+  valorLancadoPorM2: number;
+  valorRestantePorM2: number;
+  moPagaPorM2: number;
+  matPrevistoPorM2: number;
+  matPagoPorM2: number;
+}
+
+export function computeLivePropertyMetricsPreview(
+  finSummary: ProjectFinancialSummary,
+  propMetrics: PropertyMetricsSummary,
+  custoEfetivoMoGestor: number,
+  editingField: PropertyEditableField | null,
+  draftValue: string
+): LivePropertyMetricsPreview {
+  const {
+    metragemImovel,
+    valorTotalPrevistoImovel,
+    custosAdicionais,
+    prejuizoPerdasTotal,
+    totalPrejuizo,
+    custoTotalDaObra,
+    custoTotalEfetivo,
+    valorPorM2Acabado,
+    valorM2MoContrato,
+    maoDeObraContratoTotal,
+  } = propMetrics;
+
+  const computeRestante = (basePrevisto: number, moTotalVal: number) =>
+    roundTwo(
+      basePrevisto -
+        (moTotalVal +
+          finSummary.custoTotalMateriais +
+          prejuizoPerdasTotal +
+          finSummary.orcamentosAprovadosTotal)
+    );
+
+  if (!editingField) {
+    const lucroPrevistoMo = roundTwo(maoDeObraContratoTotal - custoEfetivoMoGestor);
+    return {
+      area: metragemImovel,
+      total: valorTotalPrevistoImovel,
+      prejuizoManual: custosAdicionais,
+      prejuizoTotal: totalPrejuizo,
+      custoTotal: custoTotalDaObra,
+      custoTotalEfetivo,
+      restanteParaTermino: finSummary.valorRestanteObra,
+      m2: valorPorM2Acabado,
+      moM2: valorM2MoContrato,
+      moTotal: maoDeObraContratoTotal,
+      custoEfetivoMoGestor,
+      lucroPrevistoMo,
+      margemLucroMoPct:
+        maoDeObraContratoTotal > 0
+          ? roundTwo((lucroPrevistoMo / maoDeObraContratoTotal) * 100)
+          : 0,
+      custoTotalPorM2: propMetrics.custoTotalPorM2,
+      custoTotalEfetivoPorM2: propMetrics.custoTotalEfetivoPorM2,
+      valorPagoPorM2: propMetrics.valorPagoPorM2,
+      valorLancadoPorM2: propMetrics.valorLancadoPorM2,
+      valorRestantePorM2: propMetrics.valorRestantePorM2,
+      moPagaPorM2: propMetrics.moPagaPorM2,
+      matPrevistoPorM2: propMetrics.matPrevistoPorM2,
+      matPagoPorM2: propMetrics.matPagoPorM2,
+    };
+  }
+
+  const parsed = roundTwo(parseFlexibleDecimal(draftValue));
+  let nextArea = metragemImovel;
+  let nextTotal = valorTotalPrevistoImovel;
+  let nextPrejuizoManual = custosAdicionais;
+  let nextM2 = valorPorM2Acabado;
+  let nextMoM2 = valorM2MoContrato;
+  let nextMoTotal = maoDeObraContratoTotal;
+
+  if (editingField === 'prejuizo') {
+    nextPrejuizoManual = parsed;
+  } else if (editingField === 'area') {
+    nextArea = parsed;
+    nextTotal =
+      valorTotalPrevistoImovel > 0
+        ? valorTotalPrevistoImovel
+        : nextArea > 0 && valorPorM2Acabado > 0
+          ? roundTwo(nextArea * valorPorM2Acabado)
+          : 0;
+    nextM2 = nextArea > 0 ? roundTwo(nextTotal / nextArea) : valorPorM2Acabado;
+    nextMoTotal =
+      maoDeObraContratoTotal > 0
+        ? maoDeObraContratoTotal
+        : nextArea > 0 && valorM2MoContrato > 0
+          ? roundTwo(nextArea * valorM2MoContrato)
+          : 0;
+    nextMoM2 = nextArea > 0 ? roundTwo(nextMoTotal / nextArea) : valorM2MoContrato;
+  } else if (editingField === 'total') {
+    nextTotal = parsed;
+    nextM2 = nextArea > 0 ? roundTwo(nextTotal / nextArea) : valorPorM2Acabado;
+  } else if (editingField === 'm2') {
+    nextM2 = parsed;
+    nextTotal = nextArea > 0 ? roundTwo(nextArea * nextM2) : valorTotalPrevistoImovel;
+  } else {
+    nextMoM2 = parsed;
+    nextMoTotal = nextArea > 0 ? roundTwo(nextArea * nextMoM2) : maoDeObraContratoTotal;
+  }
+
+  const nextPrejuizoTotal = roundTwo(prejuizoPerdasTotal + nextPrejuizoManual);
+  const nextCustoTotal = roundTwo(nextTotal + nextPrejuizoTotal);
+  const nextCustoTotalEfetivo = roundTwo(
+    nextMoTotal + finSummary.custoTotalMateriais + nextPrejuizoTotal
+  );
+  const nextValorRestanteObra = computeRestante(nextTotal, nextMoTotal);
+  const lucroPrevistoMo = roundTwo(nextMoTotal - custoEfetivoMoGestor);
+
+  return {
+    area: nextArea,
+    total: nextTotal,
+    prejuizoManual: nextPrejuizoManual,
+    prejuizoTotal: nextPrejuizoTotal,
+    custoTotal: nextCustoTotal,
+    custoTotalEfetivo: nextCustoTotalEfetivo,
+    restanteParaTermino: nextValorRestanteObra,
+    m2: nextM2,
+    moM2: nextMoM2,
+    moTotal: nextMoTotal,
+    custoEfetivoMoGestor,
+    lucroPrevistoMo,
+    margemLucroMoPct: nextMoTotal > 0 ? roundTwo((lucroPrevistoMo / nextMoTotal) * 100) : 0,
+    custoTotalPorM2: nextArea > 0 ? roundTwo(nextCustoTotal / nextArea) : 0,
+    custoTotalEfetivoPorM2: nextArea > 0 ? roundTwo(nextCustoTotalEfetivo / nextArea) : 0,
+    valorPagoPorM2: nextArea > 0 ? roundTwo(finSummary.totalPago / nextArea) : 0,
+    valorLancadoPorM2: nextArea > 0 ? roundTwo(finSummary.totalLancado / nextArea) : 0,
+    valorRestantePorM2: nextArea > 0 ? roundTwo(nextValorRestanteObra / nextArea) : 0,
+    moPagaPorM2: nextArea > 0 ? roundTwo(finSummary.maoDeObraPagaFin / nextArea) : 0,
+    matPrevistoPorM2: nextArea > 0 ? roundTwo(finSummary.custoTotalMateriais / nextArea) : 0,
+    matPagoPorM2: nextArea > 0 ? roundTwo(finSummary.materialPagoFin / nextArea) : 0,
+  };
+}
+
 export function buildProjectPatchFromPropertyField(
   project: ObraProject,
   finSummary: ProjectFinancialSummary,
@@ -2154,6 +2339,18 @@ export function buildProjectPatchFromPropertyField(
     return {
       orcamentoTotalPrevisto: nextTotal,
       valorPorM2Previsto: nextM2,
+      ...(maoDeObraContratoTotal > 0
+        ? {
+            percentualMaoDeObra:
+              nextTotal > 0 ? roundTwo((maoDeObraContratoTotal / nextTotal) * 100) : 0,
+          }
+        : {}),
+      ...(finSummary.custoTotalMateriais > 0
+        ? {
+            percentualMateriais:
+              nextTotal > 0 ? roundTwo((finSummary.custoTotalMateriais / nextTotal) * 100) : 0,
+          }
+        : {}),
     };
   }
 
@@ -2164,6 +2361,18 @@ export function buildProjectPatchFromPropertyField(
       return {
         orcamentoTotalPrevisto: nextTotal,
         valorPorM2Previsto: nextM2,
+        ...(maoDeObraContratoTotal > 0
+          ? {
+              percentualMaoDeObra:
+                nextTotal > 0 ? roundTwo((maoDeObraContratoTotal / nextTotal) * 100) : 0,
+            }
+          : {}),
+        ...(finSummary.custoTotalMateriais > 0
+          ? {
+              percentualMateriais:
+                nextTotal > 0 ? roundTwo((finSummary.custoTotalMateriais / nextTotal) * 100) : 0,
+            }
+          : {}),
       };
     }
     return {
@@ -2174,7 +2383,10 @@ export function buildProjectPatchFromPropertyField(
   const nextMoM2 = parsed;
   if (metragemImovel > 0) {
     const nextMoTotal = roundTwo(metragemImovel * nextMoM2);
-    const hasStageMo = project.etapas.some((e) => (e.valorMaoDeObra || 0) > 0);
+    const explicitMoMap = project.viabilidadeConfig?.maoDeObraEtapaOrcada || {};
+    const hasStageMo = project.etapas.some(
+      (e) => (e.valorMaoDeObra || 0) > 0 || (explicitMoMap[e.id] || 0) > 0
+    );
     const refPrevisto = valorTotalPrevistoImovel;
     const pct = refPrevisto > 0 ? roundTwo((nextMoTotal / refPrevisto) * 100) : 0;
 

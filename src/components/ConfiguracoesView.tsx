@@ -46,6 +46,7 @@ import { DeviceProfile, getDeviceLabel } from '../hooks/useDeviceProfile';
 import { SupabaseCloudStatus } from '../store/useObraStore';
 import { SUPABASE_SCHEMA_SQL, SupabaseHealthResult, SupabaseSyncResult } from '../lib/supabaseRepository';
 import { computeProjectLaborSummary } from '../utils/viability';
+import { PWAInstallButton } from './PWAInstallBanner';
 
 interface ConfiguracoesViewProps {
   project: ObraProject;
@@ -111,9 +112,9 @@ const COLOR_OPTIONS: { id: AccentColor; label: string; hex: string }[] = [
 const FONT_OPTIONS: { id: FontOption; label: string; sample: string; familyCss: string }[] = [
   {
     id: 'jakarta',
-    label: 'Plus Jakarta Sans',
-    sample: 'Padrão SaaS · Engenharia moderna',
-    familyCss: '"Plus Jakarta Sans", "DM Sans", sans-serif',
+    label: 'Bricolage + Jakarta',
+    sample: 'Padrão Dinâmico · Arquitetura e alto contraste',
+    familyCss: '"Bricolage Grotesque", "Plus Jakarta Sans", sans-serif',
   },
   {
     id: 'inter',
@@ -1459,7 +1460,7 @@ export const ConfiguracoesView: React.FC<ConfiguracoesViewProps> = ({
               </div>
               <div>
                 <label className="mb-1 block text-xs font-medium text-slate-700">
-                  Prejuízo Extra / Ajuste (R$)
+                  Imposto/INSS (+ Ajuste R$)
                 </label>
                 <input
                   type="number"
@@ -1795,20 +1796,23 @@ export const ConfiguracoesView: React.FC<ConfiguracoesViewProps> = ({
             </div>
           </div>
 
-          <div className="inline-flex items-center gap-2 rounded-lg border border-slate-200 bg-slate-50 px-3 py-1.5 text-xs text-slate-700 self-start sm:self-auto">
-            {deviceProfile.deviceType === 'mobile' ? (
-              <Smartphone className="h-3.5 w-3.5 text-blue-700 shrink-0" />
-            ) : deviceProfile.deviceType === 'tablet' ? (
-              <Tablet className="h-3.5 w-3.5 text-blue-700 shrink-0" />
-            ) : (
-              <Monitor className="h-3.5 w-3.5 text-blue-700 shrink-0" />
-            )}
-            <span>
-              Detectado: <strong className="font-semibold text-slate-900">{getDeviceLabel(deviceProfile.deviceType, lang)}</strong>
-              <span className="font-mono text-[11px] text-slate-500 ml-1.5 tabular-nums">
-                ({deviceProfile.width}×{deviceProfile.height})
+          <div className="flex flex-wrap items-center gap-2 self-start sm:self-auto">
+            <div className="inline-flex items-center gap-2 rounded-lg border border-slate-200 bg-slate-50 px-3 py-1.5 text-xs text-slate-700">
+              {deviceProfile.deviceType === 'mobile' ? (
+                <Smartphone className="h-3.5 w-3.5 text-blue-700 shrink-0" />
+              ) : deviceProfile.deviceType === 'tablet' ? (
+                <Tablet className="h-3.5 w-3.5 text-blue-700 shrink-0" />
+              ) : (
+                <Monitor className="h-3.5 w-3.5 text-blue-700 shrink-0" />
+              )}
+              <span>
+                Detectado: <strong className="font-semibold text-slate-900">{getDeviceLabel(deviceProfile.deviceType, lang)}</strong>
+                <span className="font-mono text-[11px] text-slate-500 ml-1.5 tabular-nums">
+                  ({deviceProfile.width}×{deviceProfile.height})
+                </span>
               </span>
-            </span>
+            </div>
+            <PWAInstallButton variant="card" />
           </div>
         </div>
 

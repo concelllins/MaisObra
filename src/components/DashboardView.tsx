@@ -19,8 +19,10 @@ import { CriticalAlert, ObraProject, TabId, UserRole } from '../types';
 import { formatCurrency, formatDateBR, formatNumber } from '../utils/format';
 import {
   buildProjectPatchFromPropertyField,
+  computeLivePropertyMetricsPreview,
   computePhysicalProgress,
   computeProjectFinancialSummary,
+  computeProjectViability,
   computePropertyMetricsSummary,
   parseFlexibleDecimal,
   PropertyEditableField,
@@ -189,147 +191,19 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
     valorM2MoContrato,
   } = propMetrics;
 
-  const previewValues = useMemo(() => {
-    const computeRestante = (basePrevisto: number, prejuizoVal: number) =>
-      roundTwo(
-        (finSummary.todasEtapasOrcadas ? finSummary.sumEtapasOrcado : basePrevisto) +
-          prejuizoVal -
-          finSummary.totalPago
-      );
+  const viability = useMemo(() => computeProjectViability(project), [project]);
 
-    if (!editingField) {
-      return {
-        area: metragemImovel,
-        total: valorTotalPrevistoImovel,
-        prejuizoManual: custosAdicionais,
-        prejuizoTotal: totalPrejuizo,
-        custoTotal: custoTotalDaObra,
-        custoTotalEfetivo,
-        restanteParaTermino: finSummary.valorRestanteObra,
-        m2: valorPorM2Acabado,
-        moM2: valorM2MoContrato,
-        moTotal: maoDeObraContratoTotal,
-      };
-    }
-    const parsed = roundTwo(parseFlexibleDecimal(draftValue));
-    if (editingField === 'prejuizo') {
-      const nextPrejuizoTotal = roundTwo(prejuizoPerdasTotal + parsed);
-      return {
-        area: metragemImovel,
-        total: valorTotalPrevistoImovel,
-        prejuizoManual: parsed,
-        prejuizoTotal: nextPrejuizoTotal,
-        custoTotal: roundTwo(valorTotalPrevistoImovel + nextPrejuizoTotal),
-        custoTotalEfetivo: roundTwo(
-          maoDeObraContratoTotal + finSummary.custoTotalMateriais + nextPrejuizoTotal
-        ),
-        restanteParaTermino: computeRestante(valorTotalPrevistoImovel, nextPrejuizoTotal),
-        m2: valorPorM2Acabado,
-        moM2: valorM2MoContrato,
-        moTotal: maoDeObraContratoTotal,
-      };
-    }
-    if (editingField === 'area') {
-      const nextArea = parsed;
-      const nextTotal =
-        valorTotalPrevistoImovel > 0
-          ? valorTotalPrevistoImovel
-          : nextArea > 0 && valorPorM2Acabado > 0
-            ? roundTwo(nextArea * valorPorM2Acabado)
-            : 0;
-      const nextM2 = nextArea > 0 ? roundTwo(nextTotal / nextArea) : valorPorM2Acabado;
-      const nextMoTotal =
-        maoDeObraContratoTotal > 0
-          ? maoDeObraContratoTotal
-          : nextArea > 0 && valorM2MoContrato > 0
-            ? roundTwo(nextArea * valorM2MoContrato)
-            : 0;
-      const nextMoM2 = nextArea > 0 ? roundTwo(nextMoTotal / nextArea) : valorM2MoContrato;
-      return {
-        area: nextArea,
-        total: nextTotal,
-        prejuizoManual: custosAdicionais,
-        prejuizoTotal: totalPrejuizo,
-        custoTotal: roundTwo(nextTotal + totalPrejuizo),
-        custoTotalEfetivo: roundTwo(
-          nextMoTotal + finSummary.custoTotalMateriais + totalPrejuizo
-        ),
-        restanteParaTermino: computeRestante(nextTotal, totalPrejuizo),
-        m2: nextM2,
-        moM2: nextMoM2,
-        moTotal: nextMoTotal,
-      };
-    }
-    if (editingField === 'total') {
-      const nextTotal = parsed;
-      const nextM2 =
-        metragemImovel > 0 ? roundTwo(nextTotal / metragemImovel) : valorPorM2Acabado;
-      return {
-        area: metragemImovel,
-        total: nextTotal,
-        prejuizoManual: custosAdicionais,
-        prejuizoTotal: totalPrejuizo,
-        custoTotal: roundTwo(nextTotal + totalPrejuizo),
-        custoTotalEfetivo,
-        restanteParaTermino: computeRestante(nextTotal, totalPrejuizo),
-        m2: nextM2,
-        moM2: valorM2MoContrato,
-        moTotal: maoDeObraContratoTotal,
-      };
-    }
-    if (editingField === 'm2') {
-      const nextM2 = parsed;
-      const nextTotal =
-        metragemImovel > 0 ? roundTwo(metragemImovel * nextM2) : valorTotalPrevistoImovel;
-      return {
-        area: metragemImovel,
-        total: nextTotal,
-        prejuizoManual: custosAdicionais,
-        prejuizoTotal: totalPrejuizo,
-        custoTotal: roundTwo(nextTotal + totalPrejuizo),
-        custoTotalEfetivo,
-        restanteParaTermino: computeRestante(nextTotal, totalPrejuizo),
-        m2: nextM2,
-        moM2: valorM2MoContrato,
-        moTotal: maoDeObraContratoTotal,
-      };
-    }
-    const nextMoM2 = parsed;
-    const nextMoTotal =
-      metragemImovel > 0 ? roundTwo(metragemImovel * nextMoM2) : maoDeObraContratoTotal;
-    return {
-      area: metragemImovel,
-      total: valorTotalPrevistoImovel,
-      prejuizoManual: custosAdicionais,
-      prejuizoTotal: totalPrejuizo,
-      custoTotal: custoTotalDaObra,
-      custoTotalEfetivo: roundTwo(
-        nextMoTotal + finSummary.custoTotalMateriais + totalPrejuizo
+  const previewValues = useMemo(
+    () =>
+      computeLivePropertyMetricsPreview(
+        finSummary,
+        propMetrics,
+        viability.custoEfetivoMaoDeObra,
+        editingField,
+        draftValue
       ),
-      restanteParaTermino: finSummary.valorRestanteObra,
-      m2: valorPorM2Acabado,
-      moM2: nextMoM2,
-      moTotal: nextMoTotal,
-    };
-  }, [
-    editingField,
-    draftValue,
-    metragemImovel,
-    valorTotalPrevistoImovel,
-    custosAdicionais,
-    prejuizoPerdasTotal,
-    totalPrejuizo,
-    custoTotalDaObra,
-    custoTotalEfetivo,
-    finSummary.custoTotalMateriais,
-    finSummary.todasEtapasOrcadas,
-    finSummary.sumEtapasOrcado,
-    finSummary.totalPago,
-    finSummary.valorRestanteObra,
-    valorPorM2Acabado,
-    valorM2MoContrato,
-    maoDeObraContratoTotal,
-  ]);
+    [finSummary, propMetrics, viability.custoEfetivoMaoDeObra, editingField, draftValue]
+  );
 
   const startEditingField = (field: PropertyEditableField) => {
     cancelEditRef.current = false;
@@ -607,7 +481,7 @@ Atualizado em ${formatDateBR(new Date().toISOString())}`;
       {/* Project Header Banner */}
       <section id="sec-dash-resumo" className="overflow-hidden rounded-2xl border border-slate-200 bg-white scroll-mt-20">
         <div className="grid grid-cols-1 lg:grid-cols-12 items-stretch">
-          <div className="relative min-h-[236px] lg:h-auto lg:col-span-4 bg-slate-900">
+          <div className="relative min-h-[256px] lg:h-auto lg:col-span-4 bg-slate-950">
             <input
               ref={coverInputRef}
               type="file"
@@ -625,22 +499,22 @@ Atualizado em ${formatDateBR(new Date().toISOString())}`;
                 className="h-full w-full object-cover"
               />
             ) : (
-              <div className="flex h-full w-full flex-col items-center justify-center bg-slate-100 p-6 text-slate-400">
-                <Ruler className="h-8 w-8 mb-2" />
-                <span className="text-xs font-medium text-slate-500">{project.nome}</span>
+              <div className="flex h-full w-full flex-col items-center justify-center bg-slate-900 p-6 text-slate-300">
+                <Ruler className="h-8 w-8 mb-2 text-blue-400" />
+                <span className="text-xs font-semibold text-slate-200">{project.nome}</span>
               </div>
             )}
-            <div className="absolute inset-0 bg-gradient-to-t from-slate-950/90 via-slate-950/40 to-transparent" />
+            <div className="absolute inset-0 bg-gradient-to-t from-slate-950/95 via-slate-950/45 to-slate-950/15" />
             <div className="absolute bottom-4 left-4 right-4 text-white space-y-2.5">
               <div>
-                <p className="text-[11px] font-medium text-slate-300">
+                <p className="text-[11px] font-bold uppercase tracking-wider text-blue-300">
                   {activeRole === 'gestor'
                     ? 'Portal do Gestor'
                     : activeRole === 'construtor'
                       ? 'Portal do Construtor'
                       : 'Portal do Cliente'}
                 </p>
-                <p className="text-sm font-semibold truncate">{project.nome}</p>
+                <p className="font-display text-base font-bold truncate text-white">{project.nome}</p>
               </div>
 
               <div className="flex flex-wrap items-center gap-2">
@@ -648,7 +522,7 @@ Atualizado em ${formatDateBR(new Date().toISOString())}`;
                   <button
                     type="button"
                     onClick={() => coverInputRef.current?.click()}
-                    className="inline-flex items-center gap-1.5 rounded-lg bg-white/95 px-3 py-1.5 text-xs font-semibold text-slate-900 shadow-sm transition-colors hover:bg-white whitespace-nowrap shrink-0"
+                    className="inline-flex items-center gap-1.5 rounded-lg bg-white px-3 py-1.5 text-xs font-bold text-slate-900 shadow-sm transition-colors hover:bg-slate-100 whitespace-nowrap shrink-0"
                   >
                     <Camera className="h-3.5 w-3.5 text-blue-700" />
                     Alterar foto
@@ -657,7 +531,7 @@ Atualizado em ${formatDateBR(new Date().toISOString())}`;
                 <button
                   type="button"
                   onClick={onOpenGallery}
-                  className="inline-flex items-center gap-1.5 rounded-lg border border-white/30 bg-slate-950/75 px-3 py-1.5 text-xs font-semibold text-white backdrop-blur-sm transition-colors hover:bg-slate-950 whitespace-nowrap shrink-0"
+                  className="inline-flex items-center gap-1.5 rounded-lg border border-white/35 bg-slate-950/80 px-3 py-1.5 text-xs font-semibold text-white backdrop-blur-sm transition-colors hover:bg-slate-950 whitespace-nowrap shrink-0"
                 >
                   <Images className="h-3.5 w-3.5" />
                   Galeria de fotos ({(project.galeriaFotos || []).length})
@@ -668,16 +542,16 @@ Atualizado em ${formatDateBR(new Date().toISOString())}`;
 
           <div className="flex flex-col justify-between p-6 lg:col-span-8">
             <div className="flex flex-col gap-4 sm:flex-row sm:items-start sm:justify-between">
-              <div className="space-y-1">
-                <h1 className="font-display text-xl sm:text-2xl font-bold tracking-tight text-slate-900 text-balance">
+              <div className="space-y-1.5">
+                <h1 className="font-display text-2xl sm:text-[28px] font-extrabold tracking-tight text-slate-900 text-balance leading-tight">
                   {project.nome}
                 </h1>
-                <div className="flex flex-wrap items-center gap-x-2 gap-y-1 text-xs text-slate-500">
+                <div className="flex flex-wrap items-center gap-x-2.5 gap-y-1 text-xs font-medium text-slate-600">
                   <span>{project.endereco || 'Endereço não informado'}</span>
-                  <span aria-hidden="true">·</span>
-                  <span>Cliente: {project.clienteNome || 'A definir'}</span>
-                  <span aria-hidden="true">·</span>
-                  <span className="tabular-nums">
+                  <span aria-hidden="true" className="text-slate-400">·</span>
+                  <span>Cliente: <strong className="text-slate-900">{project.clienteNome || 'A definir'}</strong></span>
+                  <span aria-hidden="true" className="text-slate-400">·</span>
+                  <span className="tabular-nums font-mono text-[11px] font-semibold text-slate-700">
                     Prazo: {formatDateBR(project.dataInicio)} – {formatDateBR(project.dataPrevisaoFim)}
                   </span>
                 </div>
@@ -687,7 +561,7 @@ Atualizado em ${formatDateBR(new Date().toISOString())}`;
                 <button
                   type="button"
                   onClick={() => onOpenWhatsApp(summaryWhatsAppMessage)}
-                  className="inline-flex items-center gap-1.5 rounded-lg border border-emerald-200 bg-emerald-50 px-3.5 py-2 text-xs font-semibold text-emerald-800 transition-colors hover:bg-emerald-100 whitespace-nowrap shrink-0"
+                  className="inline-flex items-center gap-1.5 rounded-xl border border-emerald-300 bg-emerald-50 px-3.5 py-2 text-xs font-bold text-emerald-800 transition-colors hover:bg-emerald-100 whitespace-nowrap shrink-0"
                 >
                   <MessageCircle className="h-3.5 w-3.5" />
                   Enviar resumo WhatsApp
@@ -696,7 +570,7 @@ Atualizado em ${formatDateBR(new Date().toISOString())}`;
                   <button
                     type="button"
                     onClick={onEditProject}
-                    className="inline-flex items-center gap-1.5 rounded-lg border border-slate-200 bg-white px-3.5 py-2 text-xs font-medium text-slate-700 transition-colors hover:bg-slate-50 whitespace-nowrap shrink-0"
+                    className="inline-flex items-center gap-1.5 rounded-xl border border-slate-300 bg-white px-3.5 py-2 text-xs font-bold text-slate-800 transition-colors hover:bg-slate-50 whitespace-nowrap shrink-0"
                   >
                     <Edit3 className="h-3.5 w-3.5" />
                     Editar Obra
@@ -706,12 +580,12 @@ Atualizado em ${formatDateBR(new Date().toISOString())}`;
             </div>
 
             {needsInitialSetup ? (
-              <div className="mt-5 flex flex-col gap-3 rounded-lg border border-blue-200 bg-blue-50/70 p-4 sm:flex-row sm:items-center sm:justify-between">
+              <div className="mt-5 flex flex-col gap-3 rounded-xl border border-blue-200 bg-blue-50 p-4 sm:flex-row sm:items-center sm:justify-between">
                 <div>
-                  <p className="text-sm font-semibold text-slate-900">
+                  <p className="text-sm font-bold text-slate-900">
                     Aponte os valores e metragens iniciais da sua obra
                   </p>
-                  <p className="text-xs text-slate-600 mt-0.5">
+                  <p className="text-xs text-slate-700 mt-0.5">
                     Defina área prevista (m²), orçamento (R$) e cadastre suas etapas editáveis para os gráficos e indicadores calcularem em tempo real.
                   </p>
                 </div>
@@ -719,42 +593,50 @@ Atualizado em ${formatDateBR(new Date().toISOString())}`;
                   <button
                     type="button"
                     onClick={onEditProject}
-                    className="rounded-lg bg-blue-700 px-3.5 py-2 text-xs font-semibold text-white hover:bg-blue-800 whitespace-nowrap shrink-0"
+                    className="rounded-xl bg-blue-700 px-3.5 py-2 text-xs font-bold text-white hover:bg-blue-800 whitespace-nowrap shrink-0"
                   >
                     Informar Metragem e Orçamento
                   </button>
                   <button
                     type="button"
                     onClick={() => onNavigate('cronograma')}
-                    className="rounded-lg border border-blue-200 bg-white px-3.5 py-2 text-xs font-semibold text-blue-800 hover:bg-blue-50 whitespace-nowrap shrink-0"
+                    className="rounded-xl border border-blue-200 bg-white px-3.5 py-2 text-xs font-bold text-blue-800 hover:bg-blue-50 whitespace-nowrap shrink-0"
                   >
                     + Criar Etapas
                   </button>
                 </div>
               </div>
             ) : (
-              <div className="mt-5 grid grid-cols-2 gap-4 border-t border-slate-100 pt-4 sm:grid-cols-4">
-                <div>
-                  <span className="text-xs text-slate-500">Responsável Técnico</span>
-                  <p className="mt-0.5 text-sm font-medium text-slate-900 truncate">
+              <div className="mt-5 grid grid-cols-2 gap-3 pt-2 sm:grid-cols-4">
+                <div className="rounded-xl border border-slate-200 bg-slate-50 px-3.5 py-2.5">
+                  <span className="block text-[10px] font-semibold uppercase tracking-wider text-slate-500">
+                    Responsável Técnico
+                  </span>
+                  <p className="mt-1 text-xs font-bold text-slate-900 truncate">
                     {project.responsavelTecnico || 'Não informado'}
                   </p>
                 </div>
-                <div>
-                  <span className="text-xs text-slate-500">Área Prevista</span>
-                  <p className="mt-0.5 font-mono text-sm font-semibold text-slate-900 tabular-nums">
+                <div className="rounded-xl border border-slate-200 bg-slate-50 px-3.5 py-2.5">
+                  <span className="block text-[10px] font-semibold uppercase tracking-wider text-slate-500">
+                    Área Prevista
+                  </span>
+                  <p className="mt-1 font-mono text-sm font-bold text-slate-900 tabular-nums">
                     {formatNumber(metrics.metragensM2Prev)} m²
                   </p>
                 </div>
-                <div>
-                  <span className="text-xs text-slate-500">Etapas Ativas</span>
-                  <p className="mt-0.5 font-mono text-sm font-semibold text-slate-900 tabular-nums">
+                <div className="rounded-xl border border-slate-200 bg-slate-50 px-3.5 py-2.5">
+                  <span className="block text-[10px] font-semibold uppercase tracking-wider text-slate-500">
+                    Etapas Ativas
+                  </span>
+                  <p className="mt-1 font-mono text-sm font-bold text-slate-900 tabular-nums">
                     {project.etapas.length} etapas
                   </p>
                 </div>
-                <div>
-                  <span className="text-xs text-slate-500">Assinaturas Pendentes</span>
-                  <p className="mt-0.5 font-mono text-sm font-semibold text-slate-900 tabular-nums">
+                <div className="rounded-xl border border-slate-200 bg-slate-50 px-3.5 py-2.5">
+                  <span className="block text-[10px] font-semibold uppercase tracking-wider text-slate-500">
+                    Assinaturas Pendentes
+                  </span>
+                  <p className="mt-1 font-mono text-sm font-bold text-slate-900 tabular-nums">
                     {project.assinaturas.filter((a) => a.status === 'pendente').length} docs
                   </p>
                 </div>
@@ -766,30 +648,36 @@ Atualizado em ${formatDateBR(new Date().toISOString())}`;
 
       {/* 4-Column KPI Strip */}
       <section id="sec-dash-kpis" className="grid grid-cols-1 gap-4 sm:grid-cols-2 xl:grid-cols-4 scroll-mt-20">
-        <div className="rounded-2xl border border-slate-200 bg-white p-5">
-          <div className="flex items-center justify-between text-xs text-slate-500">
-            <span className="font-medium">Avanço Físico Total</span>
-            <TrendingUp className="h-4 w-4 text-blue-700" />
+        <div className="rounded-2xl border border-slate-200 bg-white p-5 transition-[transform,box-shadow,border-color] duration-150 hover:-translate-y-0.5 hover:border-slate-300 hover:shadow-md flex flex-col justify-between">
+          <div>
+            <div className="flex items-center justify-between text-xs text-slate-600">
+              <span className="font-semibold">Avanço Físico Total</span>
+              <span className="inline-flex h-8 w-8 items-center justify-center rounded-xl bg-blue-50 text-blue-700">
+                <TrendingUp className="h-4 w-4" />
+              </span>
+            </div>
+            <p className="mt-2 font-mono text-2xl sm:text-[28px] font-bold tracking-tight text-slate-900 tabular-nums">
+              {formatNumber(metrics.avancoFisico, 1)}%
+            </p>
+            <div className="mt-3 h-2 w-full overflow-hidden rounded-full bg-slate-100">
+              <div
+                className="h-full bg-blue-700 transition-all duration-300"
+                style={{ width: `${Math.min(100, metrics.avancoFisico)}%` }}
+              />
+            </div>
           </div>
-          <p className="mt-2.5 font-mono text-2xl sm:text-[26px] font-semibold tracking-tight text-slate-900 tabular-nums">
-            {formatNumber(metrics.avancoFisico, 1)}%
-          </p>
-          <div className="mt-3 h-1.5 w-full overflow-hidden rounded-full bg-slate-100">
-            <div
-              className="h-full bg-blue-700 transition-all duration-300"
-              style={{ width: `${Math.min(100, metrics.avancoFisico)}%` }}
-            />
-          </div>
-          <p className="mt-2.5 text-xs text-slate-500 tabular-nums">
+          <p className="mt-3 text-xs font-medium text-slate-600 tabular-nums">
             {project.etapas.filter((e) => e.status === 'concluida').length} de {project.etapas.length} etapas concluídas
           </p>
         </div>
 
-        <div className="rounded-2xl border border-slate-200 bg-white p-5 flex flex-col justify-between">
+        <div className="rounded-2xl border border-slate-200 bg-white p-5 transition-[transform,box-shadow,border-color] duration-150 hover:-translate-y-0.5 hover:border-slate-300 hover:shadow-md flex flex-col justify-between">
           <div>
-            <div className="flex items-center justify-between text-xs text-slate-500">
-              <span className="font-medium">Metragem do Imóvel</span>
-              <Ruler className="h-4 w-4 text-slate-600" />
+            <div className="flex items-center justify-between text-xs text-slate-600">
+              <span className="font-semibold">Metragem do Imóvel</span>
+              <span className="inline-flex h-8 w-8 items-center justify-center rounded-xl bg-slate-100 text-slate-700">
+                <Ruler className="h-4 w-4" />
+              </span>
             </div>
 
             {/* Metragem Editável */}
@@ -986,7 +874,7 @@ Atualizado em ${formatDateBR(new Date().toISOString())}`;
 
                 {previewValues.prejuizoTotal > 0 && (
                   <p className="text-[10px] text-red-700 tabular-nums">
-                    + Prejuízo ({formatCurrency(previewValues.prejuizoTotal)}) = {formatCurrency(previewValues.custoTotal)}
+                    + Imposto/Perdas ({formatCurrency(previewValues.prejuizoTotal)}) = {formatCurrency(previewValues.custoTotal)}
                   </p>
                 )}
               </div>
@@ -1017,23 +905,25 @@ Atualizado em ${formatDateBR(new Date().toISOString())}`;
         </div>
 
         {canSeeFinance ? (
-          <div className="rounded-2xl border border-slate-200 bg-white p-5 flex flex-col justify-between">
+          <div className="rounded-2xl border border-slate-200 bg-white p-5 transition-[transform,box-shadow,border-color] duration-150 hover:-translate-y-0.5 hover:border-slate-300 hover:shadow-md flex flex-col justify-between">
             <div>
-              <div className="flex items-center justify-between text-xs text-slate-500">
-                <span className="font-medium">Custo Total Efetivo</span>
+              <div className="flex items-center justify-between text-xs text-slate-600">
+                <span className="font-semibold">Custo Total Efetivo</span>
                 <span
-                  className={`text-xs font-medium tabular-nums ${
-                    metrics.valorRestanteObra < 0 ? 'text-red-600' : 'text-emerald-700'
+                  className={`rounded-md px-2 py-0.5 text-[11px] font-bold tabular-nums ${
+                    previewValues.restanteParaTermino < 0
+                      ? 'bg-red-50 text-red-700'
+                      : 'bg-emerald-50 text-emerald-700'
                   }`}
                 >
                   {formatNumber(metrics.pctPago, 1)}% pago
                 </span>
               </div>
-              <p className="mt-2.5 font-mono text-2xl sm:text-[26px] font-semibold tracking-tight text-slate-900 tabular-nums">
+              <p className="mt-2 font-mono text-2xl sm:text-[28px] font-bold tracking-tight text-slate-900 tabular-nums">
                 {formatCurrency(previewValues.custoTotalEfetivo)}
               </p>
               <p className="mt-1 text-xs font-medium text-slate-600">
-                Mão de Obra + Materiais + Prejuízo (etapas)
+                Mão de Obra + Materiais + Perdas + Imposto/INSS
               </p>
 
               <div className="mt-2.5 space-y-1 text-xs text-slate-500 tabular-nums">
@@ -1057,15 +947,23 @@ Atualizado em ${formatDateBR(new Date().toISOString())}`;
                     </span>
                   </div>
                 )}
+                {finSummary.orcamentosAprovadosTotal > 0 && (
+                  <div className="flex items-center justify-between gap-2">
+                    <span>Orçamentos aprovados (futuros):</span>
+                    <span className="font-medium text-amber-700">
+                      {formatCurrency(finSummary.orcamentosAprovadosTotal)}
+                    </span>
+                  </div>
+                )}
                 <div className="flex items-center justify-between gap-2">
-                  <span>Prejuízo extra (+):</span>
+                  <span>Imposto/INSS (+):</span>
                   {canEditStages ? (
                     <div className="flex items-center rounded border border-slate-200 bg-slate-50 px-2 py-0.5 focus-within:border-blue-600 focus-within:bg-white max-w-[140px]">
                       <span className="mr-1 font-mono text-[11px] text-slate-500">R$</span>
                       <input
                         type="text"
                         inputMode="decimal"
-                        aria-label="Prejuízo adicional da obra"
+                        aria-label="Imposto/INSS da obra"
                         value={
                           editingField === 'prejuizo'
                             ? draftValue
@@ -1097,7 +995,7 @@ Atualizado em ${formatDateBR(new Date().toISOString())}`;
 
                 <div className="border-t border-slate-100 pt-1.5 space-y-1">
                   <div className="flex items-center justify-between gap-2">
-                    <span>Custo Total (Previsto + Prejuízo):</span>
+                    <span>Custo Total (Previsto + Imposto/Perdas):</span>
                     <span className="font-semibold text-slate-900">
                       {formatCurrency(previewValues.custoTotal)}
                     </span>
@@ -1120,20 +1018,29 @@ Atualizado em ${formatDateBR(new Date().toISOString())}`;
                       {formatCurrency(previewValues.restanteParaTermino)}
                     </span>
                   </div>
-                  {finSummary.todasEtapasOrcadas &&
-                    Math.abs(finSummary.diferencaEtapasVsPrevisto) >= 0.01 && (
-                      <p className="text-[10px] text-blue-700">
-                        Base etapas ({finSummary.totalEtapasCount}/{finSummary.totalEtapasCount}):{' '}
-                        {formatCurrency(finSummary.sumEtapasOrcado)} (
-                        {finSummary.diferencaEtapasVsPrevisto > 0 ? '+' : ''}
-                        {formatCurrency(finSummary.diferencaEtapasVsPrevisto)} vs previsto)
-                      </p>
-                    )}
+                  <p className="text-[10px] text-slate-400">
+                    Previsto − (M.O. + Mat. + Perdas{finSummary.orcamentosAprovadosTotal > 0 ? ' + Orç. aprov.' : ''})
+                  </p>
                   {finSummary.outrosCustosObra > 0 && (
                     <p className="text-[10px] text-slate-400">
                       Outros custos ({formatCurrency(finSummary.outrosCustosObra)}) inclusos no Previsto
                     </p>
                   )}
+                  <div className="mt-1.5 border-t border-slate-100 pt-1.5 flex items-center justify-between gap-2">
+                    <span>Lucro Previsto M.O. (Viab.):</span>
+                    <button
+                      type="button"
+                      onClick={() => onNavigate('viabilidade')}
+                      className={`font-semibold hover:underline ${
+                        previewValues.lucroPrevistoMo >= 0 ? 'text-emerald-700' : 'text-red-600'
+                      }`}
+                    >
+                      {formatCurrency(previewValues.lucroPrevistoMo)} ({formatNumber(previewValues.margemLucroMoPct, 1)}%)
+                    </button>
+                  </div>
+                  <p className="text-[10px] text-slate-400">
+                    M.O. Orçada {formatCompactBRL(previewValues.moTotal)} − Efetivo Gestor {formatCompactBRL(viability.custoEfetivoMaoDeObra)}
+                  </p>
                 </div>
               </div>
             </div>
@@ -1146,43 +1053,49 @@ Atualizado em ${formatDateBR(new Date().toISOString())}`;
             </button>
           </div>
         ) : (
-          <div className="rounded-2xl border border-slate-200 bg-white p-5">
-            <div className="flex items-center justify-between text-xs text-slate-500">
-              <span className="font-medium">Registros no Diário (RDO)</span>
-              <ClipboardList className="h-4 w-4 text-slate-600" />
+          <div className="rounded-2xl border border-slate-200 bg-white p-5 transition-[transform,box-shadow,border-color] duration-150 hover:-translate-y-0.5 hover:border-slate-300 hover:shadow-md">
+            <div className="flex items-center justify-between text-xs text-slate-600">
+              <span className="font-semibold">Registros no Diário (RDO)</span>
+              <span className="inline-flex h-8 w-8 items-center justify-center rounded-xl bg-slate-100 text-slate-700">
+                <ClipboardList className="h-4 w-4" />
+              </span>
             </div>
-            <p className="mt-2.5 font-mono text-2xl sm:text-[26px] font-semibold tracking-tight text-slate-900 tabular-nums">
+            <p className="mt-2 font-mono text-2xl sm:text-[28px] font-bold tracking-tight text-slate-900 tabular-nums">
               {project.diarios.length} dias
             </p>
-            <p className="mt-3 text-xs text-slate-500">
-              Fotos em campo: <span className="font-medium text-slate-700 tabular-nums">{project.fotos.length}</span>
+            <p className="mt-3 text-xs text-slate-600">
+              Fotos em campo: <span className="font-semibold text-slate-900 tabular-nums">{project.fotos.length}</span>
             </p>
             <button
               type="button"
               onClick={() => onNavigate('diario')}
-              className="mt-2 inline-flex items-center gap-1 text-xs font-medium text-blue-700 hover:text-blue-800"
+              className="mt-2 inline-flex items-center gap-1 text-xs font-semibold text-blue-700 hover:text-blue-800"
             >
               Registrar diário de obra <ArrowUpRight className="h-3.5 w-3.5" />
             </button>
           </div>
         )}
 
-        <div className="rounded-2xl border border-slate-200 bg-white p-5">
-          <div className="flex items-center justify-between text-xs text-slate-500">
-            <span className="font-medium">Perdas & Estoque</span>
-            <Package className="h-4 w-4 text-amber-600" />
+        <div className="rounded-2xl border border-slate-200 bg-white p-5 transition-[transform,box-shadow,border-color] duration-150 hover:-translate-y-0.5 hover:border-slate-300 hover:shadow-md flex flex-col justify-between">
+          <div>
+            <div className="flex items-center justify-between text-xs text-slate-600">
+              <span className="font-semibold">Perdas & Estoque</span>
+              <span className="inline-flex h-8 w-8 items-center justify-center rounded-xl bg-amber-50 text-amber-700">
+                <Package className="h-4 w-4" />
+              </span>
+            </div>
+            <p className="mt-2 font-mono text-2xl sm:text-[28px] font-bold tracking-tight text-slate-900 tabular-nums">
+              {formatCurrency(metrics.totalPerdas)}
+            </p>
+            <p className="mt-3 text-xs text-slate-600 tabular-nums">
+              {project.perdas.length} ocorrências · Estoque:{' '}
+              <span className="font-bold text-slate-900">{formatCurrency(metrics.valorEstoque)}</span>
+            </p>
           </div>
-          <p className="mt-2.5 font-mono text-2xl sm:text-[26px] font-semibold tracking-tight text-slate-900 tabular-nums">
-            {formatCurrency(metrics.totalPerdas)}
-          </p>
-          <p className="mt-3 text-xs text-slate-500 tabular-nums">
-            {project.perdas.length} ocorrências · Estoque:{' '}
-            <span className="font-medium text-slate-700">{formatCurrency(metrics.valorEstoque)}</span>
-          </p>
           <button
             type="button"
             onClick={() => onNavigate('perdas')}
-            className="mt-2 inline-flex items-center gap-1 text-xs font-medium text-blue-700 hover:text-blue-800"
+            className="mt-2.5 inline-flex items-center gap-1 text-xs font-semibold text-blue-700 hover:text-blue-800"
           >
             Analisar perdas e retrabalhos <ArrowUpRight className="h-3.5 w-3.5" />
           </button>
@@ -1192,11 +1105,11 @@ Atualizado em ${formatDateBR(new Date().toISOString())}`;
       {/* Main Analytics + Critical Alerts Grid */}
       <section className="grid grid-cols-1 gap-6 lg:grid-cols-12">
         {/* Stage Performance X,Y Chart */}
-        <div id="sec-dash-chart" className="rounded-xl border border-slate-200 bg-white p-6 lg:col-span-7 flex flex-col justify-between scroll-mt-20">
+        <div id="sec-dash-chart" className="rounded-2xl border border-slate-200 bg-white p-6 lg:col-span-7 flex flex-col justify-between scroll-mt-20">
           <div className="border-b border-slate-100 pb-4 space-y-3">
             <div className="flex flex-wrap items-start justify-between gap-3">
               <div>
-                <h2 className="text-base font-semibold text-slate-900">
+                <h2 className="font-display text-lg font-bold text-slate-900">
                   Desempenho por Etapa (Gráfico X, Y)
                 </h2>
                 <p className="text-xs text-slate-500">
@@ -1644,17 +1557,17 @@ Atualizado em ${formatDateBR(new Date().toISOString())}`;
 
         {/* Critical Push Alerts & Quick Shortcuts */}
         <div className="space-y-6 lg:col-span-5">
-          <div id="sec-dash-alerts" className="rounded-xl border border-slate-200 bg-white p-6 scroll-mt-20">
+          <div id="sec-dash-alerts" className="rounded-2xl border border-slate-200 bg-white p-6 scroll-mt-20">
             <div className="flex items-center justify-between border-b border-slate-100 pb-4">
               <div>
-                <h2 className="text-base font-semibold text-slate-900">
+                <h2 className="font-display text-lg font-bold text-slate-900">
                   Atualizações Críticas (Push)
                 </h2>
-                <p className="text-xs text-slate-500">
+                <p className="text-xs text-slate-600">
                   Monitoramento automático de prazos, estoque e orçamento
                 </p>
               </div>
-              <span className="font-mono text-xs font-semibold text-slate-700 tabular-nums">
+              <span className="rounded-lg border border-slate-200 bg-slate-50 px-2.5 py-1 font-mono text-xs font-bold text-slate-800 tabular-nums">
                 {alerts.length} alertas
               </span>
             </div>
@@ -1663,8 +1576,8 @@ Atualizado em ${formatDateBR(new Date().toISOString())}`;
               <div className="flex items-center gap-3 py-8 text-slate-600">
                 <CheckCircle2 className="h-5 w-5 text-emerald-600 shrink-0" />
                 <div>
-                  <p className="text-sm font-medium text-slate-800">Tudo sob controle no momento</p>
-                  <p className="text-xs text-slate-500">
+                  <p className="text-sm font-semibold text-slate-900">Tudo sob controle no momento</p>
+                  <p className="text-xs text-slate-600">
                     Alertas automáticos surgirão aqui se houver atrasos, estoque mínimo ou desvios de custo.
                   </p>
                 </div>
@@ -1676,7 +1589,7 @@ Atualizado em ${formatDateBR(new Date().toISOString())}`;
                     key={alert.id}
                     type="button"
                     onClick={() => onNavigate(alert.modulo)}
-                    className="flex w-full items-start gap-3 py-3 text-left transition-colors hover:bg-slate-50 rounded-lg px-2 -mx-2"
+                    className="flex w-full items-start gap-3 py-3 text-left transition-colors hover:bg-slate-50 rounded-xl px-2.5 -mx-2.5"
                   >
                     <AlertTriangle
                       className={`mt-0.5 h-4 w-4 shrink-0 ${
@@ -1688,8 +1601,8 @@ Atualizado em ${formatDateBR(new Date().toISOString())}`;
                       }`}
                     />
                     <div className="min-w-0 flex-1">
-                      <p className="text-xs font-semibold text-slate-900 truncate">{alert.titulo}</p>
-                      <p className="mt-0.5 text-xs text-slate-500 line-clamp-2">{alert.mensagem}</p>
+                      <p className="text-xs font-bold text-slate-900 truncate">{alert.titulo}</p>
+                      <p className="mt-0.5 text-xs text-slate-600 line-clamp-2">{alert.mensagem}</p>
                     </div>
                   </button>
                 ))}
@@ -1697,16 +1610,16 @@ Atualizado em ${formatDateBR(new Date().toISOString())}`;
             )}
           </div>
 
-          <div id="sec-dash-actions" className="rounded-xl border border-slate-200 bg-white p-6 scroll-mt-20">
-            <h2 className="text-base font-semibold text-slate-900">Ações Rápidas de Campo</h2>
-            <p className="mt-0.5 text-xs text-slate-500">
+          <div id="sec-dash-actions" className="rounded-2xl border border-slate-200 bg-white p-6 scroll-mt-20">
+            <h2 className="font-display text-lg font-bold text-slate-900">Ações Rápidas de Campo</h2>
+            <p className="mt-0.5 text-xs text-slate-600">
               Acesso direto para diário, relatório fotográfico e assinaturas
             </p>
             <div className="mt-4 grid grid-cols-2 gap-2.5">
               <button
                 type="button"
                 onClick={() => onNavigate('diario')}
-                className="flex items-center gap-2 rounded-lg border border-slate-200 px-3 py-2.5 text-xs font-medium text-slate-800 hover:bg-slate-50"
+                className="flex items-center gap-2.5 rounded-xl border border-slate-200 bg-slate-50/70 px-3.5 py-3 text-xs font-semibold text-slate-900 hover:bg-white hover:border-blue-600 hover:shadow-xs transition-all"
               >
                 <ClipboardList className="h-4 w-4 text-blue-700 shrink-0" />
                 <span className="truncate">Diário de Obra</span>
@@ -1714,7 +1627,7 @@ Atualizado em ${formatDateBR(new Date().toISOString())}`;
               <button
                 type="button"
                 onClick={() => onNavigate('fotos')}
-                className="flex items-center gap-2 rounded-lg border border-slate-200 px-3 py-2.5 text-xs font-medium text-slate-800 hover:bg-slate-50"
+                className="flex items-center gap-2.5 rounded-xl border border-slate-200 bg-slate-50/70 px-3.5 py-3 text-xs font-semibold text-slate-900 hover:bg-white hover:border-blue-600 hover:shadow-xs transition-all"
               >
                 <Camera className="h-4 w-4 text-blue-700 shrink-0" />
                 <span className="truncate">Relatório Fotográfico</span>
@@ -1722,7 +1635,7 @@ Atualizado em ${formatDateBR(new Date().toISOString())}`;
               <button
                 type="button"
                 onClick={() => onNavigate('assinaturas')}
-                className="flex items-center gap-2 rounded-lg border border-slate-200 px-3 py-2.5 text-xs font-medium text-slate-800 hover:bg-slate-50"
+                className="flex items-center gap-2.5 rounded-xl border border-slate-200 bg-slate-50/70 px-3.5 py-3 text-xs font-semibold text-slate-900 hover:bg-white hover:border-blue-600 hover:shadow-xs transition-all"
               >
                 <FileSignature className="h-4 w-4 text-blue-700 shrink-0" />
                 <span className="truncate">Assinatura Digital</span>
@@ -1730,7 +1643,7 @@ Atualizado em ${formatDateBR(new Date().toISOString())}`;
               <button
                 type="button"
                 onClick={() => onNavigate('estoque')}
-                className="flex items-center gap-2 rounded-lg border border-slate-200 px-3 py-2.5 text-xs font-medium text-slate-800 hover:bg-slate-50"
+                className="flex items-center gap-2.5 rounded-xl border border-slate-200 bg-slate-50/70 px-3.5 py-3 text-xs font-semibold text-slate-900 hover:bg-white hover:border-blue-600 hover:shadow-xs transition-all"
               >
                 <Package className="h-4 w-4 text-blue-700 shrink-0" />
                 <span className="truncate">Movimentar Estoque</span>

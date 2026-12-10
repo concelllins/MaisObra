@@ -26,11 +26,15 @@ import {
   Fornecedor,
   LancamentoFinanceiro,
   ObraProject,
+  TabId,
+  UserRole,
 } from '../types';
 import { downloadCSV, formatCurrency, formatDateBR, formatNumber, todayISO } from '../utils/format';
 import {
   buildProjectPatchFromPropertyField,
+  computeLivePropertyMetricsPreview,
   computeProjectFinancialSummary,
+  computeProjectViability,
   computePropertyMetricsSummary,
   FINANCE_CATEGORIES_ORDER,
   parseFlexibleDecimal,
@@ -42,10 +46,12 @@ import { NavSignal } from '../utils/navTopics';
 interface FinanceiroViewProps {
   project: ObraProject;
   fornecedores?: Fornecedor[];
+  activeRole?: UserRole;
   canLaunch: boolean;
   canEditParams?: boolean;
   navSignal?: NavSignal | null;
   onTopicSync?: (topicId: string) => void;
+  onNavigate?: (tab: TabId) => void;
   onAddLancamento: (item: Omit<LancamentoFinanceiro, 'id'>) => void;
   onUpdateLancamento: (id: string, patch: Partial<LancamentoFinanceiro>) => void;
   onDeleteLancamento: (id: string) => void;
@@ -77,10 +83,12 @@ function formatCompactBRL(value: number): string {
 export const FinanceiroView: React.FC<FinanceiroViewProps> = ({
   project,
   fornecedores = [],
+  activeRole,
   canLaunch,
   canEditParams = false,
   navSignal,
   onTopicSync,
+  onNavigate,
   onAddLancamento,
   onUpdateLancamento,
   onDeleteLancamento,
@@ -95,6 +103,9 @@ export const FinanceiroView: React.FC<FinanceiroViewProps> = ({
   const [editingCalcField, setEditingCalcField] = useState<PropertyEditableField | null>(null);
   const [calcDraft, setCalcDraft] = useState('');
   const cancelCalcRef = useRef(false);
+  const [editingAportes, setEditingAportes] = useState(false);
+  const [aportesDraft, setAportesDraft] = useState('');
+  const cancelAportesRef = useRef(false);
 
   const handleSelectCategory = React.useCallback((cat: FinanceCategory | null) => {
     setSelectedCategory(cat);
@@ -143,114 +154,50 @@ export const FinanceiroView: React.FC<FinanceiroViewProps> = ({
     [project, finSummary]
   );
 
+  const viability = useMemo(() => computeProjectViability(project), [project]);
+
   const canEditCalc = canEditParams && Boolean(onUpdateProjectDetails);
+  const canEditAportes = activeRole === 'gestor' && Boolean(onUpdateProjectDetails);
 
-  const calcPreview = useMemo(() => {
-    const {
-      metragemImovel,
-      valorTotalPrevistoImovel,
-      custosAdicionais,
-      prejuizoPerdasTotal,
-      totalPrejuizo,
-      custoTotalDaObra,
-      custoTotalEfetivo,
-      valorPorM2Acabado,
-      valorM2MoContrato,
-      maoDeObraContratoTotal,
-    } = propMetrics;
+  const liveAportesRecebidos = editingAportes
+    ? roundTwo(Math.max(0, parseFlexibleDecimal(aportesDraft)))
+    : finSummary.aportesRecebidos;
+  const liveCaixaLiquido = roundTwo(liveAportesRecebidos - finSummary.totalPago);
 
-    if (!editingCalcField) {
-      return {
-        area: metragemImovel,
-        total: valorTotalPrevistoImovel,
-        prejuizoManual: custosAdicionais,
-        prejuizoTotal: totalPrejuizo,
-        custoTotal: custoTotalDaObra,
-        custoTotalEfetivo,
-        valorRestanteObra: finSummary.valorRestanteObra,
-        m2: valorPorM2Acabado,
-        moM2: valorM2MoContrato,
-        moTotal: maoDeObraContratoTotal,
-        custoTotalPorM2: propMetrics.custoTotalPorM2,
-        custoTotalEfetivoPorM2: propMetrics.custoTotalEfetivoPorM2,
-        valorPagoPorM2: propMetrics.valorPagoPorM2,
-        valorLancadoPorM2: propMetrics.valorLancadoPorM2,
-        valorRestantePorM2: propMetrics.valorRestantePorM2,
-        moPagaPorM2: propMetrics.moPagaPorM2,
-        matPrevistoPorM2: propMetrics.matPrevistoPorM2,
-        matPagoPorM2: propMetrics.matPagoPorM2,
-      };
-    }
-
-    const parsed = roundTwo(parseFlexibleDecimal(calcDraft));
-    let nextArea = metragemImovel;
-    let nextTotal = valorTotalPrevistoImovel;
-    let nextPrejuizoManual = custosAdicionais;
-    let nextM2 = valorPorM2Acabado;
-    let nextMoM2 = valorM2MoContrato;
-    let nextMoTotal = maoDeObraContratoTotal;
-
-    if (editingCalcField === 'prejuizo') {
-      nextPrejuizoManual = parsed;
-    } else if (editingCalcField === 'area') {
-      nextArea = parsed;
-      nextTotal =
-        valorTotalPrevistoImovel > 0
-          ? valorTotalPrevistoImovel
-          : nextArea > 0 && valorPorM2Acabado > 0
-            ? roundTwo(nextArea * valorPorM2Acabado)
-            : 0;
-      nextM2 = nextArea > 0 ? roundTwo(nextTotal / nextArea) : valorPorM2Acabado;
-      nextMoTotal =
-        maoDeObraContratoTotal > 0
-          ? maoDeObraContratoTotal
-          : nextArea > 0 && valorM2MoContrato > 0
-            ? roundTwo(nextArea * valorM2MoContrato)
-            : 0;
-      nextMoM2 = nextArea > 0 ? roundTwo(nextMoTotal / nextArea) : valorM2MoContrato;
-    } else if (editingCalcField === 'total') {
-      nextTotal = parsed;
-      nextM2 = nextArea > 0 ? roundTwo(nextTotal / nextArea) : valorPorM2Acabado;
-    } else if (editingCalcField === 'm2') {
-      nextM2 = parsed;
-      nextTotal = nextArea > 0 ? roundTwo(nextArea * nextM2) : valorTotalPrevistoImovel;
-    } else {
-      nextMoM2 = parsed;
-      nextMoTotal = nextArea > 0 ? roundTwo(nextArea * nextMoM2) : maoDeObraContratoTotal;
-    }
-
-    const nextPrejuizoTotal = roundTwo(prejuizoPerdasTotal + nextPrejuizoManual);
-    const nextCustoTotal = roundTwo(nextTotal + nextPrejuizoTotal);
-    const nextCustoTotalEfetivo = roundTwo(
-      nextMoTotal + finSummary.custoTotalMateriais + nextPrejuizoTotal
+  const startEditingAportes = () => {
+    if (!canEditAportes) return;
+    cancelAportesRef.current = false;
+    setEditingAportes(true);
+    setAportesDraft(
+      finSummary.aportesRecebidos > 0
+        ? String(finSummary.aportesRecebidos).replace('.', ',')
+        : ''
     );
-    const nextBaseRestante = finSummary.todasEtapasOrcadas
-      ? roundTwo(finSummary.sumEtapasOrcado + nextPrejuizoTotal)
-      : nextCustoTotal;
-    const nextValorRestanteObra = roundTwo(nextBaseRestante - finSummary.totalPago);
+  };
 
-    return {
-      area: nextArea,
-      total: nextTotal,
-      prejuizoManual: nextPrejuizoManual,
-      prejuizoTotal: nextPrejuizoTotal,
-      custoTotal: nextCustoTotal,
-      custoTotalEfetivo: nextCustoTotalEfetivo,
-      valorRestanteObra: nextValorRestanteObra,
-      m2: nextM2,
-      moM2: nextMoM2,
-      moTotal: nextMoTotal,
-      custoTotalPorM2: nextArea > 0 ? roundTwo(nextCustoTotal / nextArea) : 0,
-      custoTotalEfetivoPorM2: nextArea > 0 ? roundTwo(nextCustoTotalEfetivo / nextArea) : 0,
-      valorPagoPorM2: nextArea > 0 ? roundTwo(finSummary.totalPago / nextArea) : 0,
-      valorLancadoPorM2: nextArea > 0 ? roundTwo(finSummary.totalLancado / nextArea) : 0,
-      valorRestantePorM2:
-        nextArea > 0 ? roundTwo(nextValorRestanteObra / nextArea) : 0,
-      moPagaPorM2: nextArea > 0 ? roundTwo(finSummary.maoDeObraPagaFin / nextArea) : 0,
-      matPrevistoPorM2: nextArea > 0 ? roundTwo(finSummary.custoTotalMateriais / nextArea) : 0,
-      matPagoPorM2: nextArea > 0 ? roundTwo(finSummary.materialPagoFin / nextArea) : 0,
-    };
-  }, [editingCalcField, calcDraft, propMetrics, finSummary]);
+  const commitEditingAportes = () => {
+    if (cancelAportesRef.current) {
+      cancelAportesRef.current = false;
+      setEditingAportes(false);
+      return;
+    }
+    const parsed = roundTwo(Math.max(0, parseFlexibleDecimal(aportesDraft)));
+    setEditingAportes(false);
+    if (!onUpdateProjectDetails) return;
+    onUpdateProjectDetails({ aportesRecebidosManual: parsed });
+  };
+
+  const calcPreview = useMemo(
+    () =>
+      computeLivePropertyMetricsPreview(
+        finSummary,
+        propMetrics,
+        viability.custoEfetivoMaoDeObra,
+        editingCalcField,
+        calcDraft
+      ),
+    [finSummary, propMetrics, viability.custoEfetivoMaoDeObra, editingCalcField, calcDraft]
+  );
 
   const startEditingCalcField = (field: PropertyEditableField) => {
     if (!canEditCalc) return;
@@ -524,16 +471,12 @@ export const FinanceiroView: React.FC<FinanceiroViewProps> = ({
             {formatCurrency(finSummary.valorRestanteObra)}
           </p>
           <p className="mt-2 text-xs text-slate-500 tabular-nums">
-            {finSummary.todasEtapasOrcadas && Math.abs(finSummary.diferencaEtapasVsPrevisto) >= 0.01
-              ? `Somatória das ${finSummary.totalEtapasCount} etapas orçadas (${formatCurrency(finSummary.sumEtapasOrcado)})${finSummary.totalPrejuizo > 0 ? ' + prejuízo' : ''} menos pagos`
-              : 'Custo total da obra menos valores pagos'}
+            Previsto ({formatCurrency(finSummary.custoTotalPrevisto)}) − (M.O. + Mat. + Perdas
+            {finSummary.orcamentosAprovadosTotal > 0
+              ? ` + Orç. aprov. ${formatCompactBRL(finSummary.orcamentosAprovadosTotal)}`
+              : ''}
+            )
           </p>
-          {finSummary.todasEtapasOrcadas && Math.abs(finSummary.diferencaEtapasVsPrevisto) >= 0.01 && (
-            <p className="mt-1 text-[11px] font-medium text-blue-700 tabular-nums">
-              Diferença vs previsto: {finSummary.diferencaEtapasVsPrevisto > 0 ? '+' : ''}
-              {formatCurrency(finSummary.diferencaEtapasVsPrevisto)}
-            </p>
-          )}
           <p className="mt-1 text-xs text-slate-500 tabular-nums">
             Saldo após lançados:{' '}
             <strong
@@ -567,9 +510,43 @@ export const FinanceiroView: React.FC<FinanceiroViewProps> = ({
             <span>Aportes Recebidos</span>
             <Wallet className="h-4 w-4 text-blue-700" />
           </div>
-          <p className="mt-2 font-mono text-2xl font-semibold text-slate-900 tabular-nums">
-            {formatCurrency(finSummary.aportesRecebidos)}
-          </p>
+          {canEditAportes ? (
+            <div className="mt-2 flex items-center rounded-lg border border-slate-200 bg-slate-50 px-2.5 py-1.5 transition-colors focus-within:border-blue-600 focus-within:bg-white">
+              <span className="mr-1.5 shrink-0 font-mono text-sm font-medium text-slate-500">
+                R$
+              </span>
+              <input
+                type="text"
+                inputMode="decimal"
+                aria-label="Aportes recebidos na obra (editável pelo gestor)"
+                value={
+                  editingAportes
+                    ? aportesDraft
+                    : formatNumber(liveAportesRecebidos, 2)
+                }
+                onFocus={(e) => {
+                  startEditingAportes();
+                  requestAnimationFrame(() => e.target.select());
+                }}
+                onChange={(e) => setAportesDraft(e.target.value)}
+                onBlur={commitEditingAportes}
+                onKeyDown={(e) => {
+                  if (e.key === 'Enter') {
+                    e.currentTarget.blur();
+                  } else if (e.key === 'Escape') {
+                    cancelAportesRef.current = true;
+                    e.currentTarget.blur();
+                  }
+                }}
+                className="w-full min-w-0 bg-transparent font-mono text-xl font-semibold text-slate-900 tabular-nums focus:outline-none"
+              />
+              <Edit3 className="ml-1.5 h-3.5 w-3.5 shrink-0 text-slate-400" />
+            </div>
+          ) : (
+            <p className="mt-2 font-mono text-2xl font-semibold text-slate-900 tabular-nums">
+              {formatCurrency(finSummary.aportesRecebidos)}
+            </p>
+          )}
           {finSummary.aportesEmAberto > 0 && (
             <p className="mt-2 text-xs text-slate-500 tabular-nums">
               Previstos/em aberto:{' '}
@@ -581,11 +558,29 @@ export const FinanceiroView: React.FC<FinanceiroViewProps> = ({
           <p className={`${finSummary.aportesEmAberto > 0 ? 'mt-1' : 'mt-2'} text-xs text-slate-500 tabular-nums`}>
             Caixa líquido (Aportes − Pagos):{' '}
             <strong
-              className={finSummary.caixaLiquido >= 0 ? 'text-emerald-700' : 'text-red-600'}
+              className={liveCaixaLiquido >= 0 ? 'text-emerald-700' : 'text-red-600'}
             >
-              {formatCurrency(finSummary.caixaLiquido)}
+              {formatCurrency(liveCaixaLiquido)}
             </strong>
           </p>
+          {canEditAportes &&
+            finSummary.aportesRecebidosIsManual &&
+            Math.abs(finSummary.aportesRecebidos - finSummary.aportesLancadosRecebidos) >= 0.01 && (
+              <div className="mt-1.5 flex items-center justify-between gap-2 border-t border-slate-100 pt-1.5 text-[11px] text-slate-500 tabular-nums">
+                <span>
+                  Lançamentos: {formatCurrency(finSummary.aportesLancadosRecebidos)}
+                </span>
+                <button
+                  type="button"
+                  onClick={() =>
+                    onUpdateProjectDetails?.({ aportesRecebidosManual: null })
+                  }
+                  className="font-medium text-blue-700 hover:underline"
+                >
+                  Usar lançamentos
+                </button>
+              </div>
+            )}
         </div>
       </section>
 
@@ -719,10 +714,10 @@ export const FinanceiroView: React.FC<FinanceiroViewProps> = ({
             </p>
           </div>
 
-          {/* 3. Prejuízo (único que adiciona ao Valor Total) */}
+          {/* 3. Imposto/INSS + Perdas (único que adiciona ao Valor Total) */}
           <div className="rounded-xl border border-red-200 bg-red-50 p-3.5">
             <div className="flex items-center justify-between gap-1 text-[11px] font-semibold text-red-800">
-              <span>Prejuízo Extra (+)</span>
+              <span>Imposto/INSS (+)</span>
               <span className="font-mono text-[10px] text-red-700">Soma ao Total</span>
             </div>
             {canEditCalc ? (
@@ -733,7 +728,7 @@ export const FinanceiroView: React.FC<FinanceiroViewProps> = ({
                 <input
                   type="text"
                   inputMode="decimal"
-                  aria-label="Calculadora: prejuízo adicional da obra"
+                  aria-label="Calculadora: Imposto/INSS adicional da obra"
                   value={
                     editingCalcField === 'prejuizo'
                       ? calcDraft
@@ -763,7 +758,7 @@ export const FinanceiroView: React.FC<FinanceiroViewProps> = ({
               </p>
             )}
             <p className="mt-1.5 text-[11px] text-red-800 tabular-nums">
-              Perdas ({formatCompactBRL(finSummary.prejuizoPerdasTotal)}) + Extra ={' '}
+              Perdas ({formatCompactBRL(finSummary.prejuizoPerdasTotal)}) + Imp./INSS ={' '}
               <strong>{formatCurrency(calcPreview.prejuizoTotal)}</strong>
             </p>
           </div>
@@ -895,8 +890,8 @@ export const FinanceiroView: React.FC<FinanceiroViewProps> = ({
                 {formatCurrency(calcPreview.custoTotalEfetivo)}
               </p>
               <p className="mt-0.5 font-mono text-[11px] text-slate-500 tabular-nums">
-                {formatCompactBRL(calcPreview.moTotal)} +{' '}
-                {formatCompactBRL(finSummary.custoTotalMateriais)} +{' '}
+                MO: {formatCompactBRL(calcPreview.moTotal)} · Mat.:{' '}
+                {formatCompactBRL(finSummary.custoTotalMateriais)} · Prej.:{' '}
                 {formatCompactBRL(calcPreview.prejuizoTotal)}
                 {calcPreview.area > 0
                   ? ` · ${formatCurrency(calcPreview.custoTotalEfetivoPorM2)}/m²`
@@ -905,7 +900,7 @@ export const FinanceiroView: React.FC<FinanceiroViewProps> = ({
             </div>
 
             <div className="rounded-lg border border-slate-200 bg-white p-3">
-              <span className="text-[11px] text-slate-500">Custo Total (Previsto + Prejuízo)</span>
+              <span className="text-[11px] text-slate-500">Custo Total (Previsto + Imp./Perdas)</span>
               <p className="mt-1 font-mono text-base font-bold text-slate-900 tabular-nums">
                 {formatCurrency(calcPreview.custoTotal)}
               </p>
@@ -930,17 +925,16 @@ export const FinanceiroView: React.FC<FinanceiroViewProps> = ({
               <span className="text-[11px] text-slate-500">Restante para Término</span>
               <p
                 className={`mt-1 font-mono text-base font-bold tabular-nums ${
-                  calcPreview.valorRestanteObra >= 0
+                  calcPreview.restanteParaTermino >= 0
                     ? 'text-emerald-700'
                     : 'text-red-600'
                 }`}
               >
-                {formatCurrency(calcPreview.valorRestanteObra)}
+                {formatCurrency(calcPreview.restanteParaTermino)}
               </p>
               <p className="mt-0.5 font-mono text-[11px] text-slate-500 tabular-nums">
-                {finSummary.todasEtapasOrcadas && Math.abs(finSummary.diferencaEtapasVsPrevisto) >= 0.01
-                  ? 'Somatória etapas − Pagos'
-                  : 'Custo Total − Pagos'}
+                Previsto − (MO + Mat. + Perdas
+                {finSummary.orcamentosAprovadosTotal > 0 ? ' + Orç.' : ''})
                 {calcPreview.area > 0
                   ? ` · ${formatCurrency(calcPreview.valorRestantePorM2)}/m²`
                   : ''}
@@ -968,6 +962,25 @@ export const FinanceiroView: React.FC<FinanceiroViewProps> = ({
               <strong className="text-slate-800">
                 {calcPreview.area > 0 ? `${formatCurrency(calcPreview.matPrevistoPorM2)}/m²` : '—'}
               </strong>
+            </span>
+            <span className="inline-flex flex-wrap items-center gap-1.5">
+              <span>Viabilidade M.O. (Efetivo Gestor {formatCurrency(viability.custoEfetivoMaoDeObra)}):</span>
+              <strong
+                className={
+                  calcPreview.lucroPrevistoMo >= 0 ? 'text-emerald-700' : 'text-red-600'
+                }
+              >
+                Lucro {formatCurrency(calcPreview.lucroPrevistoMo)} ({formatNumber(calcPreview.margemLucroMoPct, 1)}%)
+              </strong>
+              {onNavigate && (
+                <button
+                  type="button"
+                  onClick={() => onNavigate('viabilidade')}
+                  className="ml-1 font-semibold text-blue-700 hover:underline"
+                >
+                  Abrir Viabilidade
+                </button>
+              )}
             </span>
           </div>
         </div>

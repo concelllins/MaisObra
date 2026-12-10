@@ -22,7 +22,7 @@ import {
 } from 'lucide-react';
 import { Etapa, ObraProject, StageStatus, UnitMeasure } from '../types';
 import { formatCurrency, formatDateBR, formatNumber, todayISO } from '../utils/format';
-import { computeProjectLaborSummary } from '../utils/viability';
+import { computeProjectViability } from '../utils/viability';
 import { NavSignal } from '../utils/navTopics';
 
 interface CronogramaViewProps {
@@ -232,48 +232,32 @@ export const CronogramaView: React.FC<CronogramaViewProps> = ({
     }
   }, [maximizedEtapaId, viewMode, onTopicSync]);
 
+  const viabilityAnalysis = useMemo(() => computeProjectViability(project), [project]);
+  const projectCostSummary = viabilityAnalysis;
+
+  const viabilityStageMap = useMemo(
+    () => new Map(viabilityAnalysis.stageRows.map((r) => [r.id, r])),
+    [viabilityAnalysis.stageRows]
+  );
+
   const getStageLaborValue = (etp: Etapa): number => {
-    if (typeof etp.valorMaoDeObra === 'number') {
-      return Math.max(0, roundTwo(etp.valorMaoDeObra));
-    }
-    const viaOverride = project.viabilidadeConfig?.maoDeObraEtapaOrcada?.[etp.id];
-    if (typeof viaOverride === 'number') {
-      return Math.max(0, roundTwo(viaOverride));
-    }
-    return 0;
+    return viabilityStageMap.get(etp.id)?.maoDeObraOrcada ?? 0;
   };
 
   const getStageMaterialValue = (etp: Etapa): number => {
-    if (typeof etp.valorMaterial === 'number') {
-      return Math.max(0, roundTwo(etp.valorMaterial));
-    }
-    const mo = getStageLaborValue(etp);
-    if (typeof etp.valorMaoDeObra === 'number' && etp.valorMaoDeObra > 0) {
-      return Math.max(0, roundTwo((etp.valorOrcado || 0) - mo));
-    }
-    return 0;
+    return viabilityStageMap.get(etp.id)?.materialOrcado ?? 0;
   };
 
   const getStageOutrosValue = (etp: Etapa): number => {
-    if (typeof etp.valorOutrosCustos === 'number') {
-      return Math.max(0, roundTwo(etp.valorOutrosCustos));
-    }
-    const mo = getStageLaborValue(etp);
-    const mat = getStageMaterialValue(etp);
-    if (typeof etp.valorMaoDeObra === 'number' || typeof etp.valorMaterial === 'number') {
-      return Math.max(0, roundTwo((etp.valorOrcado || 0) - mo - mat));
-    }
-    return 0;
+    return viabilityStageMap.get(etp.id)?.outrosCustosEtapa ?? 0;
   };
 
   const getStageTotalValue = (etp: Etapa): number => {
-    const mo = getStageLaborValue(etp);
-    const mat = getStageMaterialValue(etp);
-    const outros = getStageOutrosValue(etp);
-    return roundTwo(Math.max(0, etp.valorOrcado || 0, mo + mat + outros));
+    return (
+      viabilityStageMap.get(etp.id)?.custoTotalEtapaObra ??
+      roundTwo(Math.max(0, etp.valorOrcado || 0))
+    );
   };
-
-  const projectCostSummary = useMemo(() => computeProjectLaborSummary(project), [project]);
 
   const prejuizoByStageMap = useMemo(() => {
     const map = new Map<string, number>();
@@ -306,7 +290,7 @@ export const CronogramaView: React.FC<CronogramaViewProps> = ({
       },
       { mo: 0, material: 0, outros: 0, prejuizo: 0, efetivo: 0, total: 0 }
     );
-  }, [filteredEtapas, project.viabilidadeConfig?.maoDeObraEtapaOrcada, prejuizoByStageMap]);
+  }, [filteredEtapas, viabilityStageMap, prejuizoByStageMap]);
 
   const handleStageFinancialUpdate = (
     etp: Etapa,
@@ -318,29 +302,50 @@ export const CronogramaView: React.FC<CronogramaViewProps> = ({
     const currentMat = getStageMaterialValue(etp);
     const currentOutros = getStageOutrosValue(etp);
     const currentTotal = getStageTotalValue(etp);
+    const hasExplicitBreakdown =
+      typeof etp.valorMaoDeObra === 'number' ||
+      typeof etp.valorMaterial === 'number' ||
+      typeof etp.valorOutrosCustos === 'number';
 
     if (field === 'maoDeObra') {
+      const hadAnyExplicitMo = viabilityAnalysis.stageRows.some((r) => r.hasExplicitMoOrcada);
+      if (!hadAnyExplicitMo && viabilityAnalysis.maoDeObraOrcadaBase > 0) {
+        project.etapas.forEach((sib) => {
+          if (sib.id === etp.id) return;
+          const sibRow = viabilityStageMap.get(sib.id);
+          if (sibRow && sibRow.maoDeObraOrcada > 0) {
+            onUpdateEtapa(sib.id, { valorMaoDeObra: sibRow.maoDeObraOrcada });
+          }
+        });
+      }
       const componentsTotal = roundTwo(parsed + currentMat + currentOutros);
-      const keepUnsplitTotal =
-        typeof etp.valorMaterial !== 'number' && currentMat === 0 && currentTotal > componentsTotal;
-      const nextTotal = keepUnsplitTotal ? currentTotal : componentsTotal;
+      const nextTotal =
+        !hasExplicitBreakdown && currentTotal > componentsTotal ? currentTotal : componentsTotal;
       onUpdateEtapa(etp.id, {
         valorMaoDeObra: parsed,
-        valorMaterial: etp.valorMaterial,
+        valorMaterial: typeof etp.valorMaterial === 'number' ? etp.valorMaterial : currentMat > 0 ? currentMat : undefined,
         valorOutrosCustos: etp.valorOutrosCustos,
         valorOrcado: nextTotal,
       });
     } else if (field === 'material') {
+      const hadAnyExplicitMat = viabilityAnalysis.stageRows.some((r) => r.hasExplicitMatOrcado);
+      if (!hadAnyExplicitMat && viabilityAnalysis.materialOrcadoBase > 0) {
+        project.etapas.forEach((sib) => {
+          if (sib.id === etp.id) return;
+          const sibRow = viabilityStageMap.get(sib.id);
+          if (sibRow && sibRow.materialOrcado > 0) {
+            onUpdateEtapa(sib.id, { valorMaterial: sibRow.materialOrcado });
+          }
+        });
+      }
       const componentsTotal = roundTwo(currentMo + parsed + currentOutros);
       const nextTotal =
-        currentOutros > 0 || currentMo > 0
-          ? componentsTotal
-          : Math.max(componentsTotal, currentTotal === currentMo + currentMat ? componentsTotal : 0);
+        !hasExplicitBreakdown && currentTotal > componentsTotal ? currentTotal : componentsTotal;
       onUpdateEtapa(etp.id, {
-        valorMaoDeObra: currentMo,
+        valorMaoDeObra: typeof etp.valorMaoDeObra === 'number' ? etp.valorMaoDeObra : currentMo > 0 ? currentMo : undefined,
         valorMaterial: parsed,
         valorOutrosCustos: currentOutros > 0 ? currentOutros : etp.valorOutrosCustos,
-        valorOrcado: roundTwo(Math.max(componentsTotal, nextTotal)),
+        valorOrcado: nextTotal,
       });
     } else {
       const nextTotal = parsed;
@@ -1281,7 +1286,7 @@ export const CronogramaView: React.FC<CronogramaViewProps> = ({
                 {/* Clean Summary Strip (hairline divided, no card-in-card clutter) */}
                 <div
                   className={`grid grid-cols-2 gap-4 border-y border-slate-200 py-4 ${
-                    canSeeFinance ? 'sm:grid-cols-3 lg:grid-cols-5' : 'sm:grid-cols-4'
+                    canSeeFinance ? 'sm:grid-cols-3 lg:grid-cols-6' : 'sm:grid-cols-4'
                   }`}
                 >
                   <div>
@@ -1306,21 +1311,28 @@ export const CronogramaView: React.FC<CronogramaViewProps> = ({
                     <>
                       <div>
                         <span className="block text-xs font-medium text-slate-500">
-                          Mão de Obra / Material
+                          Mão de Obra
                         </span>
                         <span className="mt-0.5 block font-mono text-base font-bold text-blue-700 tabular-nums">
-                          MO: {formatCurrency(getStageLaborValue(maximizedEtapa))}
-                        </span>
-                        <span className="block font-mono text-xs text-slate-600 tabular-nums">
-                          Mat: {formatCurrency(getStageMaterialValue(maximizedEtapa))}
-                          {getStageOutrosValue(maximizedEtapa) > 0
-                            ? ` · Outros: ${formatCurrency(getStageOutrosValue(maximizedEtapa))}`
-                            : ''}
+                          {formatCurrency(getStageLaborValue(maximizedEtapa))}
                         </span>
                       </div>
                       <div>
                         <span className="block text-xs font-medium text-slate-500">
-                          Total Etapa (MO + Mat. + Custos)
+                          Materiais
+                        </span>
+                        <span className="mt-0.5 block font-mono text-base font-bold text-emerald-700 tabular-nums">
+                          {formatCurrency(getStageMaterialValue(maximizedEtapa))}
+                        </span>
+                        {getStageOutrosValue(maximizedEtapa) > 0 && (
+                          <span className="block font-mono text-[11px] text-slate-500 tabular-nums">
+                            Outros: {formatCurrency(getStageOutrosValue(maximizedEtapa))}
+                          </span>
+                        )}
+                      </div>
+                      <div>
+                        <span className="block text-xs font-medium text-slate-500">
+                          Total Etapa
                         </span>
                         <span className="mt-0.5 block font-mono text-base font-bold text-slate-900 tabular-nums">
                           {formatCurrency(getStageTotalValue(maximizedEtapa))}

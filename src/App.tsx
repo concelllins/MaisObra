@@ -7,7 +7,6 @@ import {
   Calendar,
   Camera,
   Check,
-  ChevronLeft,
   ChevronRight,
   ClipboardList,
   DollarSign,
@@ -58,6 +57,7 @@ import { BrandMark } from './components/BrandMark';
 import { ProjectModal } from './components/ProjectModal';
 import { WhatsAppModal } from './components/WhatsAppModal';
 import { GaleriaObraModal } from './components/GaleriaObraModal';
+import { OfflineBanner, PWAInstallButton } from './components/PWAInstallBanner';
 import { formatDateBR, formatNumber, todayISO } from './utils/format';
 import { NAV_LABELS, ROLE_LABELS_I18N, UI_COPY } from './utils/i18n';
 import { getTabTopics, NavSignal, TopicItem } from './utils/navTopics';
@@ -70,6 +70,7 @@ interface NavItemDef {
 
 const NAV_ITEM_DEFS: NavItemDef[] = [
   { id: 'dashboard', icon: LayoutDashboard, permission: 'verDashboard' },
+  { id: 'financeiro', icon: DollarSign, permission: 'verFinanceiro' },
   { id: 'viabilidade', icon: TrendingUp, permission: 'verFinanceiro' },
   { id: 'resumo', icon: PieChart, permission: 'verDashboard' },
   { id: 'visitante_portal', icon: Send, permission: 'verDashboard' },
@@ -78,7 +79,6 @@ const NAV_ITEM_DEFS: NavItemDef[] = [
   { id: 'colaboradores', icon: Users, permission: 'gerenciarEquipe' },
   { id: 'fotos', icon: Camera, permission: 'verFotos' },
   { id: 'assinaturas', icon: FileSignature, permission: 'assinarDocumentos' },
-  { id: 'financeiro', icon: DollarSign, permission: 'verFinanceiro' },
   { id: 'compras', icon: ShoppingCart, permission: 'verCompras' },
   { id: 'orcamentos', icon: FileSpreadsheet, permission: 'verCompras' },
   { id: 'estoque', icon: Package, permission: 'gerenciarEstoque' },
@@ -92,7 +92,7 @@ export function App() {
   const deviceProfile = useDeviceProfile();
   const [activeTab, setActiveTab] = useState<TabId>('dashboard');
   const [primaryMinimized, setPrimaryMinimized] = useState(false);
-  const [topicsOpen, setTopicsOpen] = useState(false);
+  const [topicsOpen, setTopicsOpen] = useState(true);
   const [activeTopicByTab, setActiveTopicByTab] = useState<Partial<Record<TabId, string>>>({});
   const [navSignal, setNavSignal] = useState<{ tab: TabId; signal: NavSignal } | null>(null);
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
@@ -220,9 +220,8 @@ export function App() {
   };
 
   const handleNavigate = (tab: TabId, options?: { fromDrawer?: boolean }) => {
-    const switchingTab = tab !== activeTab;
     setActiveTab(tab);
-    setTopicsOpen((prev) => (switchingTab ? true : !prev ? true : prev));
+    setTopicsOpen(true);
     setAlertsOpen(false);
     if (options?.fromDrawer) {
       const nextTopics = getTabTopics({
@@ -422,10 +421,12 @@ export function App() {
           <FinanceiroView
             project={store.activeProject}
             fornecedores={store.fornecedores}
+            activeRole={store.activeRole}
             canLaunch={store.hasPermission('lancarFinanceiro')}
             canEditParams={store.hasPermission('editarEtapas')}
             navSignal={activeNavSignal}
             onTopicSync={topicSyncHandlers.financeiro}
+            onNavigate={handleNavigate}
             onAddLancamento={store.addLancamento}
             onUpdateLancamento={store.updateLancamento}
             onDeleteLancamento={store.deleteLancamento}
@@ -554,18 +555,18 @@ export function App() {
     resolvedLayout === 'compact' ? true : primaryMinimized;
 
   const getMetaToneClass = (tone?: TopicItem['metaTone'], active?: boolean) => {
-    if (active) return 'text-blue-700';
+    if (active) return 'text-white/95 font-semibold';
     switch (tone) {
       case 'emerald':
-        return 'text-emerald-700';
+        return 'text-emerald-300';
       case 'red':
-        return 'text-red-600';
+        return 'text-red-300';
       case 'amber':
-        return 'text-amber-700';
+        return 'text-amber-300';
       case 'blue':
-        return 'text-blue-700';
+        return 'text-blue-300';
       default:
-        return 'text-slate-500';
+        return 'text-slate-300';
     }
   };
 
@@ -580,30 +581,30 @@ export function App() {
 
     if (showDrawerTopics) {
       return (
-        <div className="flex h-full flex-col justify-between bg-white border-r border-slate-200">
-          <div className="flex flex-col h-full overflow-hidden">
-            <div className="border-b border-slate-200 p-3.5 space-y-2.5">
+        <div className="maisobra-rail flex h-full flex-col justify-between border-r">
+          <div className="flex h-full flex-col overflow-hidden">
+            <div className="border-b border-slate-800 p-3.5 space-y-2.5">
               <div className="flex items-center justify-between gap-2">
                 <button
                   type="button"
                   onClick={() => setMobileDrawerStep('primary')}
-                  className="inline-flex items-center gap-1.5 rounded-lg border border-slate-200 bg-slate-50 px-2.5 py-1.5 text-xs font-semibold text-slate-700 hover:bg-slate-100"
+                  className="inline-flex items-center gap-1.5 rounded-lg border border-slate-700 bg-slate-800/80 px-2.5 py-1.5 text-xs font-semibold text-white hover:bg-slate-700"
                 >
-                  <ArrowLeft className="h-3.5 w-3.5 text-blue-700" />
+                  <ArrowLeft className="h-3.5 w-3.5" />
                   Menu principal
                 </button>
                 <button
                   type="button"
                   onClick={() => setMobileMenuOpen(false)}
-                  className="rounded-lg p-1.5 text-slate-400 hover:bg-slate-100"
+                  className="rounded-lg p-1.5 text-slate-300 hover:bg-slate-800 hover:text-white"
                   aria-label="Fechar menu"
                 >
                   <X className="h-4 w-4" />
                 </button>
               </div>
               <div>
-                <p className="text-[11px] font-medium text-slate-500">Tópicos de</p>
-                <p className="font-display text-base font-bold text-slate-900 truncate">
+                <p className="text-[11px] font-medium text-slate-300">Tópicos de</p>
+                <p className="font-display text-base font-bold text-white truncate">
                   {currentTabItem.label}
                 </p>
               </div>
@@ -612,10 +613,10 @@ export function App() {
             <nav className="flex-1 overflow-y-auto p-3 space-y-4" aria-label="Tópicos da aba">
               {topicGroups.map((group) => (
                 <div key={group.heading} className="space-y-1">
-                  <p className="px-2 text-[11px] font-semibold text-slate-400">
+                  <p className="px-2 text-[11px] font-semibold uppercase tracking-wider text-slate-300">
                     {group.heading}
                   </p>
-                  <div className="space-y-0.5">
+                  <div className="space-y-1">
                     {group.items.map((topic) => {
                       const active = activeTopicItem?.id === topic.id;
                       return (
@@ -625,17 +626,16 @@ export function App() {
                           onClick={() => handleSelectTopic(topic, true)}
                           className={`flex w-full items-center justify-between gap-2 rounded-lg px-3 py-2.5 text-left text-xs transition-colors ${
                             active
-                              ? 'border border-blue-200 bg-blue-50 font-semibold text-blue-700'
-                              : 'border border-transparent text-slate-700 hover:bg-slate-100 hover:text-slate-900'
+                              ? 'bg-blue-700 font-semibold text-white shadow-sm'
+                              : 'text-slate-200 hover:bg-slate-800/90 hover:text-white'
                           }`}
                         >
                           <span className="truncate">{topic.label}</span>
                           {topic.meta && (
                             <span
-                              className={`font-mono text-[11px] tabular-nums shrink-0 ${getMetaToneClass(
-                                topic.metaTone,
-                                active
-                              )}`}
+                              className={`font-mono text-[11px] tabular-nums shrink-0 ${
+                                active ? 'text-white/90' : 'text-slate-300'
+                              }`}
                             >
                               {topic.meta}
                             </span>
@@ -653,16 +653,21 @@ export function App() {
     }
 
     return (
-      <div className="flex h-full flex-col justify-between bg-white border-r border-slate-200">
-        <div className={`${compact ? 'p-2' : 'p-4'} space-y-4 overflow-y-auto`}>
+      <div className="maisobra-rail flex h-full flex-col justify-between border-r">
+        <div className={`${compact ? 'p-2.5' : 'p-4'} space-y-4 overflow-y-auto`}>
           {/* Brand + Minimize / Expand Toggle */}
-          <div className={`flex items-center ${compact ? 'flex-col gap-2' : 'justify-between px-1'} pt-1`}>
+          <div className={`flex items-center ${compact ? 'flex-col gap-2.5' : 'justify-between px-1'} pt-1`}>
             <div className="flex items-center gap-2.5">
-              <BrandMark className="h-7 w-7 shrink-0" />
+              <BrandMark className="h-8 w-8 shrink-0" />
               {!compact && (
-                <span className="font-display text-lg font-bold tracking-tight text-slate-900 whitespace-nowrap">
-                  MaisObra
-                </span>
+                <div className="leading-none">
+                  <span className="font-display text-lg font-extrabold tracking-tight text-white whitespace-nowrap block">
+                    MaisObra
+                  </span>
+                  <span className="text-[10px] font-medium text-slate-300 tracking-wide whitespace-nowrap">
+                    Gestão Executiva
+                  </span>
+                </div>
               )}
             </div>
 
@@ -672,7 +677,7 @@ export function App() {
                 onClick={() => setPrimaryMinimized((v) => !v)}
                 title={compact ? 'Expandir menu principal' : 'Minimizar menu principal'}
                 aria-label={compact ? 'Expandir menu principal' : 'Minimizar menu principal'}
-                className="inline-flex h-8 w-8 items-center justify-center rounded-lg border border-slate-200 bg-slate-50 text-slate-600 hover:bg-slate-100 hover:text-slate-900 shrink-0"
+                className="inline-flex h-8 w-8 items-center justify-center rounded-lg border border-slate-700 bg-slate-800/80 text-slate-200 hover:bg-slate-700 hover:text-white transition-colors shrink-0"
               >
                 {compact ? (
                   <PanelLeftOpen className="h-4 w-4" />
@@ -686,7 +691,7 @@ export function App() {
               <button
                 type="button"
                 onClick={() => setMobileMenuOpen(false)}
-                className="rounded-lg p-1.5 text-slate-400 hover:bg-slate-100"
+                className="rounded-lg p-1.5 text-slate-300 hover:bg-slate-800 hover:text-white"
                 aria-label="Fechar menu"
               >
                 <X className="h-4 w-4" />
@@ -696,8 +701,8 @@ export function App() {
 
           {/* Active Project Selector */}
           {!compact && (
-            <div className="space-y-2 rounded-lg border border-slate-200 bg-slate-50 p-2.5">
-              <span className="block text-[11px] font-medium text-slate-500">
+            <div className="maisobra-rail-surface space-y-2 rounded-xl border p-3">
+              <span className="block text-[10px] font-semibold uppercase tracking-wider text-slate-300">
                 {copy.selectedProject}
               </span>
               {store.loggedInRole === 'gestor' ? (
@@ -706,7 +711,7 @@ export function App() {
                     id="project-select"
                     value={store.activeProjectId}
                     onChange={(e) => store.setActiveProjectId(e.target.value)}
-                    className="w-full rounded-md border border-slate-200 bg-white px-2.5 py-1.5 text-xs font-semibold text-slate-900 focus:border-blue-600 focus:outline-none"
+                    className="w-full rounded-lg border px-2.5 py-2 text-xs font-semibold text-white focus:border-blue-400 focus:outline-none"
                   >
                     {store.projects.map((p) => (
                       <option key={p.id} value={p.id}>
@@ -721,18 +726,18 @@ export function App() {
                       setMobileMenuOpen(false);
                       setProjectModal({ open: true, mode: 'create' });
                     }}
-                    className="inline-flex w-full items-center justify-center gap-1 rounded-md border border-slate-200 bg-white px-2.5 py-1.5 text-[11px] font-semibold text-slate-700 hover:bg-slate-100"
+                    className="inline-flex w-full items-center justify-center gap-1.5 rounded-lg border border-slate-700 bg-slate-800/90 px-2.5 py-1.5 text-[11px] font-semibold text-white hover:bg-slate-700 transition-colors"
                   >
-                    <Plus className="h-3 w-3" />
+                    <Plus className="h-3.5 w-3.5" />
                     {copy.newProject}
                   </button>
                 </>
               ) : (
-                <div className="rounded-md border border-slate-200 bg-white px-2.5 py-2">
-                  <p className="truncate text-xs font-semibold text-slate-900">
+                <div className="rounded-lg border border-slate-700/80 bg-slate-900/80 px-2.5 py-2">
+                  <p className="truncate text-xs font-semibold text-white">
                     {store.activeProject.nome}
                   </p>
-                  <p className="mt-0.5 text-[10px] text-slate-500">
+                  <p className="mt-0.5 text-[10px] text-slate-300">
                     Acesso exclusivo: {roleNames[store.activeRole]}
                   </p>
                 </div>
@@ -751,24 +756,30 @@ export function App() {
                   type="button"
                   onClick={() => handleNavigate(item.id, { fromDrawer: inDrawer })}
                   title={item.label}
-                  className={`flex w-full items-center ${
+                  className={`group flex w-full items-center ${
                     compact
                       ? 'justify-center p-2.5'
-                      : 'justify-between gap-2.5 px-3 py-2 text-xs'
-                  } rounded-lg font-medium transition-colors whitespace-nowrap ${
+                      : 'justify-between gap-2.5 px-3 py-2.5 text-xs'
+                  } rounded-xl font-medium transition-all duration-150 whitespace-nowrap ${
                     active
-                      ? 'bg-blue-700 text-white'
-                      : 'text-slate-600 hover:bg-slate-100 hover:text-slate-900'
+                      ? 'bg-blue-700 text-white font-semibold shadow-sm'
+                      : 'text-slate-200 hover:bg-slate-800/85 hover:text-white'
                   }`}
                 >
                   <span className="flex items-center gap-2.5 min-w-0">
-                    <Icon className="h-4 w-4 shrink-0" />
+                    <Icon
+                      className={`h-4 w-4 shrink-0 transition-transform duration-150 ${
+                        active ? 'text-white' : 'text-slate-300 group-hover:text-white'
+                      }`}
+                    />
                     {!compact && <span className="truncate">{item.label}</span>}
                   </span>
                   {!compact && (
                     <ChevronRight
-                      className={`h-3.5 w-3.5 shrink-0 ${
-                        active ? 'text-white/80' : 'text-slate-400'
+                      className={`h-3.5 w-3.5 shrink-0 transition-transform duration-150 ${
+                        active
+                          ? 'text-white translate-x-0.5'
+                          : 'text-slate-400 opacity-60 group-hover:opacity-100'
                       }`}
                     />
                   )}
@@ -780,14 +791,14 @@ export function App() {
 
         {/* User Footer & Logout */}
         {!compact ? (
-          <div className="border-t border-slate-200 p-4 space-y-3">
+          <div className="border-t border-slate-800 p-4 space-y-2.5">
             {store.activeUserProfile.nome && (
               <button
                 type="button"
                 onClick={() => handleNavigate('configuracoes', { fromDrawer: inDrawer })}
-                className="flex w-full items-center gap-2.5 rounded-lg border border-slate-200 bg-slate-50 px-2.5 py-2 text-left hover:bg-slate-100"
+                className="maisobra-rail-surface flex w-full items-center gap-2.5 rounded-xl border px-2.5 py-2 text-left hover:bg-slate-800 transition-colors"
               >
-                <div className="h-7 w-7 shrink-0 overflow-hidden rounded-md bg-slate-200 flex items-center justify-center">
+                <div className="h-8 w-8 shrink-0 overflow-hidden rounded-lg bg-slate-800 border border-slate-700 flex items-center justify-center">
                   {store.activeUserProfile.avatarUrl ? (
                     <img
                       src={store.activeUserProfile.avatarUrl}
@@ -795,36 +806,38 @@ export function App() {
                       className="h-full w-full object-cover"
                     />
                   ) : (
-                    <User className="h-3.5 w-3.5 text-slate-500" />
+                    <User className="h-4 w-4 text-slate-200" />
                   )}
                 </div>
                 <div className="min-w-0 flex-1">
-                  <p className="truncate text-xs font-semibold text-slate-900">
+                  <p className="truncate text-xs font-semibold text-white">
                     {store.activeUserProfile.nome}
                   </p>
-                  <p className="truncate text-[10px] text-slate-500">
+                  <p className="truncate text-[10px] text-slate-300">
                     {store.activeUserProfile.cargo || roleNames[store.activeRole]}
                   </p>
                 </div>
               </button>
             )}
 
+            <PWAInstallButton variant="sidebar" />
+
             <button
               type="button"
               onClick={store.logout}
-              className="inline-flex w-full items-center justify-center gap-1.5 rounded-lg border border-slate-200 bg-white px-3 py-2 text-xs font-semibold text-slate-700 hover:bg-slate-100"
+              className="inline-flex w-full items-center justify-center gap-1.5 rounded-xl border border-slate-700 bg-slate-900 px-3 py-2 text-xs font-semibold text-slate-100 hover:bg-slate-800 hover:text-white transition-colors"
             >
               <LogOut className="h-3.5 w-3.5" />
               {copy.logoutBtn}
             </button>
           </div>
         ) : (
-          <div className="border-t border-slate-200 p-2 flex flex-col items-center gap-1.5">
+          <div className="border-t border-slate-800 p-2 flex flex-col items-center gap-2">
             <button
               type="button"
               onClick={() => handleNavigate('configuracoes')}
               title={store.activeUserProfile.nome || roleNames[store.activeRole]}
-              className="flex h-9 w-9 items-center justify-center rounded-lg border border-slate-200 bg-slate-50 text-slate-700 hover:bg-slate-100 overflow-hidden"
+              className="flex h-9 w-9 items-center justify-center rounded-xl border border-slate-700 bg-slate-800 text-white hover:bg-slate-700 overflow-hidden"
             >
               {store.activeUserProfile.avatarUrl ? (
                 <img
@@ -840,7 +853,7 @@ export function App() {
               type="button"
               onClick={store.logout}
               title={copy.logoutBtn}
-              className="flex h-8 w-9 items-center justify-center rounded-lg border border-slate-200 bg-white text-slate-600 hover:bg-slate-100"
+              className="flex h-9 w-9 items-center justify-center rounded-xl border border-slate-700 bg-slate-900 text-slate-200 hover:bg-slate-800 hover:text-white"
             >
               <LogOut className="h-3.5 w-3.5" />
             </button>
@@ -850,36 +863,40 @@ export function App() {
     );
   };
 
-  const SecondaryTopicsPanel = () => (
-    <aside
-      aria-label={`Tópicos de ${currentTabItem.label}`}
-      className="no-print flex h-screen w-60 shrink-0 sticky top-0 flex-col border-r border-slate-200 bg-slate-50/70"
-    >
-      <div className="flex items-start justify-between gap-2 border-b border-slate-200 bg-white px-4 py-3.5">
+  const LateralTopicsPanel = () => (
+    <div className="maisobra-rail-surface flex h-full flex-col border-r border-slate-800">
+      <div className="border-b border-slate-800 px-3.5 py-3.5 flex items-start justify-between gap-2">
         <div className="min-w-0">
-          <p className="text-[11px] font-medium text-slate-500">Tópicos</p>
-          <h2 className="font-display text-sm font-bold text-slate-900 truncate">
+          <span className="inline-flex items-center gap-1.5 text-[10px] font-bold uppercase tracking-wider text-slate-300">
+            <ListTree className="h-3.5 w-3.5 text-blue-400 shrink-0" />
+            Tópicos da aba
+          </span>
+          <p className="mt-1 font-display text-sm font-bold text-white truncate">
             {currentTabItem.label}
-          </h2>
+          </p>
         </div>
+
         <button
           type="button"
           onClick={() => setTopicsOpen(false)}
-          title="Recolher aba de tópicos"
-          aria-label="Recolher aba de tópicos"
-          className="rounded-lg p-1.5 text-slate-400 hover:bg-slate-100 hover:text-slate-700 shrink-0"
+          title="Ocultar painel lateral de tópicos"
+          aria-label="Ocultar painel lateral de tópicos"
+          className="inline-flex h-7 w-7 items-center justify-center rounded-lg border border-slate-700 bg-slate-900 text-slate-300 hover:bg-slate-800 hover:text-white shrink-0 transition-colors"
         >
-          <ChevronLeft className="h-4 w-4" />
+          <X className="h-3.5 w-3.5" />
         </button>
       </div>
 
-      <nav className="flex-1 overflow-y-auto px-3 py-3 space-y-4">
+      <nav
+        className="flex-1 overflow-y-auto p-3 space-y-4"
+        aria-label={`Tópicos de ${currentTabItem.label}`}
+      >
         {topicGroups.map((group) => (
           <div key={group.heading} className="space-y-1">
-            <p className="px-2 text-[11px] font-semibold text-slate-400">
+            <p className="px-2 text-[10px] font-bold uppercase tracking-wider text-slate-400">
               {group.heading}
             </p>
-            <div className="space-y-0.5">
+            <div className="space-y-1">
               {group.items.map((topic) => {
                 const active = activeTopicItem?.id === topic.id;
                 return (
@@ -888,19 +905,18 @@ export function App() {
                     type="button"
                     onClick={() => handleSelectTopic(topic)}
                     title={topic.label}
-                    className={`flex w-full items-center justify-between gap-2 rounded-lg px-2.5 py-2 text-left text-xs transition-colors min-h-[34px] ${
+                    className={`flex w-full items-center justify-between gap-2 rounded-xl px-3 py-2 text-left text-xs transition-all duration-150 ${
                       active
-                        ? 'border border-blue-200 bg-white font-semibold text-blue-700 shadow-xs'
-                        : 'border border-transparent text-slate-700 hover:bg-white hover:text-slate-900'
+                        ? 'bg-blue-700 font-semibold text-white shadow-sm'
+                        : 'text-slate-200 hover:bg-slate-800/90 hover:text-white'
                     }`}
                   >
                     <span className="truncate">{topic.label}</span>
                     {topic.meta && (
                       <span
-                        className={`font-mono text-[11px] tabular-nums shrink-0 ${getMetaToneClass(
-                          topic.metaTone,
-                          active
-                        )}`}
+                        className={`font-mono text-[11px] tabular-nums shrink-0 ${
+                          active ? 'text-white/95 font-semibold' : getMetaToneClass(topic.metaTone, false)
+                        }`}
                       >
                         {topic.meta}
                       </span>
@@ -912,7 +928,7 @@ export function App() {
           </div>
         ))}
       </nav>
-    </aside>
+    </div>
   );
 
   if (!store.loggedInRole) {
@@ -922,8 +938,9 @@ export function App() {
         data-accent={store.appSettings.accentColor}
         data-font={store.appSettings.fontFamily}
         data-device={effectiveDevice}
-        className="maisobra-shell min-h-dvh bg-slate-50 text-slate-900"
+        className="maisobra-shell min-h-dvh bg-[#eef2f7] text-slate-900"
       >
+        <OfflineBanner />
         <LoginView
           projects={store.allProjects}
           gestorAccount={store.gestorAccount}
@@ -951,28 +968,35 @@ export function App() {
       data-font={store.appSettings.fontFamily}
       data-layout={resolvedLayout}
       data-device={effectiveDevice}
-      className={`maisobra-shell min-h-dvh bg-slate-50 text-slate-900 ${
-        mobilePreview ? 'flex items-center justify-center bg-slate-200 p-4' : ''
+      className={`maisobra-shell min-h-dvh bg-[#eef2f7] text-slate-900 ${
+        mobilePreview ? 'flex items-center justify-center bg-slate-300 p-4' : ''
       }`}
     >
       <div
         className={
           mobilePreview
-            ? 'relative flex h-[844px] w-full max-w-[390px] flex-col overflow-hidden rounded-3xl border border-slate-300 bg-slate-50 shadow-2xl'
+            ? 'relative flex h-[844px] w-full max-w-[390px] flex-col overflow-hidden rounded-3xl border border-slate-300 bg-[#eef2f7] shadow-2xl'
             : 'flex min-h-dvh w-full'
         }
       >
-        {/* Adaptive Sidebar Rail (PC & Tablet in 'sidebar' or 'compact' framing) */}
+        {/* Adaptive Obsidian Sidebar Rail + Secondary Lateral Topics Panel */}
         {!mobilePreview && (resolvedLayout === 'sidebar' || resolvedLayout === 'compact') && (
           <div className="no-print flex shrink-0">
             <aside
-              className={`shrink-0 sticky top-0 h-screen transition-all duration-150 ${
-                effectivePrimaryMinimized ? 'w-16' : 'w-60'
+              className={`shrink-0 sticky top-0 h-screen transition-[width] duration-200 ${
+                effectivePrimaryMinimized ? 'w-[72px]' : 'w-64'
               }`}
             >
               <SidebarBody compact={effectivePrimaryMinimized} />
             </aside>
-            {topicsOpen && topicGroups.length > 0 && <SecondaryTopicsPanel />}
+            {topicsOpen && flatTopics.length > 0 && (
+              <aside
+                aria-label={`Painel lateral de tópicos de ${currentTabItem.label}`}
+                className="shrink-0 sticky top-0 h-screen w-52 lg:w-56 xl:w-60 transition-[width] duration-200"
+              >
+                <LateralTopicsPanel />
+              </aside>
+            )}
           </div>
         )}
 
@@ -980,10 +1004,10 @@ export function App() {
         {mobileMenuOpen && (
           <div className="no-print fixed inset-0 z-50 flex">
             <div
-              className="fixed inset-0 bg-slate-900/45 backdrop-blur-[1px]"
+              className="fixed inset-0 bg-slate-950/60 backdrop-blur-[2px]"
               onClick={() => setMobileMenuOpen(false)}
             />
-            <div className="relative z-10 w-72 max-w-[85vw] h-full">
+            <div className="relative z-10 w-72 max-w-[85vw] h-full shadow-2xl">
               <SidebarBody inDrawer />
             </div>
           </div>
@@ -991,9 +1015,9 @@ export function App() {
 
         {/* Main Workspace Column */}
         <div className="flex min-w-0 flex-1 flex-col">
-          {/* Top Header */}
-          <header className="no-print sticky top-0 z-30 flex min-h-14 items-center justify-between gap-3 border-b border-slate-200 bg-white px-3 sm:px-5 lg:px-6 safe-pt">
-            <div className="flex items-center gap-2.5 min-w-0">
+          {/* Top Header (Unified Obsidian-Slate Rail Chrome) */}
+          <header className="maisobra-rail border-b-accent no-print sticky top-0 z-30 flex min-h-[58px] items-center justify-between gap-2 sm:gap-3 px-2.5 sm:px-5 lg:px-7 safe-pt shadow-sm">
+            <div className="flex items-center gap-2 min-w-0 flex-1">
               {(effectiveDevice === 'mobile' || resolvedLayout === 'topbar') && (
                 <button
                   type="button"
@@ -1001,8 +1025,8 @@ export function App() {
                     setMobileDrawerStep('primary');
                     setMobileMenuOpen(true);
                   }}
-                  className={`rounded-lg p-2 text-slate-600 hover:bg-slate-100 ${
-                    resolvedLayout === 'topbar' && effectiveDevice !== 'mobile' ? 'lg:hidden' : 'inline-flex'
+                  className={`min-h-[40px] min-w-[40px] sm:min-h-[36px] sm:min-w-[36px] items-center justify-center rounded-lg border border-slate-700 bg-slate-800/90 p-2 text-slate-100 hover:bg-slate-700 shrink-0 ${
+                    resolvedLayout === 'topbar' && effectiveDevice !== 'mobile' ? 'lg:hidden inline-flex' : 'inline-flex'
                   }`}
                   aria-label="Abrir menu"
                 >
@@ -1017,33 +1041,37 @@ export function App() {
                   <button
                     type="button"
                     onClick={() => setTopicsOpen(true)}
-                    className="inline-flex items-center gap-1.5 rounded-lg border border-slate-200 bg-slate-50 px-2.5 py-1.5 text-xs font-semibold text-slate-700 hover:bg-slate-100 whitespace-nowrap shrink-0"
-                    title="Abrir tópicos desta aba"
+                    className="inline-flex items-center gap-1.5 rounded-lg border border-slate-700 bg-slate-800/90 px-2.5 sm:px-3 py-1.5 text-xs font-semibold text-white hover:bg-slate-700 whitespace-nowrap shrink-0"
+                    title="Abrir painel lateral de tópicos desta aba"
                   >
-                    <ListTree className="h-3.5 w-3.5 text-blue-700" />
+                    <ListTree className="h-3.5 w-3.5 text-blue-400" />
                     <span className="hidden sm:inline">Tópicos</span>
                   </button>
                 )}
 
               {(resolvedLayout === 'topbar' || effectiveDevice === 'mobile') && (
-                <div className="inline-flex items-center gap-2 mr-0.5 shrink-0">
-                  <BrandMark className="h-6 w-6 shrink-0" />
+                <div
+                  className={`items-center gap-2 mr-0.5 shrink-0 ${
+                    effectiveDevice === 'mobile' ? 'hidden min-[360px]:inline-flex' : 'inline-flex'
+                  }`}
+                >
+                  <BrandMark className="h-7 w-7 shrink-0" inverted />
                   {effectiveDevice !== 'mobile' && (
-                    <span className="font-display text-base font-bold tracking-tight text-slate-900 whitespace-nowrap">
+                    <span className="font-display text-lg font-extrabold tracking-tight text-white whitespace-nowrap">
                       MaisObra
                     </span>
                   )}
                 </div>
               )}
 
-              <div className="flex items-center gap-2 text-xs text-slate-500 min-w-0">
+              <div className="flex items-center gap-1.5 sm:gap-2 text-xs text-slate-300 min-w-0">
                 {resolvedLayout === 'topbar' &&
                 effectiveDevice !== 'mobile' &&
                 store.loggedInRole === 'gestor' ? (
                   <select
                     value={store.activeProjectId}
                     onChange={(e) => store.setActiveProjectId(e.target.value)}
-                    className="hidden sm:inline rounded-md border border-slate-200 bg-slate-50 px-2 py-1 text-xs font-semibold text-slate-900 focus:outline-none max-w-[200px]"
+                    className="hidden sm:inline rounded-lg border border-slate-700 bg-slate-900 px-2.5 py-1.5 text-xs font-bold text-white focus:outline-none max-w-[210px]"
                   >
                     {store.projects.map((p) => (
                       <option key={p.id} value={p.id}>
@@ -1053,30 +1081,30 @@ export function App() {
                     ))}
                   </select>
                 ) : (
-                  <span className="hidden sm:inline font-medium text-slate-900 truncate max-w-[180px]">
+                  <span className="hidden sm:inline font-semibold text-slate-200 truncate max-w-[200px]">
                     {store.activeProject.nome}
                   </span>
                 )}
-                <span className="hidden sm:inline" aria-hidden="true">
+                <span className="hidden sm:inline text-slate-500" aria-hidden="true">
                   /
                 </span>
-                <span className="font-semibold text-slate-800 truncate">
+                <span className="font-display text-sm sm:text-[15px] font-bold text-white truncate">
                   {currentTabItem.label}
                 </span>
                 {activeTopicItem && (
                   <>
-                    <span className="hidden lg:inline" aria-hidden="true">
+                    <span className="hidden lg:inline text-slate-500" aria-hidden="true">
                       /
                     </span>
-                    <span className="hidden lg:inline text-slate-600 truncate max-w-[220px]">
+                    <span className="hidden lg:inline font-medium text-slate-300 truncate max-w-[220px]">
                       {activeTopicItem.label}
                     </span>
                   </>
                 )}
-                <span className="hidden md:inline" aria-hidden="true">
+                <span className="hidden md:inline text-slate-500" aria-hidden="true">
                   ·
                 </span>
-                <span className="hidden md:inline text-blue-700 font-medium whitespace-nowrap shrink-0">
+                <span className="hidden md:inline rounded-md border border-slate-700 bg-slate-800/90 px-2 py-0.5 text-[11px] font-semibold text-blue-300 whitespace-nowrap shrink-0">
                   {store.activeUserProfile.nome
                     ? `${store.activeUserProfile.nome} (${roleNames[store.activeRole]})`
                     : roleNames[store.activeRole]}
@@ -1085,12 +1113,14 @@ export function App() {
             </div>
 
             <div className="flex items-center gap-1.5 sm:gap-2 shrink-0">
+              <PWAInstallButton variant="header" />
+
               {/* Mobile App Preview Toggle (Visible only on PC / Desktop) */}
               {deviceProfile.deviceType === 'desktop' && (
                 <button
                   type="button"
                   onClick={() => setMobilePreview((v) => !v)}
-                  className="hidden md:inline-flex items-center gap-1.5 rounded-lg border border-slate-200 bg-white px-3 py-1.5 text-xs font-medium text-slate-700 hover:bg-slate-50 whitespace-nowrap shrink-0"
+                  className="hidden md:inline-flex items-center gap-1.5 rounded-lg border border-slate-700 bg-slate-800/90 px-3 py-1.5 text-xs font-semibold text-slate-100 hover:bg-slate-700 hover:text-white whitespace-nowrap shrink-0 transition-colors"
                   title="Alternar visualização Web / App Mobile"
                 >
                   {mobilePreview ? (
@@ -1113,21 +1143,21 @@ export function App() {
                   <button
                     type="button"
                     onClick={() => setAlertsOpen((o) => !o)}
-                    className="relative inline-flex items-center justify-center rounded-lg border border-slate-200 bg-white p-2 text-slate-700 hover:bg-slate-50"
+                    className="relative inline-flex min-h-[40px] min-w-[40px] sm:min-h-[36px] sm:min-w-[36px] items-center justify-center rounded-lg border border-slate-700 bg-slate-800/90 p-2 text-slate-100 hover:bg-slate-700 hover:text-white transition-colors"
                     aria-label={copy.criticalNotifications}
                   >
                     <Bell className="h-4 w-4" />
                     {unreadAlerts.length > 0 && (
-                      <span className="absolute -right-1 -top-1 flex h-4 min-w-[16px] items-center justify-center rounded-full bg-red-600 px-1 font-mono text-[10px] font-bold text-white tabular-nums">
+                      <span className="absolute -right-1 -top-1 flex h-4 min-w-[16px] items-center justify-center rounded-full bg-red-600 px-1 font-mono text-[10px] font-bold text-white tabular-nums shadow-xs">
                         {unreadAlerts.length}
                       </span>
                     )}
                   </button>
 
                   {alertsOpen && (
-                    <div className="absolute right-0 mt-2 w-80 max-w-[calc(100vw-1.5rem)] rounded-xl border border-slate-200 bg-white shadow-xl z-50">
-                      <div className="flex items-center justify-between border-b border-slate-100 px-4 py-3">
-                        <span className="text-xs font-semibold text-slate-900">
+                    <div className="absolute right-0 mt-2 w-80 max-w-[calc(100vw-1.5rem)] rounded-xl border border-slate-200 bg-white text-slate-900 shadow-2xl z-50 overflow-hidden">
+                      <div className="maisobra-rail border-b-accent flex items-center justify-between px-4 py-3">
+                        <span className="text-xs font-bold text-white">
                           {copy.criticalNotifications} ({store.criticalAlerts.length})
                         </span>
                         {unreadAlerts.length > 0 && (
@@ -1136,7 +1166,7 @@ export function App() {
                             onClick={() =>
                               store.markAllAlertsRead(store.criticalAlerts.map((a) => a.id))
                             }
-                            className="inline-flex items-center gap-1 text-[11px] font-medium text-blue-700 hover:text-blue-800"
+                            className="inline-flex items-center gap-1 text-[11px] font-semibold text-blue-300 hover:text-white"
                           >
                             <Check className="h-3 w-3" /> {copy.markRead}
                           </button>
@@ -1190,9 +1220,10 @@ export function App() {
               <button
                 type="button"
                 onClick={() => openWhatsApp()}
-                className="inline-flex items-center gap-1.5 rounded-lg bg-emerald-600 px-2.5 sm:px-3 py-2 text-xs font-semibold text-white hover:bg-emerald-700 whitespace-nowrap shrink-0"
+                className="inline-flex min-h-[40px] min-w-[40px] sm:min-h-[36px] sm:min-w-0 items-center justify-center gap-1.5 rounded-lg bg-emerald-700 px-2.5 sm:px-3 py-2 text-xs font-semibold text-white hover:bg-emerald-800 whitespace-nowrap shrink-0 shadow-xs transition-colors"
+                aria-label="Abrir WhatsApp"
               >
-                <MessageCircle className="h-3.5 w-3.5" />
+                <MessageCircle className="h-4 w-4 sm:h-3.5 sm:w-3.5" />
                 <span className="hidden sm:inline">WhatsApp</span>
               </button>
 
@@ -1201,20 +1232,23 @@ export function App() {
                 type="button"
                 onClick={store.logout}
                 title={copy.logoutBtn}
-                className="inline-flex items-center gap-1 rounded-lg border border-slate-200 bg-white px-2.5 py-2 text-xs font-medium text-slate-700 hover:bg-slate-50 whitespace-nowrap shrink-0"
+                aria-label={copy.logoutBtn}
+                className="inline-flex min-h-[40px] min-w-[40px] sm:min-h-[36px] sm:min-w-[36px] items-center justify-center gap-1 rounded-lg border border-slate-700 bg-slate-800/90 px-2.5 py-2 text-xs font-semibold text-slate-100 hover:bg-slate-700 hover:text-white whitespace-nowrap shrink-0 transition-colors"
               >
-                <LogOut className="h-3.5 w-3.5" />
+                <LogOut className="h-4 w-4 sm:h-3.5 sm:w-3.5" />
                 <span className="hidden xl:inline">{copy.logoutBtn}</span>
               </button>
             </div>
           </header>
 
+          <OfflineBanner />
+
           {/* Horizontal Topbar Navigation (PC / Tablet when resolvedLayout === 'topbar') */}
           {!mobilePreview && resolvedLayout === 'topbar' && effectiveDevice !== 'mobile' && (
-            <div className="no-print border-b border-slate-200 bg-white">
+            <div className="maisobra-rail no-print border-b border-slate-800">
               <nav
                 aria-label="Navegação superior"
-                className="flex items-center gap-1 overflow-x-auto px-4 lg:px-6 py-2"
+                className="flex items-center gap-1.5 overflow-x-auto px-4 lg:px-6 py-2"
               >
                 {visibleNavItems.map((item) => {
                   const Icon = item.icon;
@@ -1224,10 +1258,10 @@ export function App() {
                       key={item.id}
                       type="button"
                       onClick={() => handleNavigate(item.id)}
-                      className={`inline-flex items-center gap-1.5 rounded-lg px-3 py-1.5 text-xs font-medium transition-colors whitespace-nowrap shrink-0 ${
+                      className={`inline-flex items-center gap-1.5 rounded-lg px-3 py-1.5 text-xs font-semibold transition-colors whitespace-nowrap shrink-0 ${
                         active
-                          ? 'bg-blue-700 text-white'
-                          : 'text-slate-600 hover:bg-slate-100 hover:text-slate-900'
+                          ? 'bg-blue-700 text-white shadow-xs'
+                          : 'text-slate-200 hover:bg-slate-800 hover:text-white'
                       }`}
                     >
                       <Icon className="h-3.5 w-3.5 shrink-0" />
@@ -1239,9 +1273,9 @@ export function App() {
               {flatTopics.length > 0 && (
                 <nav
                   aria-label={`Tópicos de ${currentTabItem.label}`}
-                  className="flex items-center gap-1.5 overflow-x-auto border-t border-slate-100 bg-slate-50/70 px-4 lg:px-6 py-1.5"
+                  className="maisobra-rail-surface flex items-center gap-1.5 overflow-x-auto border-t border-slate-800 px-4 lg:px-6 py-2"
                 >
-                  <span className="text-[11px] font-medium text-slate-400 pr-1 whitespace-nowrap shrink-0">
+                  <span className="text-[11px] font-bold uppercase tracking-wider text-slate-300 pr-1.5 whitespace-nowrap shrink-0">
                     {currentTabItem.shortLabel}:
                   </span>
                   {flatTopics.map((topic) => {
@@ -1251,19 +1285,18 @@ export function App() {
                         key={topic.id}
                         type="button"
                         onClick={() => handleSelectTopic(topic)}
-                        className={`inline-flex items-center gap-1.5 rounded-md px-2.5 py-1 text-xs transition-colors whitespace-nowrap shrink-0 ${
+                        className={`inline-flex items-center gap-1.5 rounded-lg px-2.5 py-1 text-xs transition-colors whitespace-nowrap shrink-0 ${
                           active
-                            ? 'border border-blue-200 bg-white font-semibold text-blue-700'
-                            : 'text-slate-600 hover:bg-white hover:text-slate-900'
+                            ? 'bg-blue-700 font-semibold text-white shadow-xs'
+                            : 'border border-slate-700 bg-slate-900 font-medium text-slate-200 hover:border-slate-500 hover:text-white'
                         }`}
                       >
                         <span>{topic.shortLabel || topic.label}</span>
                         {topic.meta && (
                           <span
-                            className={`font-mono text-[10px] tabular-nums ${getMetaToneClass(
-                              topic.metaTone,
-                              active
-                            )}`}
+                            className={`font-mono text-[10px] tabular-nums ${
+                              active ? 'text-white/95 font-semibold' : getMetaToneClass(topic.metaTone, false)
+                            }`}
                           >
                             {topic.meta}
                           </span>
@@ -1280,7 +1313,7 @@ export function App() {
           {effectiveDevice === 'mobile' && flatTopics.length > 1 && (
             <nav
               aria-label={`Tópicos de ${currentTabItem.label}`}
-              className="no-print flex items-center gap-1.5 overflow-x-auto border-b border-slate-200 bg-slate-50 px-3 py-2"
+              className="maisobra-rail-surface no-print flex items-center gap-1.5 overflow-x-auto border-b border-slate-800 px-3 py-2"
             >
               {flatTopics.map((topic) => {
                 const active = activeTopicItem?.id === topic.id;
@@ -1289,19 +1322,18 @@ export function App() {
                     key={topic.id}
                     type="button"
                     onClick={() => handleSelectTopic(topic)}
-                    className={`inline-flex items-center gap-1.5 rounded-lg px-2.5 py-1.5 text-xs transition-colors whitespace-nowrap shrink-0 ${
+                    className={`inline-flex min-h-[38px] items-center gap-1.5 rounded-lg px-2.5 py-1.5 text-xs transition-colors whitespace-nowrap shrink-0 ${
                       active
-                        ? 'border border-blue-200 bg-blue-50 font-semibold text-blue-700'
-                        : 'border border-slate-200 bg-white text-slate-700'
+                        ? 'bg-blue-700 font-semibold text-white shadow-xs'
+                        : 'border border-slate-700 bg-slate-900 font-medium text-slate-200 hover:text-white'
                     }`}
                   >
                     <span>{topic.shortLabel || topic.label}</span>
                     {topic.meta && (
                       <span
-                        className={`font-mono text-[10px] tabular-nums ${getMetaToneClass(
-                          topic.metaTone,
-                          active
-                        )}`}
+                        className={`font-mono text-[10px] tabular-nums ${
+                          active ? 'text-white/95 font-semibold' : getMetaToneClass(topic.metaTone, false)
+                        }`}
                       >
                         {topic.meta}
                       </span>
@@ -1314,28 +1346,30 @@ export function App() {
 
           {/* Main Scrollable Viewport — 100% framed per device */}
           <main
-            className={`flex-1 overflow-y-auto ${
+            className={`flex-1 min-w-0 overflow-y-auto safe-px ${
               effectiveDevice === 'mobile'
-                ? 'px-3 py-3 pb-24'
+                ? 'py-3.5 pb-24'
                 : effectiveDevice === 'tablet'
-                  ? 'px-4 py-4 md:px-5 md:py-5 pb-8'
-                  : 'px-5 py-5 lg:px-7 lg:py-6 pb-8'
+                  ? 'py-4 md:px-6 md:py-5 pb-8'
+                  : 'py-5 lg:px-7 lg:py-6 pb-10'
             }`}
           >
             <div
               className={
-                effectiveDevice === 'desktop' ? 'mx-auto w-full max-w-[1680px]' : 'w-full'
+                effectiveDevice === 'desktop'
+                  ? 'mx-auto w-full min-w-0 max-w-[1680px]'
+                  : 'w-full min-w-0'
               }
             >
               {renderContent()}
             </div>
           </main>
 
-          {/* Dedicated Smartphone Bottom Navigation Bar */}
+          {/* Dedicated Smartphone Bottom Navigation Bar (Obsidian-Slate Uniform Chrome) */}
           {effectiveDevice === 'mobile' && (
             <nav
               aria-label="Navegação rápida mobile"
-              className={`no-print border-t border-slate-200 bg-white px-1.5 pt-1.5 safe-pb ${
+              className={`maisobra-rail border-t-accent no-print px-1.5 pt-1.5 safe-pb shadow-[0_-2px_10px_rgba(9,13,22,0.22)] ${
                 mobilePreview
                   ? 'sticky bottom-0 z-30 flex items-center justify-around'
                   : 'fixed bottom-0 left-0 right-0 z-30 flex items-center justify-around'
@@ -1349,12 +1383,14 @@ export function App() {
                     key={item.id}
                     type="button"
                     onClick={() => handleNavigate(item.id)}
-                    className={`flex min-h-[46px] flex-1 flex-col items-center justify-center gap-0.5 rounded-lg px-1 text-[10px] font-medium ${
-                      active ? 'text-blue-700 font-semibold' : 'text-slate-500'
+                    className={`flex min-h-[48px] min-w-0 flex-1 flex-col items-center justify-center gap-0.5 rounded-xl px-1 text-[10px] transition-colors ${
+                      active
+                        ? 'bg-blue-700 text-white font-bold shadow-xs'
+                        : 'font-medium text-slate-300 hover:bg-slate-800/80 hover:text-white'
                     }`}
                   >
-                    <Icon className="h-4 w-4" />
-                    <span className="truncate max-w-[68px]">{item.shortLabel}</span>
+                    <Icon className="h-4 w-4 shrink-0" />
+                    <span className="truncate max-w-full">{item.shortLabel}</span>
                   </button>
                 );
               })}
@@ -1364,9 +1400,9 @@ export function App() {
                   setMobileDrawerStep('primary');
                   setMobileMenuOpen(true);
                 }}
-                className="flex min-h-[46px] flex-1 flex-col items-center justify-center gap-0.5 rounded-lg px-1 text-[10px] font-medium text-slate-600"
+                className="flex min-h-[48px] min-w-0 flex-1 flex-col items-center justify-center gap-0.5 rounded-xl px-1 text-[10px] font-semibold text-slate-200 hover:bg-slate-800/80 hover:text-white"
               >
-                <Menu className="h-4 w-4" />
+                <Menu className="h-4 w-4 shrink-0" />
                 <span>Menu</span>
               </button>
             </nav>

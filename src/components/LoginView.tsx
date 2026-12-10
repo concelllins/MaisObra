@@ -22,7 +22,7 @@ import { COVER_IMAGE_URL } from '../store/useObraStore';
 import { ROLE_LABELS_I18N, UI_COPY } from '../utils/i18n';
 import { BrandMark } from './BrandMark';
 
-const HERO_ARCHITECTURE_IMAGE = '/src/assets/images/hero_login_architecture_1796146627711.jpg';
+const HERO_ARCHITECTURE_IMAGE = './src/assets/images/hero_login_architecture_1796146627711.jpg';
 
 const LOGIN_HERO_COPY: Record<
   AppLanguage,
@@ -283,7 +283,7 @@ export const LoginView: React.FC<LoginViewProps> = ({
     >
       {/* Left Architectural Showcase (Desktop & Landscape Tablet) */}
       <section
-        className={`relative flex-col justify-between overflow-hidden bg-slate-950 p-8 xl:p-14 ${
+        className={`relative flex-col justify-between overflow-hidden bg-[#0b1220] p-8 xl:p-14 ${
           useSplitLayout ? 'flex col-span-6 xl:col-span-7' : 'hidden'
         }`}
       >
@@ -374,19 +374,19 @@ export const LoginView: React.FC<LoginViewProps> = ({
             <span>{heroCopy.portalContext}</span>
           </div>
 
-          <div className="flex items-center gap-2">
+          <div className="flex items-center gap-2 shrink-0">
             {onToggleTheme && (
               <button
                 type="button"
                 onClick={onToggleTheme}
                 aria-label={themeMode === 'dark' ? 'Ativar modo claro' : 'Ativar modo escuro'}
                 title={themeMode === 'dark' ? 'Modo Claro' : 'Modo Escuro'}
-                className="inline-flex h-8 w-8 items-center justify-center rounded-lg border border-slate-200 bg-white text-slate-600 transition-colors hover:bg-slate-50 hover:text-slate-900"
+                className="inline-flex h-10 w-10 sm:h-9 sm:w-9 items-center justify-center rounded-lg border border-slate-200 bg-white text-slate-600 transition-colors hover:bg-slate-50 hover:text-slate-900"
               >
                 {themeMode === 'dark' ? (
-                  <Sun className="h-3.5 w-3.5" />
+                  <Sun className="h-4 w-4 sm:h-3.5 sm:w-3.5" />
                 ) : (
-                  <Moon className="h-3.5 w-3.5" />
+                  <Moon className="h-4 w-4 sm:h-3.5 sm:w-3.5" />
                 )}
               </button>
             )}
@@ -398,7 +398,7 @@ export const LoginView: React.FC<LoginViewProps> = ({
                   key={l}
                   type="button"
                   onClick={() => onChangeLanguage(l)}
-                  className={`rounded-md px-2 py-1 text-[11px] font-semibold uppercase transition-colors ${
+                  className={`min-h-[36px] sm:min-h-0 rounded-md px-2.5 sm:px-2 py-1 text-[11px] font-semibold uppercase transition-colors ${
                     language === l
                       ? 'bg-blue-700 text-white'
                       : 'text-slate-600 hover:bg-white hover:text-slate-900'

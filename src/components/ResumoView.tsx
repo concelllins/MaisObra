@@ -1283,15 +1283,10 @@ export const ResumoView: React.FC<ResumoViewProps> = ({
                 <div className="flex items-center justify-between gap-2 px-4 py-2.5">
                   <dt className="text-slate-600">
                     <span>Valor restante para o término da obra</span>
-                    {costSummary.todasEtapasOrcadas &&
-                      Math.abs(costSummary.diferencaEtapasVsPrevisto) >= 0.01 && (
-                        <span className="block text-[11px] text-blue-700">
-                          Base: {costSummary.totalEtapasCount} etapas orçadas (
-                          {formatCurrency(costSummary.sumEtapasOrcado)} ·{' '}
-                          {costSummary.diferencaEtapasVsPrevisto > 0 ? '+' : ''}
-                          {formatCurrency(costSummary.diferencaEtapasVsPrevisto)} vs previsto)
-                        </span>
-                      )}
+                    <span className="block text-[11px] text-slate-400">
+                      Previsto − (M.O. + Materiais + Perdas
+                      {costSummary.orcamentosAprovadosTotal > 0 ? ' + Orçamentos aprovados' : ''})
+                    </span>
                   </dt>
                   <dd
                     className={`font-mono font-semibold tabular-nums ${

@@ -430,6 +430,7 @@ export interface ObraProject {
   areaTotalPrevista: number;
   orcamentoTotalPrevisto: number;
   custosAdicionais?: number;
+  aportesRecebidosManual?: number | null;
   valorPorM2Previsto?: number;
   valorM2MaoDeObraContrato?: number;
   custoEstimadoMaoDeObra?: number;

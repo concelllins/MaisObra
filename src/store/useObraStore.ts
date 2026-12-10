@@ -74,19 +74,19 @@ export interface SupabaseCloudStatus {
   lastError: string | null;
 }
 
-export const COVER_IMAGE_URL = '/src/assets/images/construction_site_cover_1796128864883.jpg';
+export const COVER_IMAGE_URL = './src/assets/images/construction_site_cover_1796128864883.jpg';
 export const FIELD_PHOTO_PRESETS = [
   {
     label: 'Laje e Armação (Inspeção)',
-    url: '/src/assets/images/site_foundation_slab_1796128865019.jpg',
+    url: './src/assets/images/site_foundation_slab_1796128865019.jpg',
   },
   {
     label: 'Alvenaria e Instalações',
-    url: '/src/assets/images/site_masonry_wall_1796128864887.jpg',
+    url: './src/assets/images/site_masonry_wall_1796128864887.jpg',
   },
   {
     label: 'Vista Geral do Canteiro',
-    url: '/src/assets/images/construction_site_cover_1796128864883.jpg',
+    url: './src/assets/images/construction_site_cover_1796128864883.jpg',
   },
 ];
 
@@ -402,19 +402,30 @@ function syncProjectTotalsFromStages(
     nextTotalBudget > 0 && typeof nextMatCost === 'number'
       ? roundTwo((nextMatCost / nextTotalBudget) * 100)
       : prevProject.percentualMateriais;
+  const area = Math.max(0, prevProject.areaTotalPrevista || 0);
+  const nextValorPorM2Previsto =
+    area > 0 && nextTotalBudget > 0
+      ? roundTwo(nextTotalBudget / area)
+      : prevProject.valorPorM2Previsto;
+  const nextValorM2MaoDeObraContrato =
+    area > 0 && typeof nextMoCost === 'number'
+      ? roundTwo(nextMoCost / area)
+      : prevProject.valorM2MaoDeObraContrato;
 
   return {
     ...prevProject,
     etapas: syncedEtapas,
     orcamentoTotalPrevisto: nextTotalBudget,
+    valorPorM2Previsto: nextValorPorM2Previsto,
     custoEstimadoMaoDeObra: nextMoCost,
     percentualMaoDeObra: nextMoPct,
+    valorM2MaoDeObraContrato: nextValorM2MaoDeObraContrato,
     custoEstimadoMateriais: nextMatCost,
     percentualMateriais: nextMatPct,
     outrosCustosPrevistos: nextOutrosCost,
     viabilidadeConfig: {
       ...cfg,
-      ...(hasAnyStageMo && typeof nextMoCost === 'number' ? { maoDeObraTotalOrcada: nextMoCost } : {}),
+      ...(typeof nextMoCost === 'number' ? { maoDeObraTotalOrcada: nextMoCost } : {}),
     },
   };
 }
@@ -1676,10 +1687,13 @@ export function useObraStore() {
       const shouldSyncLaborBudget =
         patch.custoEstimadoMaoDeObra !== undefined ||
         typeof patch.orcamentoTotalPrevisto === 'number' ||
+        typeof patch.areaTotalPrevista === 'number' ||
         patch.etapas !== undefined;
       [
         'etapas',
         'orcamentoTotalPrevisto',
+        'valorPorM2Previsto',
+        'valorM2MaoDeObraContrato',
         'custosAdicionais',
         'custoEstimadoMaoDeObra',
         'percentualMaoDeObra',
@@ -1694,26 +1708,63 @@ export function useObraStore() {
       updateActiveProject((p) => {
         const nextTotal =
           typeof patch.orcamentoTotalPrevisto === 'number'
-            ? patch.orcamentoTotalPrevisto
+            ? roundTwo(Math.max(0, patch.orcamentoTotalPrevisto))
             : p.orcamentoTotalPrevisto;
+        const nextArea =
+          typeof patch.areaTotalPrevista === 'number'
+            ? roundTwo(Math.max(0, patch.areaTotalPrevista))
+            : p.areaTotalPrevista || 0;
 
-        const nextEtapas =
-          patch.etapas ??
-          (typeof patch.orcamentoTotalPrevisto === 'number'
-            ? p.etapas.map((e) =>
-                typeof e.percentualOrcamento === 'number' && e.percentualOrcamento > 0
-                  ? {
-                      ...e,
-                      valorOrcado: roundTwo((nextTotal * e.percentualOrcamento) / 100),
-                    }
-                  : e
-              )
-            : p.etapas);
+        let nextEtapas = patch.etapas ?? p.etapas;
+
+        if (!patch.etapas && typeof patch.orcamentoTotalPrevisto === 'number') {
+          const hasExplicitStageBreakdown = p.etapas.some(
+            (e) =>
+              typeof e.valorMaoDeObra === 'number' ||
+              typeof e.valorMaterial === 'number' ||
+              typeof e.valorOutrosCustos === 'number'
+          );
+          const prevSumOrcado = roundTwo(
+            p.etapas.reduce((acc, e) => acc + Math.max(0, e.valorOrcado || 0), 0)
+          );
+          const prevAlignedWithTotal =
+            prevSumOrcado <= 0 ||
+            (p.orcamentoTotalPrevisto > 0 &&
+              Math.abs(prevSumOrcado - p.orcamentoTotalPrevisto) < 1);
+
+          if (!hasExplicitStageBreakdown && prevAlignedWithTotal) {
+            nextEtapas = p.etapas.map((e) =>
+              typeof e.percentualOrcamento === 'number' && e.percentualOrcamento > 0
+                ? {
+                    ...e,
+                    valorOrcado: roundTwo((nextTotal * e.percentualOrcamento) / 100),
+                  }
+                : e
+            );
+          } else if (nextTotal > 0) {
+            nextEtapas = p.etapas.map((e) => ({
+              ...e,
+              percentualOrcamento:
+                (e.valorOrcado || 0) > 0
+                  ? roundTwo(((e.valorOrcado || 0) / nextTotal) * 100)
+                  : e.percentualOrcamento,
+            }));
+          }
+        }
+
+        const hasExistingStageMo = nextEtapas.some(
+          (e) => typeof e.valorMaoDeObra === 'number' && e.valorMaoDeObra > 0
+        );
+        const hasExistingStageMat = nextEtapas.some(
+          (e) => typeof e.valorMaterial === 'number' && e.valorMaterial > 0
+        );
 
         const nextLaborCost =
           patch.custoEstimadoMaoDeObra !== undefined
-            ? patch.custoEstimadoMaoDeObra
+            ? roundTwo(Math.max(0, patch.custoEstimadoMaoDeObra))
             : typeof patch.orcamentoTotalPrevisto === 'number' &&
+                !(typeof p.custoEstimadoMaoDeObra === 'number' && p.custoEstimadoMaoDeObra > 0) &&
+                !hasExistingStageMo &&
                 typeof p.percentualMaoDeObra === 'number' &&
                 p.percentualMaoDeObra > 0
               ? roundTwo((nextTotal * p.percentualMaoDeObra) / 100)
@@ -1721,20 +1772,95 @@ export function useObraStore() {
 
         const nextMaterialCost =
           patch.custoEstimadoMateriais !== undefined
-            ? patch.custoEstimadoMateriais
+            ? roundTwo(Math.max(0, patch.custoEstimadoMateriais))
             : typeof patch.orcamentoTotalPrevisto === 'number' &&
+                !(typeof p.custoEstimadoMateriais === 'number' && p.custoEstimadoMateriais > 0) &&
+                !hasExistingStageMat &&
                 typeof p.percentualMateriais === 'number' &&
                 p.percentualMateriais > 0
               ? roundTwo((nextTotal * p.percentualMateriais) / 100)
               : p.custoEstimadoMateriais;
 
+        if (!patch.etapas && patch.custoEstimadoMaoDeObra !== undefined && hasExistingStageMo && nextEtapas.length > 0) {
+          const sumStageMo = nextEtapas.reduce(
+            (s, e) => s + Math.max(0, e.valorMaoDeObra || 0),
+            0
+          );
+          const targetMo = Math.max(0, nextLaborCost ?? 0);
+          nextEtapas = nextEtapas.map((etp) => {
+            const weight =
+              sumStageMo > 0 ? Math.max(0, etp.valorMaoDeObra || 0) / sumStageMo : 1 / nextEtapas.length;
+            const stageMo = targetMo > 0 ? roundTwo(targetMo * weight) : 0;
+            const stageMat = Math.max(0, etp.valorMaterial ?? 0);
+            const stageOutros = Math.max(0, etp.valorOutrosCustos ?? 0);
+            const nextStageTotal = roundTwo(stageMo + stageMat + stageOutros);
+            return {
+              ...etp,
+              valorMaoDeObra: targetMo > 0 ? stageMo : undefined,
+              valorOrcado:
+                nextStageTotal > 0 || targetMo === 0 ? nextStageTotal : etp.valorOrcado,
+            };
+          });
+        }
+
+        if (!patch.etapas && patch.custoEstimadoMateriais !== undefined && hasExistingStageMat && nextEtapas.length > 0) {
+          const sumStageMat = nextEtapas.reduce(
+            (s, e) => s + Math.max(0, e.valorMaterial || 0),
+            0
+          );
+          const targetMat = Math.max(0, nextMaterialCost ?? 0);
+          nextEtapas = nextEtapas.map((etp) => {
+            const weight =
+              sumStageMat > 0 ? Math.max(0, etp.valorMaterial || 0) / sumStageMat : 1 / nextEtapas.length;
+            const stageMat = targetMat > 0 ? roundTwo(targetMat * weight) : 0;
+            const stageMo = Math.max(0, etp.valorMaoDeObra ?? 0);
+            const stageOutros = Math.max(0, etp.valorOutrosCustos ?? 0);
+            const nextStageTotal = roundTwo(stageMo + stageMat + stageOutros);
+            return {
+              ...etp,
+              valorMaterial: targetMat > 0 ? stageMat : undefined,
+              valorOrcado:
+                nextStageTotal > 0 || targetMat === 0 ? nextStageTotal : etp.valorOrcado,
+            };
+          });
+        }
+
+        const nextLaborPct =
+          patch.percentualMaoDeObra !== undefined
+            ? patch.percentualMaoDeObra
+            : nextTotal > 0 && typeof nextLaborCost === 'number'
+              ? roundTwo((nextLaborCost / nextTotal) * 100)
+              : p.percentualMaoDeObra;
+
+        const nextMaterialPct =
+          patch.percentualMateriais !== undefined
+            ? patch.percentualMateriais
+            : nextTotal > 0 && typeof nextMaterialCost === 'number'
+              ? roundTwo((nextMaterialCost / nextTotal) * 100)
+              : p.percentualMateriais;
+
+        const nextValorPorM2Previsto =
+          patch.valorPorM2Previsto !== undefined
+            ? patch.valorPorM2Previsto
+            : nextArea > 0 && nextTotal > 0
+              ? roundTwo(nextTotal / nextArea)
+              : p.valorPorM2Previsto;
+
+        const nextValorM2MaoDeObraContrato =
+          patch.valorM2MaoDeObraContrato !== undefined
+            ? patch.valorM2MaoDeObraContrato
+            : nextArea > 0 && typeof nextLaborCost === 'number'
+              ? roundTwo(nextLaborCost / nextArea)
+              : p.valorM2MaoDeObraContrato;
+
         const baseCfg = {
           ...createDefaultViabilidadeConfig(),
-          ...(patch.viabilidadeConfig ?? p.viabilidadeConfig ?? {}),
+          ...(p.viabilidadeConfig ?? {}),
+          ...(patch.viabilidadeConfig ?? {}),
         };
 
         let nextStageMoMap = { ...(baseCfg.maoDeObraEtapaOrcada || {}) };
-        if (patch.etapas) {
+        if (patch.etapas || (!patch.etapas && patch.custoEstimadoMaoDeObra !== undefined)) {
           const updatedMap: Record<string, number> = {};
           nextEtapas.forEach((etp) => {
             if (typeof etp.valorMaoDeObra === 'number' && etp.valorMaoDeObra > 0) {
@@ -1742,26 +1868,39 @@ export function useObraStore() {
             }
           });
           nextStageMoMap = updatedMap;
-        } else if (patch.custoEstimadoMaoDeObra !== undefined) {
-          // Global override takes precedence if no stage overrides exist
-          nextStageMoMap = {};
         }
 
-        const nextViabilidadeConfig: ViabilidadeConfig | undefined = shouldSyncLaborBudget
-          ? {
-              ...baseCfg,
-              ...(typeof nextLaborCost === 'number' ? { maoDeObraTotalOrcada: nextLaborCost } : {}),
-              maoDeObraEtapaOrcada: nextStageMoMap,
-            }
-          : (patch.viabilidadeConfig ?? p.viabilidadeConfig);
+        const nextViabilidadeConfig: ViabilidadeConfig | undefined =
+          shouldSyncLaborBudget || patch.viabilidadeConfig !== undefined
+            ? {
+                ...baseCfg,
+                ...(typeof nextLaborCost === 'number' ? { maoDeObraTotalOrcada: nextLaborCost } : {}),
+                maoDeObraEtapaOrcada: nextStageMoMap,
+              }
+            : p.viabilidadeConfig;
+
+        const nextAportesRecebidosManual =
+          'aportesRecebidosManual' in patch
+            ? patch.aportesRecebidosManual === null
+              ? undefined
+              : typeof patch.aportesRecebidosManual === 'number' &&
+                  Number.isFinite(patch.aportesRecebidosManual)
+                ? roundTwo(Math.max(0, patch.aportesRecebidosManual))
+                : p.aportesRecebidosManual
+            : p.aportesRecebidosManual;
 
         return {
           ...p,
           ...patch,
+          aportesRecebidosManual: nextAportesRecebidosManual,
           etapas: nextEtapas,
           orcamentoTotalPrevisto: nextTotal,
+          valorPorM2Previsto: nextValorPorM2Previsto,
+          valorM2MaoDeObraContrato: nextValorM2MaoDeObraContrato,
           custoEstimadoMaoDeObra: nextLaborCost,
+          percentualMaoDeObra: nextLaborPct,
           custoEstimadoMateriais: nextMaterialCost,
+          percentualMateriais: nextMaterialPct,
           ...(nextViabilidadeConfig ? { viabilidadeConfig: nextViabilidadeConfig } : {}),
         };
       }, changedKeys);
@@ -2837,6 +2976,8 @@ export function useObraStore() {
           'etapas',
           'viabilidadeConfig',
           'orcamentoTotalPrevisto',
+          'valorPorM2Previsto',
+          'valorM2MaoDeObraContrato',
           'custoEstimadoMaoDeObra',
           'percentualMaoDeObra',
           'custoEstimadoMateriais',
@@ -2883,6 +3024,8 @@ export function useObraStore() {
               'etapas',
               'viabilidadeConfig',
               'orcamentoTotalPrevisto',
+              'valorPorM2Previsto',
+              'valorM2MaoDeObraContrato',
               'custoEstimadoMaoDeObra',
               'percentualMaoDeObra',
               'custoEstimadoMateriais',
@@ -2926,6 +3069,8 @@ export function useObraStore() {
           'etapas',
           'viabilidadeConfig',
           'orcamentoTotalPrevisto',
+          'valorPorM2Previsto',
+          'valorM2MaoDeObraContrato',
           'custoEstimadoMaoDeObra',
           'percentualMaoDeObra',
           'custoEstimadoMateriais',
@@ -2971,7 +3116,26 @@ export function useObraStore() {
         ...item,
         id: `fin_${Date.now()}_${Math.random().toString(36).slice(2, 5)}`,
       };
-      updateActiveProject((p) => ({ ...p, financeiro: [created, ...p.financeiro] }), ['financeiro']);
+      const deltaPaidAporte =
+        created.tipo === 'aporte' && created.status === 'pago'
+          ? roundTwo(Math.max(0, Number(created.valor) || 0))
+          : 0;
+      updateActiveProject(
+        (p) => ({
+          ...p,
+          financeiro: [created, ...p.financeiro],
+          ...(typeof p.aportesRecebidosManual === 'number' &&
+          Number.isFinite(p.aportesRecebidosManual) &&
+          deltaPaidAporte !== 0
+            ? {
+                aportesRecebidosManual: roundTwo(
+                  Math.max(0, p.aportesRecebidosManual + deltaPaidAporte)
+                ),
+              }
+            : {}),
+        }),
+        deltaPaidAporte !== 0 ? ['financeiro', 'aportesRecebidosManual'] : ['financeiro']
+      );
       return created;
     },
     [updateActiveProject]
@@ -2980,11 +3144,38 @@ export function useObraStore() {
   const updateLancamento = useCallback(
     (id: string, patch: Partial<LancamentoFinanceiro>) => {
       updateActiveProject(
-        (p) => ({
-          ...p,
-          financeiro: p.financeiro.map((f) => (f.id === id ? { ...f, ...patch } : f)),
-        }),
-        ['financeiro']
+        (p) => {
+          const prevPaidAportes = p.financeiro.reduce(
+            (s, f) =>
+              f.tipo === 'aporte' && f.status === 'pago'
+                ? s + Math.max(0, Number(f.valor) || 0)
+                : s,
+            0
+          );
+          const nextFinanceiro = p.financeiro.map((f) => (f.id === id ? { ...f, ...patch } : f));
+          const nextPaidAportes = nextFinanceiro.reduce(
+            (s, f) =>
+              f.tipo === 'aporte' && f.status === 'pago'
+                ? s + Math.max(0, Number(f.valor) || 0)
+                : s,
+            0
+          );
+          const delta = roundTwo(nextPaidAportes - prevPaidAportes);
+          return {
+            ...p,
+            financeiro: nextFinanceiro,
+            ...(typeof p.aportesRecebidosManual === 'number' &&
+            Number.isFinite(p.aportesRecebidosManual) &&
+            delta !== 0
+              ? {
+                  aportesRecebidosManual: roundTwo(
+                    Math.max(0, p.aportesRecebidosManual + delta)
+                  ),
+                }
+              : {}),
+          };
+        },
+        ['financeiro', 'aportesRecebidosManual']
       );
     },
     [updateActiveProject]
@@ -2993,11 +3184,27 @@ export function useObraStore() {
   const deleteLancamento = useCallback(
     (id: string) => {
       updateActiveProject(
-        (p) => ({
-          ...p,
-          financeiro: p.financeiro.filter((f) => f.id !== id),
-        }),
-        ['financeiro']
+        (p) => {
+          const target = p.financeiro.find((f) => f.id === id);
+          const removedPaidAporte =
+            target && target.tipo === 'aporte' && target.status === 'pago'
+              ? roundTwo(Math.max(0, Number(target.valor) || 0))
+              : 0;
+          return {
+            ...p,
+            financeiro: p.financeiro.filter((f) => f.id !== id),
+            ...(typeof p.aportesRecebidosManual === 'number' &&
+            Number.isFinite(p.aportesRecebidosManual) &&
+            removedPaidAporte !== 0
+              ? {
+                  aportesRecebidosManual: roundTwo(
+                    Math.max(0, p.aportesRecebidosManual - removedPaidAporte)
+                  ),
+                }
+              : {}),
+          };
+        },
+        ['financeiro', 'aportesRecebidosManual']
       );
     },
     [updateActiveProject]
@@ -3702,6 +3909,7 @@ export function useObraStore() {
       const hasStageMoOverrides =
         patch.maoDeObraEtapaOrcada !== undefined &&
         Object.keys(patch.maoDeObraEtapaOrcada).length > 0;
+      const hasGlobalMoChange = typeof patch.maoDeObraTotalOrcada === 'number';
       updateActiveProject(
         (p) => {
           const base = {
@@ -3754,6 +3962,22 @@ export function useObraStore() {
             return syncProjectTotalsFromStages(p, nextEtapas, nextCfg);
           }
 
+          if (hasGlobalMoChange) {
+            const nextMo = roundTwo(Math.max(0, patch.maoDeObraTotalOrcada as number));
+            const area = Math.max(0, p.areaTotalPrevista || 0);
+            const total = Math.max(0, p.orcamentoTotalPrevisto || 0);
+            return {
+              ...p,
+              etapas: nextEtapas,
+              custoEstimadoMaoDeObra: nextMo,
+              percentualMaoDeObra:
+                total > 0 ? roundTwo((nextMo / total) * 100) : p.percentualMaoDeObra,
+              valorM2MaoDeObraContrato:
+                area > 0 ? roundTwo(nextMo / area) : p.valorM2MaoDeObraContrato,
+              viabilidadeConfig: nextCfg,
+            };
+          }
+
           return {
             ...p,
             etapas: nextEtapas,
@@ -3765,13 +3989,22 @@ export function useObraStore() {
               'viabilidadeConfig',
               'etapas',
               'orcamentoTotalPrevisto',
+              'valorPorM2Previsto',
+              'valorM2MaoDeObraContrato',
               'custoEstimadoMaoDeObra',
               'percentualMaoDeObra',
               'custoEstimadoMateriais',
               'percentualMateriais',
               'outrosCustosPrevistos',
             ]
-          : ['viabilidadeConfig']
+          : hasGlobalMoChange
+            ? [
+                'viabilidadeConfig',
+                'custoEstimadoMaoDeObra',
+                'percentualMaoDeObra',
+                'valorM2MaoDeObraContrato',
+              ]
+            : ['viabilidadeConfig']
       );
     },
     [updateActiveProject]
