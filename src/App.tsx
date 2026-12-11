@@ -358,11 +358,17 @@ export function App() {
             project={store.activeProject}
             activeRole={store.activeRole}
             canRegister={store.hasPermission('registrarDiario')}
+            canManageEquipe={store.hasPermission('gerenciarEquipe')}
             navSignal={activeNavSignal}
             onTopicSync={topicSyncHandlers.diario}
             onAddDiario={store.addDiario}
             onUpdateDiario={store.updateDiario}
             onDeleteDiario={store.deleteDiario}
+            onAddColaborador={store.addColaborador}
+            onAddColaboradorFalta={store.addColaboradorFalta}
+            onDeleteColaboradorFalta={store.deleteColaboradorFalta}
+            onAddDiarioFaltaManual={store.addDiarioFaltaManual}
+            onDeleteDiarioFaltaManual={store.deleteDiarioFaltaManual}
             onToggleGestorOnlyEdit={(enabled) =>
               store.updateProjectDetails({ apenasGestorEditaDiario: enabled })
             }

@@ -297,6 +297,59 @@ export const ResumoView: React.FC<ResumoViewProps> = ({
       })
       .sort((a, b) => b.count - a.count || a.nome.localeCompare(b.nome));
 
+    const faltasManuais = (project.faltasManuaisDiario ?? []).filter((f) =>
+      isDateInPeriod(f.data, period, today)
+    );
+    const manualByName = new Map<
+      string,
+      { nome: string; funcao: string; inteiras: number; meios: number; count: number }
+    >();
+    faltasManuais.forEach((f) => {
+      const isMeio = f.periodo === 'meio_periodo';
+      totalOccurrences += 1;
+      if (isMeio) totalMeioPeriodo += 1;
+      else totalDiaInteiro += 1;
+
+      const ym = f.data.slice(0, 7);
+      const cur = byMonth.get(ym) ?? { total: 0, inteiras: 0, meios: 0 };
+      byMonth.set(ym, {
+        total: cur.total + 1,
+        inteiras: cur.inteiras + (isMeio ? 0 : 1),
+        meios: cur.meios + (isMeio ? 1 : 0),
+      });
+
+      const key = f.nome.trim().toLowerCase();
+      const prevM = manualByName.get(key) ?? {
+        nome: f.nome.trim(),
+        funcao: f.funcao?.trim() || 'Apontamento manual (Diário)',
+        inteiras: 0,
+        meios: 0,
+        count: 0,
+      };
+      manualByName.set(key, {
+        ...prevM,
+        inteiras: prevM.inteiras + (isMeio ? 0 : 1),
+        meios: prevM.meios + (isMeio ? 1 : 0),
+        count: prevM.count + 1,
+      });
+    });
+
+    const manualRows = Array.from(manualByName.entries()).map(([k, m]) => ({
+      id: `manual_${k}`,
+      nome: m.nome,
+      funcao: m.funcao,
+      modalidade: 'diarista' as const,
+      count: m.count,
+      inteiras: m.inteiras,
+      meios: m.meios,
+      equivDias: m.inteiras + m.meios * 0.5,
+    }));
+    colaboradoresComFalta += manualRows.length;
+
+    const mergedByColaborador = [...byColaborador, ...manualRows].sort(
+      (a, b) => b.count - a.count || a.nome.localeCompare(b.nome)
+    );
+
     const monthlySeries = Array.from(byMonth.keys())
       .sort()
       .map((ym) => ({
@@ -317,10 +370,10 @@ export const ResumoView: React.FC<ResumoViewProps> = ({
       equivalentDays,
       colaboradoresComFalta,
       activeTeamCount,
-      byColaborador,
+      byColaborador: mergedByColaborador,
       monthlySeries,
     };
-  }, [colaboradores, period, today]);
+  }, [colaboradores, project.faltasManuaisDiario, period, today]);
 
   const costSummary = useMemo(() => computeProjectFinancialSummary(project), [project]);
 
@@ -1036,7 +1089,7 @@ export const ResumoView: React.FC<ResumoViewProps> = ({
             </div>
           </div>
 
-          {colaboradores.length === 0 ? (
+          {faltasData.byColaborador.length === 0 ? (
             <div className="flex flex-col items-center justify-center py-10 text-center">
               <Users className="h-8 w-8 text-slate-300 mb-2" />
               <p className="text-sm font-medium text-slate-800">

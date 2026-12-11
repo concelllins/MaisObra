@@ -9,6 +9,7 @@ import {
   CriticalAlert,
   DiaParadoItem,
   DiarioEntry,
+  DiarioFaltaManual,
   DocumentoAssinatura,
   DocumentoCompraAnexo,
   EstoqueItem,
@@ -460,6 +461,7 @@ export function createEmptyProject(overrides?: Partial<ObraProject>, suffix = ''
     perdas: [],
     assinaturas: [],
     colaboradores: [],
+    faltasManuaisDiario: [],
     diasParados: [],
     viabilidadeConfig: createDefaultViabilidadeConfig(),
     autoReportConfig: {
@@ -565,6 +567,9 @@ function loadInitialState(): PersistedState {
                 documentosCompra: Array.isArray(proj.documentosCompra) ? proj.documentosCompra : [],
                 galeriaFotos: Array.isArray(proj.galeriaFotos) ? proj.galeriaFotos : [],
                 colaboradores: Array.isArray(proj.colaboradores) ? proj.colaboradores : [],
+                faltasManuaisDiario: Array.isArray(proj.faltasManuaisDiario)
+                  ? proj.faltasManuaisDiario
+                  : [],
                 diasParados: Array.isArray(proj.diasParados) ? proj.diasParados : [],
                 viabilidadeConfig: {
                   ...createDefaultViabilidadeConfig(),
@@ -695,6 +700,9 @@ function mergeRemoteSnapshot(
       documentosCompra: Array.isArray(proj.documentosCompra) ? proj.documentosCompra : [],
       galeriaFotos: Array.isArray(proj.galeriaFotos) ? proj.galeriaFotos : [],
       colaboradores: Array.isArray(proj.colaboradores) ? proj.colaboradores : [],
+      faltasManuaisDiario: Array.isArray(proj.faltasManuaisDiario)
+        ? proj.faltasManuaisDiario
+        : [],
       diasParados: Array.isArray(proj.diasParados) ? proj.diasParados : [],
       viabilidadeConfig: {
         ...createDefaultViabilidadeConfig(),
@@ -3869,6 +3877,41 @@ export function useObraStore() {
     [updateActiveProject]
   );
 
+  const addDiarioFaltaManual = useCallback(
+    (item: Omit<DiarioFaltaManual, 'id' | 'criadoEm' | 'criadoPor'>) => {
+      const created: DiarioFaltaManual = {
+        ...item,
+        id: `dfm_${Date.now()}_${Math.random().toString(36).slice(2, 5)}`,
+        criadoPor: currentRole,
+        criadoEm: new Date().toISOString(),
+      };
+      updateActiveProject(
+        (p) => ({
+          ...p,
+          faltasManuaisDiario: [created, ...(p.faltasManuaisDiario || [])].sort((a, b) =>
+            b.data.localeCompare(a.data)
+          ),
+        }),
+        ['faltasManuaisDiario']
+      );
+      return created;
+    },
+    [updateActiveProject, currentRole]
+  );
+
+  const deleteDiarioFaltaManual = useCallback(
+    (id: string) => {
+      updateActiveProject(
+        (p) => ({
+          ...p,
+          faltasManuaisDiario: (p.faltasManuaisDiario || []).filter((f) => f.id !== id),
+        }),
+        ['faltasManuaisDiario']
+      );
+    },
+    [updateActiveProject]
+  );
+
   // Dias Parados
   const addDiaParado = useCallback(
     (item: Omit<DiaParadoItem, 'id' | 'criadoEm'>) => {
@@ -4299,6 +4342,8 @@ export function useObraStore() {
     deleteColaborador,
     addColaboradorFalta,
     deleteColaboradorFalta,
+    addDiarioFaltaManual,
+    deleteDiarioFaltaManual,
     addDiaParado,
     deleteDiaParado,
     updateViabilidadeConfig,

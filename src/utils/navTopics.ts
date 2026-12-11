@@ -521,6 +521,12 @@ export function getTabTopics(params: {
     }
 
     case 'diario': {
+      const regFaltasCount = (project.colaboradores ?? []).reduce(
+        (acc, c) => acc + (c.faltas?.length ?? 0),
+        0
+      );
+      const manFaltasCount = (project.faltasManuaisDiario ?? []).length;
+      const totalFaltas = regFaltasCount + manFaltasCount;
       return [
         {
           heading: 'Diário de Obra (RDO)',
@@ -540,6 +546,16 @@ export function getTabTopics(params: {
               shortLabel: 'Lista',
               actionType: 'view',
               actionValue: 'lista',
+            },
+            {
+              id: 'sec:sec-diario-faltas',
+              label: 'Apontamento de Faltas',
+              shortLabel: 'Faltas',
+              meta: `${totalFaltas}`,
+              metaTone: totalFaltas > 0 ? 'amber' : 'slate',
+              actionType: 'section',
+              actionValue: 'faltas',
+              sectionId: 'sec-diario-faltas',
             },
           ],
         },

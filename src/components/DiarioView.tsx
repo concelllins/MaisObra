@@ -1,6 +1,7 @@
 import React, { useMemo, useState } from 'react';
 import {
   Calendar as CalendarIcon,
+  Check,
   ChevronLeft,
   ChevronRight,
   CloudRain,
@@ -11,15 +12,22 @@ import {
   MessageCircle,
   Pencil,
   Plus,
+  Search,
   ShieldCheck,
   Sun,
   Trash2,
   Unlock,
+  UserCheck,
+  UserPlus,
   Users,
+  UserX,
   X,
 } from 'lucide-react';
 import {
+  ColaboradorFalta,
+  ColaboradorItem,
   DiarioEntry,
+  DiarioFaltaManual,
   DocumentoAssinatura,
   ObraProject,
   UnitMeasure,
@@ -32,15 +40,49 @@ interface DiarioViewProps {
   project: ObraProject;
   activeRole: UserRole;
   canRegister: boolean;
+  canManageEquipe?: boolean;
   navSignal?: NavSignal | null;
   onTopicSync?: (topicId: string) => void;
   onAddDiario: (entry: Omit<DiarioEntry, 'id'>) => void;
   onUpdateDiario: (id: string, patch: Partial<DiarioEntry>) => void;
   onDeleteDiario: (id: string) => void;
+  onAddColaborador?: (
+    item: Omit<ColaboradorItem, 'id' | 'criadoEm' | 'faltas'> & {
+      faltas?: ColaboradorFalta[];
+    }
+  ) => ColaboradorItem;
+  onAddColaboradorFalta: (colaboradorId: string, falta: Omit<ColaboradorFalta, 'id'>) => void;
+  onDeleteColaboradorFalta: (colaboradorId: string, faltaId: string) => void;
+  onAddDiarioFaltaManual: (
+    item: Omit<DiarioFaltaManual, 'id' | 'criadoEm' | 'criadoPor'>
+  ) => void;
+  onDeleteDiarioFaltaManual: (id: string) => void;
   onToggleGestorOnlyEdit: (enabled: boolean) => void;
   onOpenWhatsApp: (message: string) => void;
   onRequestSignature: (doc: Omit<DocumentoAssinatura, 'id'>) => void;
 }
+
+type DayAbsenceItem =
+  | {
+      key: string;
+      source: 'cadastrado';
+      colaboradorId: string;
+      faltaId: string;
+      nome: string;
+      funcao: string;
+      modalidade: ColaboradorItem['modalidade'];
+      periodo: 'dia_inteiro' | 'meio_periodo';
+      motivo: string;
+    }
+  | {
+      key: string;
+      source: 'manual';
+      manualId: string;
+      nome: string;
+      funcao: string;
+      periodo: 'dia_inteiro' | 'meio_periodo';
+      motivo: string;
+    };
 
 const UNITS: UnitMeasure[] = ['m²', 'm³', 'm', 'un', 'vb', 'kg', 'sc', 'L'];
 const WEEKDAYS = ['Dom', 'Seg', 'Ter', 'Qua', 'Qui', 'Sex', 'Sáb'];
@@ -67,11 +109,17 @@ export const DiarioView: React.FC<DiarioViewProps> = ({
   project,
   activeRole,
   canRegister,
+  canManageEquipe = false,
   navSignal,
   onTopicSync,
   onAddDiario,
   onUpdateDiario,
   onDeleteDiario,
+  onAddColaborador,
+  onAddColaboradorFalta,
+  onDeleteColaboradorFalta,
+  onAddDiarioFaltaManual,
+  onDeleteDiarioFaltaManual,
   onToggleGestorOnlyEdit,
   onOpenWhatsApp,
   onRequestSignature,
@@ -85,10 +133,51 @@ export const DiarioView: React.FC<DiarioViewProps> = ({
   const [modalOpen, setModalOpen] = useState(false);
   const [editingEntryId, setEditingEntryId] = useState<string | null>(null);
 
+  const colaboradores = project.colaboradores ?? [];
+  const faltasManuaisDiario = project.faltasManuaisDiario ?? [];
+
+  // Daily absence pointing state (Selected Day Panel)
+  const [faltaInputMode, setFaltaInputMode] = useState<'cadastrados' | 'manual'>(() =>
+    (project.colaboradores ?? []).length > 0 ? 'cadastrados' : 'manual'
+  );
+  const [colabSearch, setColabSearch] = useState('');
+  const [showInactiveColabs, setShowInactiveColabs] = useState(false);
+  const [selectedColabIds, setSelectedColabIds] = useState<string[]>([]);
+  const [faltaPeriodo, setFaltaPeriodo] = useState<'dia_inteiro' | 'meio_periodo'>('dia_inteiro');
+  const [faltaMotivo, setFaltaMotivo] = useState('');
+  const [manualNome, setManualNome] = useState('');
+  const [manualFuncao, setManualFuncao] = useState('');
+  const [manualSalvarNaEquipe, setManualSalvarNaEquipe] = useState(false);
+
+  // RDO Modal staged absences
+  const [modalFaltaMode, setModalFaltaMode] = useState<'cadastrados' | 'manual'>(() =>
+    (project.colaboradores ?? []).length > 0 ? 'cadastrados' : 'manual'
+  );
+  const [modalSelectedColabIds, setModalSelectedColabIds] = useState<string[]>([]);
+  const [modalFaltaPeriodo, setModalFaltaPeriodo] = useState<'dia_inteiro' | 'meio_periodo'>(
+    'dia_inteiro'
+  );
+  const [modalFaltaMotivo, setModalFaltaMotivo] = useState('');
+  const [modalManualNome, setModalManualNome] = useState('');
+  const [modalManualFuncao, setModalManualFuncao] = useState('');
+  const [modalManualDrafts, setModalManualDrafts] = useState<
+    { tempId: string; nome: string; funcao: string; periodo: 'dia_inteiro' | 'meio_periodo'; motivo: string }[]
+  >([]);
+
   React.useEffect(() => {
-    if (!navSignal || navSignal.type !== 'view') return;
-    if (navSignal.value === 'calendario' || navSignal.value === 'lista') {
-      setViewMode(navSignal.value);
+    if (!navSignal) return;
+    if (navSignal.type === 'view') {
+      if (navSignal.value === 'calendario' || navSignal.value === 'lista') {
+        setViewMode(navSignal.value);
+      }
+    } else if (navSignal.type === 'section' && navSignal.sectionId) {
+      setViewMode('calendario');
+      window.setTimeout(() => {
+        document.getElementById(navSignal.sectionId!)?.scrollIntoView({
+          behavior: 'smooth',
+          block: 'start',
+        });
+      }, 60);
     }
   }, [navSignal?.seq]);
 
@@ -124,6 +213,43 @@ export const DiarioView: React.FC<DiarioViewProps> = ({
     return map;
   }, [project.diarios]);
 
+  const absencesByDate = useMemo(() => {
+    const map = new Map<string, DayAbsenceItem[]>();
+    colaboradores.forEach((col) => {
+      (col.faltas || []).forEach((f) => {
+        const key = f.data.slice(0, 10);
+        const list = map.get(key) || [];
+        list.push({
+          key: `reg_${col.id}_${f.id}`,
+          source: 'cadastrado',
+          colaboradorId: col.id,
+          faltaId: f.id,
+          nome: col.nome,
+          funcao: col.funcao,
+          modalidade: col.modalidade,
+          periodo: f.periodo,
+          motivo: f.motivo,
+        });
+        map.set(key, list);
+      });
+    });
+    faltasManuaisDiario.forEach((m) => {
+      const key = m.data.slice(0, 10);
+      const list = map.get(key) || [];
+      list.push({
+        key: `man_${m.id}`,
+        source: 'manual',
+        manualId: m.id,
+        nome: m.nome,
+        funcao: m.funcao || '',
+        periodo: m.periodo,
+        motivo: m.motivo,
+      });
+      map.set(key, list);
+    });
+    return map;
+  }, [colaboradores, faltasManuaisDiario]);
+
   const calendarCells = useMemo(() => {
     const firstDayWeekday = new Date(currentYear, currentMonth, 1).getDay();
     const daysInMonth = new Date(currentYear, currentMonth + 1, 0).getDate();
@@ -145,6 +271,44 @@ export const DiarioView: React.FC<DiarioViewProps> = ({
     () => entriesByDate.get(selectedDate) || [],
     [entriesByDate, selectedDate]
   );
+
+  const selectedDayAbsences = useMemo(
+    () => absencesByDate.get(selectedDate) || [],
+    [absencesByDate, selectedDate]
+  );
+
+  const modalDateAbsences = useMemo(
+    () => absencesByDate.get(data.slice(0, 10)) || [],
+    [absencesByDate, data]
+  );
+
+  const alreadyAbsentColabIdsForSelected = useMemo(() => {
+    const set = new Set<string>();
+    selectedDayAbsences.forEach((a) => {
+      if (a.source === 'cadastrado') set.add(a.colaboradorId);
+    });
+    return set;
+  }, [selectedDayAbsences]);
+
+  const alreadyAbsentColabIdsForModal = useMemo(() => {
+    const set = new Set<string>();
+    modalDateAbsences.forEach((a) => {
+      if (a.source === 'cadastrado') set.add(a.colaboradorId);
+    });
+    return set;
+  }, [modalDateAbsences]);
+
+  const filteredColabsForSelected = useMemo(() => {
+    const term = colabSearch.trim().toLowerCase();
+    return colaboradores.filter((c) => {
+      if (!showInactiveColabs && c.status !== 'ativo') return false;
+      if (!term) return true;
+      return (
+        c.nome.toLowerCase().includes(term) ||
+        c.funcao.toLowerCase().includes(term)
+      );
+    });
+  }, [colaboradores, colabSearch, showInactiveColabs]);
 
   const goPrevMonth = () => {
     if (currentMonth === 0) {
@@ -171,6 +335,16 @@ export const DiarioView: React.FC<DiarioViewProps> = ({
     setSelectedDate(todayISO());
   };
 
+  const resetModalAbsenceDrafts = () => {
+    setModalFaltaMode(colaboradores.length > 0 ? 'cadastrados' : 'manual');
+    setModalSelectedColabIds([]);
+    setModalFaltaPeriodo('dia_inteiro');
+    setModalFaltaMotivo('');
+    setModalManualNome('');
+    setModalManualFuncao('');
+    setModalManualDrafts([]);
+  };
+
   const openModalForDate = (targetDate: string) => {
     setEditingEntryId(null);
     setSelectedDate(targetDate);
@@ -185,6 +359,7 @@ export const DiarioView: React.FC<DiarioViewProps> = ({
     setAtividades('');
     setOcorrencias('');
     setResponsavel(project.responsavelTecnico || '');
+    resetModalAbsenceDrafts();
     setModalOpen(true);
   };
 
@@ -202,19 +377,146 @@ export const DiarioView: React.FC<DiarioViewProps> = ({
     setAtividades(entry.atividades);
     setOcorrencias(entry.ocorrencias);
     setResponsavel(entry.responsavel);
+    resetModalAbsenceDrafts();
     setModalOpen(true);
   };
 
   const handleDayClick = (iso: string) => {
     setSelectedDate(iso);
+    setSelectedColabIds([]);
     const existing = entriesByDate.get(iso) || [];
-    if (existing.length === 0 && canRegister) {
+    const existingAbs = absencesByDate.get(iso) || [];
+    if (existing.length === 0 && existingAbs.length === 0 && canRegister) {
       openModalForDate(iso);
+    }
+  };
+
+  const toggleSelectedColab = (id: string) => {
+    if (alreadyAbsentColabIdsForSelected.has(id)) return;
+    setSelectedColabIds((prev) =>
+      prev.includes(id) ? prev.filter((item) => item !== id) : [...prev, id]
+    );
+  };
+
+  const toggleModalColab = (id: string) => {
+    if (alreadyAbsentColabIdsForModal.has(id)) return;
+    setModalSelectedColabIds((prev) =>
+      prev.includes(id) ? prev.filter((item) => item !== id) : [...prev, id]
+    );
+  };
+
+  const handleAddRegisteredFaltasForSelectedDay = () => {
+    if (!canRegister || selectedColabIds.length === 0) return;
+    const motivoText = faltaMotivo.trim() || 'Falta apontada no Diário de Obra';
+    selectedColabIds.forEach((colabId) => {
+      if (!alreadyAbsentColabIdsForSelected.has(colabId)) {
+        onAddColaboradorFalta(colabId, {
+          data: selectedDate,
+          periodo: faltaPeriodo,
+          motivo: motivoText,
+        });
+      }
+    });
+    setSelectedColabIds([]);
+    setFaltaMotivo('');
+  };
+
+  const handleAddManualFaltaForSelectedDay = (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!canRegister) return;
+    const trimmedName = manualNome.trim();
+    if (!trimmedName) return;
+    const motivoText = faltaMotivo.trim() || 'Falta apontada no Diário de Obra';
+
+    if (manualSalvarNaEquipe && canManageEquipe && onAddColaborador) {
+      onAddColaborador({
+        nome: trimmedName,
+        funcao: manualFuncao.trim() || 'Colaborador de Campo',
+        modalidade: 'diarista',
+        dataInicio: selectedDate,
+        horarioEntrada: '07:00',
+        horarioSaida: '17:00',
+        horarioIntervalo: '12:00 - 13:00',
+        diasTrabalho: ['Seg', 'Ter', 'Qua', 'Qui', 'Sex'],
+        status: 'ativo',
+        faltas: [
+          {
+            id: `flt_${Date.now()}_${Math.random().toString(36).slice(2, 5)}`,
+            data: selectedDate,
+            periodo: faltaPeriodo,
+            motivo: motivoText,
+          },
+        ],
+      });
+    } else {
+      onAddDiarioFaltaManual({
+        data: selectedDate,
+        nome: trimmedName,
+        funcao: manualFuncao.trim() || undefined,
+        periodo: faltaPeriodo,
+        motivo: motivoText,
+      });
+    }
+
+    setManualNome('');
+    setManualFuncao('');
+    setFaltaMotivo('');
+    setManualSalvarNaEquipe(false);
+  };
+
+  const handleAddModalManualDraft = () => {
+    const trimmed = modalManualNome.trim();
+    if (!trimmed) return;
+    setModalManualDrafts((prev) => [
+      ...prev,
+      {
+        tempId: `tmp_${Date.now()}_${Math.random().toString(36).slice(2, 5)}`,
+        nome: trimmed,
+        funcao: modalManualFuncao.trim(),
+        periodo: modalFaltaPeriodo,
+        motivo: modalFaltaMotivo.trim() || 'Falta apontada no Diário de Obra',
+      },
+    ]);
+    setModalManualNome('');
+    setModalManualFuncao('');
+  };
+
+  const handlePromoteManualToEquipe = (item: Extract<DayAbsenceItem, { source: 'manual' }>, dateISO: string) => {
+    if (!canManageEquipe || !onAddColaborador) return;
+    onAddColaborador({
+      nome: item.nome,
+      funcao: item.funcao || 'Colaborador de Campo',
+      modalidade: 'diarista',
+      dataInicio: dateISO,
+      horarioEntrada: '07:00',
+      horarioSaida: '17:00',
+      horarioIntervalo: '12:00 - 13:00',
+      diasTrabalho: ['Seg', 'Ter', 'Qua', 'Qui', 'Sex'],
+      status: 'ativo',
+      faltas: [
+        {
+          id: `flt_${Date.now()}_${Math.random().toString(36).slice(2, 5)}`,
+          data: dateISO,
+          periodo: item.periodo,
+          motivo: item.motivo,
+        },
+      ],
+    });
+    onDeleteDiarioFaltaManual(item.manualId);
+  };
+
+  const handleRemoveDayAbsence = (item: DayAbsenceItem) => {
+    if (!canEditOrDeleteEntries) return;
+    if (item.source === 'cadastrado') {
+      onDeleteColaboradorFalta(item.colaboradorId, item.faltaId);
+    } else {
+      onDeleteDiarioFaltaManual(item.manualId);
     }
   };
 
   const handleSubmit = (e: React.FormEvent) => {
     e.preventDefault();
+    const targetDateISO = data.slice(0, 10);
     const payload = {
       data,
       etapaId,
@@ -238,11 +540,47 @@ export const DiarioView: React.FC<DiarioViewProps> = ({
       });
     }
 
+    // Commit staged registered absences for this RDO date
+    if (canRegister) {
+      const regMotivo = modalFaltaMotivo.trim() || 'Falta apontada no Diário de Obra';
+      modalSelectedColabIds.forEach((colabId) => {
+        if (!alreadyAbsentColabIdsForModal.has(colabId)) {
+          onAddColaboradorFalta(colabId, {
+            data: targetDateISO,
+            periodo: modalFaltaPeriodo,
+            motivo: regMotivo,
+          });
+        }
+      });
+
+      // Commit staged manual absences (+ current typed manual name if user forgot to press +)
+      const draftsToSave = [...modalManualDrafts];
+      if (modalManualNome.trim()) {
+        draftsToSave.push({
+          tempId: 'inline',
+          nome: modalManualNome.trim(),
+          funcao: modalManualFuncao.trim(),
+          periodo: modalFaltaPeriodo,
+          motivo: regMotivo,
+        });
+      }
+      draftsToSave.forEach((d) => {
+        onAddDiarioFaltaManual({
+          data: targetDateISO,
+          nome: d.nome,
+          funcao: d.funcao || undefined,
+          periodo: d.periodo,
+          motivo: d.motivo,
+        });
+      });
+    }
+
     setSelectedDate(data);
     setEditingEntryId(null);
     setAtividades('');
     setOcorrencias('');
     setMetragemDia('');
+    resetModalAbsenceDrafts();
     setModalOpen(false);
   };
 
@@ -258,14 +596,28 @@ export const DiarioView: React.FC<DiarioViewProps> = ({
   const renderEntryCard = (entry: DiarioEntry) => {
     const stageName = getStageName(entry.etapaId);
     const totalEfetivo = entry.efetivoProprio + entry.efetivoTerceiro;
+    const entryAbsences = absencesByDate.get(entry.data.slice(0, 10)) || [];
+    const faltasSummaryText =
+      entryAbsences.length > 0
+        ? `\nFaltas apontadas (${entryAbsences.length}): ${entryAbsences
+            .map(
+              (a) =>
+                `${a.nome}${a.funcao ? ` (${a.funcao})` : ''} [${
+                  a.periodo === 'meio_periodo' ? 'Meio período' : 'Dia inteiro'
+                }${a.source === 'manual' ? ' · Manual' : ''}]`
+            )
+            .join(', ')}`
+        : '';
+
     const waText = `*Diário de Obra — ${project.nome}*
 Data: ${formatDateBR(entry.data)}
 Etapa: ${stageName}
 Clima: Manhã ${entry.climaManha} / Tarde ${entry.climaTarde}
 Efetivo: ${totalEfetivo} colaboradores (${entry.efetivoProprio} próprios, ${entry.efetivoTerceiro} terceiros)
 Metragem apontada: ${formatNumber(entry.metragemDia)} ${entry.unidadeDia}
-Atividades: ${entry.atividades}
-${entry.ocorrencias ? `Ocorrências: ${entry.ocorrencias}` : ''}`;
+Atividades: ${entry.atividades}${
+      entry.ocorrencias ? `\nOcorrências: ${entry.ocorrencias}` : ''
+    }${faltasSummaryText}`;
 
     return (
       <article
@@ -379,6 +731,33 @@ ${entry.ocorrencias ? `Ocorrências: ${entry.ocorrencias}` : ''}`;
             <div className="rounded-lg border border-amber-200 bg-amber-50/70 p-2.5">
               <p className="text-[11px] font-semibold text-amber-900">Ocorrências</p>
               <p className="mt-0.5 text-xs text-amber-800">{entry.ocorrencias}</p>
+            </div>
+          )}
+          {entryAbsences.length > 0 && (
+            <div className="rounded-lg border border-rose-200 bg-rose-50/70 p-2.5">
+              <p className="text-[11px] font-semibold text-rose-900">
+                Faltas apontadas neste dia ({entryAbsences.length})
+              </p>
+              <div className="mt-1.5 flex flex-wrap gap-1.5">
+                {entryAbsences.map((ab) => (
+                  <span
+                    key={ab.key}
+                    className="inline-flex items-center gap-1 rounded-md border border-rose-200 bg-white px-2 py-0.5 text-[11px] font-medium text-rose-900"
+                  >
+                    <UserX className="h-3 w-3 text-rose-600 shrink-0" />
+                    <span className="font-semibold">{ab.nome}</span>
+                    {ab.funcao && <span className="text-slate-500">({ab.funcao})</span>}
+                    <span className="text-rose-700">
+                      · {ab.periodo === 'meio_periodo' ? 'Meio período' : 'Dia inteiro'}
+                    </span>
+                    {ab.source === 'manual' && (
+                      <span className="rounded bg-amber-100 px-1 text-[10px] font-semibold text-amber-800">
+                        Manual
+                      </span>
+                    )}
+                  </span>
+                ))}
+              </div>
             </div>
           )}
         </div>
@@ -537,6 +916,7 @@ ${entry.ocorrencias ? `Ocorrências: ${entry.ocorrencias}` : ''}`;
                 }
 
                 const dayEntries = entriesByDate.get(cell.iso) || [];
+                const dayAbsences = absencesByDate.get(cell.iso) || [];
                 const isSelected = cell.iso === selectedDate;
                 const isToday = cell.iso === today;
                 const totalDayTeam = dayEntries.reduce(
@@ -577,20 +957,30 @@ ${entry.ocorrencias ? `Ocorrências: ${entry.ocorrencias}` : ''}`;
                       )}
                     </div>
 
-                    {dayEntries.length > 0 ? (
-                      <div className="mt-1 space-y-0.5 w-full">
-                        <p className="truncate text-[10px] font-semibold text-blue-800">
-                          {dayEntries.length} {dayEntries.length === 1 ? 'registro' : 'registros'}
-                        </p>
-                        <p className="hidden sm:block truncate font-mono text-[10px] text-slate-500 tabular-nums">
-                          {totalDayTeam} equipe
-                        </p>
-                      </div>
-                    ) : (
-                      <span className="hidden sm:block text-[10px] text-slate-300 group-hover:text-slate-500">
-                        + Inserir
-                      </span>
-                    )}
+                    <div className="mt-1 space-y-0.5 w-full">
+                      {dayEntries.length > 0 ? (
+                        <>
+                          <p className="truncate text-[10px] font-semibold text-blue-800">
+                            {dayEntries.length} {dayEntries.length === 1 ? 'registro' : 'registros'}
+                          </p>
+                          <p className="hidden sm:block truncate font-mono text-[10px] text-slate-500 tabular-nums">
+                            {totalDayTeam} equipe
+                          </p>
+                        </>
+                      ) : (
+                        dayAbsences.length === 0 && (
+                          <span className="hidden sm:block text-[10px] text-slate-300 group-hover:text-slate-500">
+                            + Inserir
+                          </span>
+                        )
+                      )}
+                      {dayAbsences.length > 0 && (
+                        <span className="inline-flex max-w-full items-center gap-0.5 truncate rounded bg-rose-100 px-1 py-0.5 font-mono text-[9.5px] font-bold text-rose-800">
+                          <UserX className="h-2.5 w-2.5 shrink-0" />
+                          {dayAbsences.length} {dayAbsences.length === 1 ? 'falta' : 'faltas'}
+                        </span>
+                      )}
+                    </div>
                   </button>
                 );
               })}
@@ -616,6 +1006,357 @@ ${entry.ocorrencias ? `Ocorrências: ${entry.ocorrencias}` : ''}`;
                   Adicionar neste dia
                 </button>
               )}
+            </div>
+
+            {/* Daily Absence (Faltas) Field & Registry for Selected Day */}
+            <div
+              id="sec-diario-faltas"
+              className="rounded-xl border border-slate-200 bg-white overflow-hidden scroll-mt-20"
+            >
+              <div className="flex flex-wrap items-center justify-between gap-2 bg-slate-900 px-4 py-3 text-white">
+                <div className="flex items-center gap-2 min-w-0">
+                  <UserX className="h-4 w-4 text-rose-400 shrink-0" />
+                  <div>
+                    <h3 className="text-xs font-bold uppercase tracking-wide text-white">
+                      Apontamento de Faltas · {formatDateBR(selectedDate)}
+                    </h3>
+                    <p className="text-[11px] text-slate-300">
+                      Selecione funcionários cadastrados ou aponte manualmente quem faltou
+                    </p>
+                  </div>
+                </div>
+                <span className="rounded-lg bg-slate-800 px-2.5 py-1 font-mono text-xs font-bold text-rose-300 tabular-nums shrink-0">
+                  {selectedDayAbsences.length} {selectedDayAbsences.length === 1 ? 'falta' : 'faltas'}
+                </span>
+              </div>
+
+              <div className="p-4 space-y-4">
+                {/* List of Absences on Selected Date */}
+                {selectedDayAbsences.length > 0 ? (
+                  <div className="space-y-2">
+                    <p className="text-[11px] font-bold uppercase tracking-wider text-slate-500">
+                      Faltas registradas neste dia
+                    </p>
+                    <div className="space-y-2">
+                      {selectedDayAbsences.map((ab) => (
+                        <div
+                          key={ab.key}
+                          className="flex items-start justify-between gap-2 rounded-lg border border-rose-200 bg-rose-50/50 px-3 py-2"
+                        >
+                          <div className="min-w-0 space-y-0.5">
+                            <div className="flex flex-wrap items-center gap-1.5">
+                              <span className="text-xs font-bold text-slate-900">{ab.nome}</span>
+                              {ab.funcao && (
+                                <span className="text-[11px] text-slate-600">· {ab.funcao}</span>
+                              )}
+                              <span
+                                className={`rounded px-1.5 py-0.5 text-[10px] font-bold ${
+                                  ab.source === 'cadastrado'
+                                    ? 'bg-blue-100 text-blue-800'
+                                    : 'bg-amber-100 text-amber-800'
+                                }`}
+                              >
+                                {ab.source === 'cadastrado' ? 'Cadastrado' : 'Manual'}
+                              </span>
+                              <span className="rounded bg-slate-900 px-1.5 py-0.5 font-mono text-[10px] font-semibold text-white">
+                                {ab.periodo === 'meio_periodo' ? 'Meio período' : 'Dia inteiro'}
+                              </span>
+                            </div>
+                            {ab.motivo && (
+                              <p className="text-[11px] text-slate-600">{ab.motivo}</p>
+                            )}
+                          </div>
+
+                          <div className="flex items-center gap-1 shrink-0">
+                            {ab.source === 'manual' && canManageEquipe && onAddColaborador && (
+                              <button
+                                type="button"
+                                onClick={() => handlePromoteManualToEquipe(ab, selectedDate)}
+                                className="inline-flex items-center gap-1 rounded-md border border-blue-200 bg-blue-50 px-2 py-1 text-[10px] font-semibold text-blue-800 hover:bg-blue-100"
+                                title="Salvar este colaborador na aba Equipe"
+                              >
+                                <UserPlus className="h-3 w-3" />
+                                + Equipe
+                              </button>
+                            )}
+                            {canEditOrDeleteEntries && (
+                              <button
+                                type="button"
+                                onClick={() => handleRemoveDayAbsence(ab)}
+                                className="rounded-md p-1 text-slate-400 hover:bg-rose-100 hover:text-rose-700"
+                                title="Remover falta do dia"
+                              >
+                                <Trash2 className="h-3.5 w-3.5" />
+                              </button>
+                            )}
+                          </div>
+                        </div>
+                      ))}
+                    </div>
+                  </div>
+                ) : (
+                  <p className="rounded-lg border border-dashed border-slate-200 bg-slate-50/70 px-3 py-2.5 text-xs text-slate-600">
+                    Nenhuma falta apontada em {formatDateBR(selectedDate)}.
+                  </p>
+                )}
+
+                {/* Add New Absence Controls */}
+                {canRegister && (
+                  <div className="space-y-3 border-t border-slate-100 pt-3">
+                    <div
+                      className="grid grid-cols-2 rounded-xl bg-slate-900 p-1 text-xs font-semibold"
+                      role="group"
+                      aria-label="Modo de apontamento de falta"
+                    >
+                      <button
+                        type="button"
+                        onClick={() => setFaltaInputMode('cadastrados')}
+                        className={`inline-flex items-center justify-center gap-1.5 rounded-lg px-2.5 py-2 transition-colors ${
+                          faltaInputMode === 'cadastrados'
+                            ? 'bg-blue-600 text-white shadow-xs'
+                            : 'text-slate-300 hover:text-white'
+                        }`}
+                      >
+                        <UserCheck className="h-3.5 w-3.5 shrink-0" />
+                        <span className="truncate">Cadastrados ({colaboradores.length})</span>
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => setFaltaInputMode('manual')}
+                        className={`inline-flex items-center justify-center gap-1.5 rounded-lg px-2.5 py-2 transition-colors ${
+                          faltaInputMode === 'manual'
+                            ? 'bg-blue-600 text-white shadow-xs'
+                            : 'text-slate-300 hover:text-white'
+                        }`}
+                      >
+                        <UserPlus className="h-3.5 w-3.5 shrink-0" />
+                        <span className="truncate">Apontar Manual</span>
+                      </button>
+                    </div>
+
+                    {faltaInputMode === 'cadastrados' ? (
+                      colaboradores.length === 0 ? (
+                        <div className="rounded-xl border border-slate-200 bg-slate-50 p-3.5 text-center space-y-2">
+                          <p className="text-xs font-medium text-slate-700">
+                            Nenhum funcionário ou colaborador cadastrado ainda nesta obra.
+                          </p>
+                          <button
+                            type="button"
+                            onClick={() => setFaltaInputMode('manual')}
+                            className="inline-flex items-center gap-1.5 rounded-lg bg-slate-900 px-3 py-1.5 text-xs font-semibold text-white hover:bg-slate-800"
+                          >
+                            <UserPlus className="h-3.5 w-3.5" />
+                            Apontar Falta Manualmente
+                          </button>
+                        </div>
+                      ) : (
+                        <div className="space-y-2.5">
+                          <div className="flex flex-wrap items-center justify-between gap-2">
+                            {colaboradores.length > 4 && (
+                              <div className="relative flex-1 min-w-[160px]">
+                                <Search className="pointer-events-none absolute left-2.5 top-1/2 -translate-y-1/2 h-3.5 w-3.5 text-slate-400" />
+                                <input
+                                  type="text"
+                                  value={colabSearch}
+                                  onChange={(e) => setColabSearch(e.target.value)}
+                                  placeholder="Buscar por nome ou função..."
+                                  className="w-full rounded-lg border border-slate-200 pl-8 pr-2.5 py-1.5 text-xs focus:border-blue-600 focus:outline-none"
+                                />
+                              </div>
+                            )}
+                            {colaboradores.some((c) => c.status !== 'ativo') && (
+                              <label className="inline-flex cursor-pointer items-center gap-1.5 text-[11px] font-medium text-slate-600">
+                                <input
+                                  type="checkbox"
+                                  checked={showInactiveColabs}
+                                  onChange={(e) => setShowInactiveColabs(e.target.checked)}
+                                  className="h-3.5 w-3.5 rounded border-slate-300 text-blue-700"
+                                />
+                                Mostrar inativos
+                              </label>
+                            )}
+                          </div>
+
+                          <div className="max-h-44 overflow-y-auto divide-y divide-slate-100 rounded-xl border border-slate-200 bg-white">
+                            {filteredColabsForSelected.length === 0 ? (
+                              <p className="p-3 text-center text-xs text-slate-500">
+                                Nenhum colaborador encontrado para o filtro.
+                              </p>
+                            ) : (
+                              filteredColabsForSelected.map((col) => {
+                                const alreadyAbsent = alreadyAbsentColabIdsForSelected.has(col.id);
+                                const checked = alreadyAbsent || selectedColabIds.includes(col.id);
+                                return (
+                                  <label
+                                    key={col.id}
+                                    className={`flex items-center justify-between gap-2 px-3 py-2 text-xs transition-colors ${
+                                      alreadyAbsent
+                                        ? 'bg-rose-50/50 cursor-not-allowed'
+                                        : checked
+                                          ? 'bg-blue-50/70 cursor-pointer'
+                                          : 'hover:bg-slate-50 cursor-pointer'
+                                    }`}
+                                  >
+                                    <div className="flex items-center gap-2.5 min-w-0">
+                                      <input
+                                        type="checkbox"
+                                        checked={checked}
+                                        disabled={alreadyAbsent}
+                                        onChange={() => toggleSelectedColab(col.id)}
+                                        className="h-4 w-4 rounded border-slate-300 text-blue-700 focus:ring-blue-600"
+                                      />
+                                      <div className="min-w-0">
+                                        <p className="font-semibold text-slate-900 truncate">
+                                          {col.nome}
+                                        </p>
+                                        <p className="text-[11px] text-slate-500 truncate">
+                                          {col.funcao} ·{' '}
+                                          {col.modalidade === 'contratado'
+                                            ? 'Contratado'
+                                            : col.modalidade === 'diarista'
+                                              ? 'Diarista'
+                                              : 'Empreita'}
+                                        </p>
+                                      </div>
+                                    </div>
+                                    {alreadyAbsent && (
+                                      <span className="rounded bg-rose-100 px-1.5 py-0.5 text-[10px] font-bold text-rose-800 shrink-0">
+                                        Já apontado
+                                      </span>
+                                    )}
+                                  </label>
+                                );
+                              })
+                            )}
+                          </div>
+
+                          <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
+                            <div>
+                              <label className="mb-1 block text-[11px] font-semibold text-slate-700">
+                                Período da Falta
+                              </label>
+                              <select
+                                value={faltaPeriodo}
+                                onChange={(e) =>
+                                  setFaltaPeriodo(e.target.value as 'dia_inteiro' | 'meio_periodo')
+                                }
+                                className="w-full rounded-lg border border-slate-200 bg-white px-2.5 py-2 text-xs focus:border-blue-600 focus:outline-none"
+                              >
+                                <option value="dia_inteiro">Dia inteiro</option>
+                                <option value="meio_periodo">Meio período</option>
+                              </select>
+                            </div>
+                            <div>
+                              <label className="mb-1 block text-[11px] font-semibold text-slate-700">
+                                Motivo (opcional)
+                              </label>
+                              <input
+                                type="text"
+                                value={faltaMotivo}
+                                onChange={(e) => setFaltaMotivo(e.target.value)}
+                                placeholder="Ex: Atestado, particular..."
+                                className="w-full rounded-lg border border-slate-200 px-2.5 py-2 text-xs focus:border-blue-600 focus:outline-none"
+                              />
+                            </div>
+                          </div>
+
+                          <button
+                            type="button"
+                            disabled={selectedColabIds.length === 0}
+                            onClick={handleAddRegisteredFaltasForSelectedDay}
+                            className="inline-flex w-full min-h-[40px] items-center justify-center gap-1.5 rounded-xl bg-rose-600 px-3.5 py-2 text-xs font-bold text-white hover:bg-rose-700 disabled:opacity-45 disabled:cursor-not-allowed transition-colors"
+                          >
+                            <Check className="h-3.5 w-3.5" />
+                            {selectedColabIds.length > 0
+                              ? `Registrar ${selectedColabIds.length} falta(s) em ${formatDateBR(selectedDate)}`
+                              : 'Selecione acima quem faltou'}
+                          </button>
+                        </div>
+                      )
+                    ) : (
+                      <form onSubmit={handleAddManualFaltaForSelectedDay} className="space-y-2.5">
+                        <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
+                          <div>
+                            <label className="mb-1 block text-[11px] font-semibold text-slate-700">
+                              Nome do Funcionário / Colaborador *
+                            </label>
+                            <input
+                              type="text"
+                              required
+                              value={manualNome}
+                              onChange={(e) => setManualNome(e.target.value)}
+                              placeholder="Ex: Marcos Oliveira"
+                              className="w-full rounded-lg border border-slate-200 px-2.5 py-2 text-xs focus:border-blue-600 focus:outline-none"
+                            />
+                          </div>
+                          <div>
+                            <label className="mb-1 block text-[11px] font-semibold text-slate-700">
+                              Função / Cargo (opcional)
+                            </label>
+                            <input
+                              type="text"
+                              value={manualFuncao}
+                              onChange={(e) => setManualFuncao(e.target.value)}
+                              placeholder="Ex: Pedreiro, Servente..."
+                              className="w-full rounded-lg border border-slate-200 px-2.5 py-2 text-xs focus:border-blue-600 focus:outline-none"
+                            />
+                          </div>
+                        </div>
+
+                        <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
+                          <div>
+                            <label className="mb-1 block text-[11px] font-semibold text-slate-700">
+                              Período da Falta
+                            </label>
+                            <select
+                              value={faltaPeriodo}
+                              onChange={(e) =>
+                                setFaltaPeriodo(e.target.value as 'dia_inteiro' | 'meio_periodo')
+                              }
+                              className="w-full rounded-lg border border-slate-200 bg-white px-2.5 py-2 text-xs focus:border-blue-600 focus:outline-none"
+                            >
+                              <option value="dia_inteiro">Dia inteiro</option>
+                              <option value="meio_periodo">Meio período</option>
+                            </select>
+                          </div>
+                          <div>
+                            <label className="mb-1 block text-[11px] font-semibold text-slate-700">
+                              Motivo (opcional)
+                            </label>
+                            <input
+                              type="text"
+                              value={faltaMotivo}
+                              onChange={(e) => setFaltaMotivo(e.target.value)}
+                              placeholder="Ex: Falta sem justificativa"
+                              className="w-full rounded-lg border border-slate-200 px-2.5 py-2 text-xs focus:border-blue-600 focus:outline-none"
+                            />
+                          </div>
+                        </div>
+
+                        {canManageEquipe && onAddColaborador && (
+                          <label className="inline-flex cursor-pointer items-center gap-2 text-[11px] font-medium text-slate-700">
+                            <input
+                              type="checkbox"
+                              checked={manualSalvarNaEquipe}
+                              onChange={(e) => setManualSalvarNaEquipe(e.target.checked)}
+                              className="h-3.5 w-3.5 rounded border-slate-300 text-blue-700"
+                            />
+                            Também cadastrar este colaborador na aba Funcionários & Prestadores
+                          </label>
+                        )}
+
+                        <button
+                          type="submit"
+                          className="inline-flex w-full min-h-[40px] items-center justify-center gap-1.5 rounded-xl bg-rose-600 px-3.5 py-2 text-xs font-bold text-white hover:bg-rose-700 transition-colors"
+                        >
+                          <UserPlus className="h-3.5 w-3.5" />
+                          Apontar Falta Manual em {formatDateBR(selectedDate)}
+                        </button>
+                      </form>
+                    )}
+                  </div>
+                )}
+              </div>
             </div>
 
             {selectedDayEntries.length === 0 ? (
@@ -856,6 +1597,181 @@ ${entry.ocorrencias ? `Ocorrências: ${entry.ocorrencias}` : ''}`;
                   className="w-full rounded-lg border border-slate-200 px-3 py-2 text-sm focus:border-blue-600 focus:outline-none"
                 />
               </div>
+
+              {/* Absences (Faltas) Field Inside RDO Modal */}
+              {canRegister && (
+                <div className="rounded-xl border border-rose-200 bg-rose-50/40 p-3.5 space-y-3">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <div className="flex items-center gap-2">
+                      <UserX className="h-4 w-4 text-rose-600 shrink-0" />
+                      <div>
+                        <p className="text-xs font-bold text-slate-900">
+                          Apontamento de Faltas neste Dia ({formatDateBR(data)})
+                        </p>
+                        <p className="text-[11px] text-slate-600">
+                          Opcional: marque quem faltou entre cadastrados ou informe manualmente
+                        </p>
+                      </div>
+                    </div>
+                    <span className="rounded-md bg-white border border-rose-200 px-2 py-0.5 font-mono text-[11px] font-bold text-rose-800">
+                      {modalDateAbsences.length + modalSelectedColabIds.length + modalManualDrafts.length} falta(s)
+                    </span>
+                  </div>
+
+                  {modalDateAbsences.length > 0 && (
+                    <div className="flex flex-wrap gap-1.5">
+                      {modalDateAbsences.map((ab) => (
+                        <span
+                          key={ab.key}
+                          className="inline-flex items-center gap-1 rounded-md border border-rose-200 bg-white px-2 py-0.5 text-[11px] font-medium text-rose-900"
+                        >
+                          {ab.nome}
+                          {ab.source === 'manual' ? ' (Manual)' : ''}
+                        </span>
+                      ))}
+                    </div>
+                  )}
+
+                  <div className="grid grid-cols-2 rounded-lg bg-slate-900 p-1 text-[11px] font-semibold">
+                    <button
+                      type="button"
+                      onClick={() => setModalFaltaMode('cadastrados')}
+                      className={`rounded-md px-2 py-1.5 transition-colors ${
+                        modalFaltaMode === 'cadastrados'
+                          ? 'bg-blue-600 text-white'
+                          : 'text-slate-300 hover:text-white'
+                      }`}
+                    >
+                      Cadastrados ({colaboradores.length})
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setModalFaltaMode('manual')}
+                      className={`rounded-md px-2 py-1.5 transition-colors ${
+                        modalFaltaMode === 'manual'
+                          ? 'bg-blue-600 text-white'
+                          : 'text-slate-300 hover:text-white'
+                      }`}
+                    >
+                      Apontar Manualmente
+                    </button>
+                  </div>
+
+                  {modalFaltaMode === 'cadastrados' ? (
+                    colaboradores.length === 0 ? (
+                      <p className="text-xs text-slate-600">
+                        Sem funcionários cadastrados. Use a aba &ldquo;Apontar Manualmente&rdquo;.
+                      </p>
+                    ) : (
+                      <div className="max-h-36 overflow-y-auto divide-y divide-slate-100 rounded-lg border border-slate-200 bg-white">
+                        {colaboradores
+                          .filter((c) => c.status === 'ativo')
+                          .map((col) => {
+                            const already = alreadyAbsentColabIdsForModal.has(col.id);
+                            const checked = already || modalSelectedColabIds.includes(col.id);
+                            return (
+                              <label
+                                key={col.id}
+                                className={`flex items-center justify-between gap-2 px-3 py-1.5 text-xs ${
+                                  already ? 'bg-rose-50/50 cursor-not-allowed' : 'cursor-pointer hover:bg-slate-50'
+                                }`}
+                              >
+                                <span className="flex items-center gap-2 min-w-0">
+                                  <input
+                                    type="checkbox"
+                                    checked={checked}
+                                    disabled={already}
+                                    onChange={() => toggleModalColab(col.id)}
+                                    className="h-3.5 w-3.5 rounded border-slate-300 text-blue-700"
+                                  />
+                                  <span className="font-medium text-slate-900 truncate">{col.nome}</span>
+                                  <span className="text-[11px] text-slate-500 truncate">
+                                    ({col.funcao})
+                                  </span>
+                                </span>
+                                {already && (
+                                  <span className="text-[10px] font-bold text-rose-700">Já apontado</span>
+                                )}
+                              </label>
+                            );
+                          })}
+                      </div>
+                    )
+                  ) : (
+                    <div className="space-y-2">
+                      <div className="grid grid-cols-1 gap-2 sm:grid-cols-12">
+                        <input
+                          type="text"
+                          value={modalManualNome}
+                          onChange={(e) => setModalManualNome(e.target.value)}
+                          placeholder="Nome de quem faltou *"
+                          className="sm:col-span-5 rounded-lg border border-slate-200 bg-white px-2.5 py-1.5 text-xs focus:border-blue-600 focus:outline-none"
+                        />
+                        <input
+                          type="text"
+                          value={modalManualFuncao}
+                          onChange={(e) => setModalManualFuncao(e.target.value)}
+                          placeholder="Função (opcional)"
+                          className="sm:col-span-4 rounded-lg border border-slate-200 bg-white px-2.5 py-1.5 text-xs focus:border-blue-600 focus:outline-none"
+                        />
+                        <button
+                          type="button"
+                          onClick={handleAddModalManualDraft}
+                          disabled={!modalManualNome.trim()}
+                          className="sm:col-span-3 inline-flex items-center justify-center gap-1 rounded-lg bg-slate-900 px-2.5 py-1.5 text-xs font-semibold text-white hover:bg-slate-800 disabled:opacity-45"
+                        >
+                          <Plus className="h-3.5 w-3.5" />
+                          Incluir
+                        </button>
+                      </div>
+                      {modalManualDrafts.length > 0 && (
+                        <div className="flex flex-wrap gap-1.5">
+                          {modalManualDrafts.map((d) => (
+                            <span
+                              key={d.tempId}
+                              className="inline-flex items-center gap-1 rounded-md border border-amber-300 bg-amber-50 px-2 py-0.5 text-[11px] font-medium text-amber-900"
+                            >
+                              {d.nome}
+                              {d.funcao ? ` (${d.funcao})` : ''}
+                              <button
+                                type="button"
+                                onClick={() =>
+                                  setModalManualDrafts((prev) =>
+                                    prev.filter((x) => x.tempId !== d.tempId)
+                                  )
+                                }
+                                className="text-amber-700 hover:text-rose-700"
+                              >
+                                <X className="h-3 w-3" />
+                              </button>
+                            </span>
+                          ))}
+                        </div>
+                      )}
+                    </div>
+                  )}
+
+                  <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
+                    <select
+                      value={modalFaltaPeriodo}
+                      onChange={(e) =>
+                        setModalFaltaPeriodo(e.target.value as 'dia_inteiro' | 'meio_periodo')
+                      }
+                      className="rounded-lg border border-slate-200 bg-white px-2.5 py-1.5 text-xs focus:border-blue-600 focus:outline-none"
+                    >
+                      <option value="dia_inteiro">Período: Dia inteiro</option>
+                      <option value="meio_periodo">Período: Meio período</option>
+                    </select>
+                    <input
+                      type="text"
+                      value={modalFaltaMotivo}
+                      onChange={(e) => setModalFaltaMotivo(e.target.value)}
+                      placeholder="Motivo da falta (opcional)"
+                      className="rounded-lg border border-slate-200 bg-white px-2.5 py-1.5 text-xs focus:border-blue-600 focus:outline-none"
+                    />
+                  </div>
+                </div>
+              )}
 
               <div className="flex items-center justify-end gap-2 border-t border-slate-200 pt-4">
                 <button

@@ -250,6 +250,17 @@ export interface ColaboradorFalta {
   motivo: string;
 }
 
+export interface DiarioFaltaManual {
+  id: string;
+  data: string;
+  nome: string;
+  funcao?: string;
+  periodo: 'dia_inteiro' | 'meio_periodo';
+  motivo: string;
+  criadoPor?: UserRole;
+  criadoEm: string;
+}
+
 export interface ColaboradorItem {
   id: string;
   nome: string;
@@ -452,6 +463,7 @@ export interface ObraProject {
   perdas: PerdaRetrabalho[];
   assinaturas: DocumentoAssinatura[];
   colaboradores?: ColaboradorItem[];
+  faltasManuaisDiario?: DiarioFaltaManual[];
   diasParados?: DiaParadoItem[];
   viabilidadeConfig?: ViabilidadeConfig;
   autoReportConfig: AutoReportConfig;

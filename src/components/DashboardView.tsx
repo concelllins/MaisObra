@@ -664,10 +664,9 @@ Atualizado em ${formatDateBR(new Date().toISOString())}`;
   const colaboradoresAtivosCount = (project.colaboradores ?? []).filter(
     (c) => c.status === 'ativo'
   ).length;
-  const faltasTotaisCount = (project.colaboradores ?? []).reduce(
-    (acc, c) => acc + (c.faltas?.length ?? 0),
-    0
-  );
+  const faltasTotaisCount =
+    (project.colaboradores ?? []).reduce((acc, c) => acc + (c.faltas?.length ?? 0), 0) +
+    (project.faltasManuaisDiario ?? []).length;
   const diasParadosCount = (project.diasParados ?? []).length;
   const saldoCaixaAportes = finSummary.aportesRecebidos - metrics.totalPago;
 
