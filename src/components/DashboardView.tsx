@@ -1,21 +1,38 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
   AlertTriangle,
+  ArrowLeft,
   ArrowUpRight,
+  BarChart3,
   Calendar,
   Camera,
   CheckCircle2,
+  ChevronLeft,
+  ChevronRight,
   ClipboardList,
+  DollarSign,
   Edit3,
   FileSignature,
   Images,
+  LayoutDashboard,
   MessageCircle,
   Package,
+  PieChart,
   Plus,
   Ruler,
   TrendingUp,
 } from 'lucide-react';
-import { CriticalAlert, ObraProject, TabId, UserRole } from '../types';
+import {
+  CriticalAlert,
+  DiaParadoItem,
+  Etapa,
+  Fornecedor,
+  LancamentoFinanceiro,
+  ObraProject,
+  TabId,
+  UserRole,
+  ViabilidadeConfig,
+} from '../types';
 import { formatCurrency, formatDateBR, formatNumber } from '../utils/format';
 import {
   buildProjectPatchFromPropertyField,
@@ -28,6 +45,12 @@ import {
   PropertyEditableField,
   roundTwo,
 } from '../utils/viability';
+import { NavSignal } from '../utils/navTopics';
+import { FinanceiroView } from './FinanceiroView';
+import { ViabilidadeView } from './ViabilidadeView';
+import { ResumoView } from './ResumoView';
+
+type DashboardHubMode = 'geral' | 'financeiro' | 'viabilidade' | 'resumo';
 
 interface DashboardViewProps {
   project: ObraProject;
@@ -35,12 +58,25 @@ interface DashboardViewProps {
   alerts: CriticalAlert[];
   canSeeFinance: boolean;
   canEditStages: boolean;
+  fornecedores?: Fornecedor[];
+  canLaunchFinance?: boolean;
+  canEditViabilidade?: boolean;
+  canEditResumo?: boolean;
+  navSignal?: NavSignal | null;
+  onTopicSync?: (topicId: string) => void;
   onNavigate: (tab: TabId) => void;
   onEditProject: () => void;
   onUpdateCover: (capaUrl: string) => void;
   onUpdateProjectDetails: (patch: Partial<ObraProject>) => void;
   onOpenGallery: () => void;
   onOpenWhatsApp: (message: string) => void;
+  onAddLancamento?: (item: Omit<LancamentoFinanceiro, 'id'>) => void;
+  onUpdateLancamento?: (id: string, patch: Partial<LancamentoFinanceiro>) => void;
+  onDeleteLancamento?: (id: string) => void;
+  onUpdateViabilidade?: (patch: Partial<ViabilidadeConfig>) => void;
+  onUpdateEtapa?: (etapaId: string, patch: Partial<Etapa>) => void;
+  onAddDiaParado?: (item: Omit<DiaParadoItem, 'id' | 'criadoEm'>) => void;
+  onDeleteDiaParado?: (id: string) => void;
 }
 
 function niceCurrencyMax(rawMax: number): number {
@@ -71,15 +107,32 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
   alerts,
   canSeeFinance,
   canEditStages,
+  fornecedores = [],
+  canLaunchFinance = false,
+  canEditViabilidade = false,
+  canEditResumo = false,
+  navSignal,
+  onTopicSync,
   onNavigate,
   onEditProject,
   onUpdateCover,
   onUpdateProjectDetails,
   onOpenGallery,
   onOpenWhatsApp,
+  onAddLancamento,
+  onUpdateLancamento,
+  onDeleteLancamento,
+  onUpdateViabilidade,
+  onUpdateEtapa,
+  onAddDiaParado,
+  onDeleteDiaParado,
 }) => {
+  const [hubMode, setHubMode] = useState<DashboardHubMode>('geral');
   const [imgError, setImgError] = useState(false);
-  const [hoveredStageId, setHoveredStageId] = useState<string | null>(null);
+  const [hoveredMonthYm, setHoveredMonthYm] = useState<string | null>(null);
+  const [chartScaleMode, setChartScaleMode] = useState<'mensal' | 'acumulado'>('mensal');
+  const [chartBlockSize, setChartBlockSize] = useState<4 | 6 | 0>(4);
+  const [chartBlockIdx, setChartBlockIdx] = useState<number>(0);
   const [editingField, setEditingField] = useState<PropertyEditableField | null>(null);
   const [draftValue, setDraftValue] = useState('');
   const cancelEditRef = useRef(false);
@@ -88,6 +141,61 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
   useEffect(() => {
     setImgError(false);
   }, [project.capaUrl]);
+
+  useEffect(() => {
+    if (!canSeeFinance && (hubMode === 'financeiro' || hubMode === 'viabilidade')) {
+      setHubMode('geral');
+    }
+  }, [canSeeFinance, hubMode]);
+
+  useEffect(() => {
+    if (!navSignal) return;
+    if (navSignal.type === 'hub') {
+      const target = navSignal.value;
+      if (target === 'financeiro' || target === 'viabilidade') {
+        if (canSeeFinance) setHubMode(target);
+      } else if (target === 'resumo' || target === 'geral') {
+        setHubMode(target);
+      }
+    } else if (navSignal.type === 'section') {
+      setHubMode('geral');
+      if (navSignal.sectionId) {
+        window.setTimeout(() => {
+          document.getElementById(navSignal.sectionId!)?.scrollIntoView({
+            behavior: 'smooth',
+            block: 'start',
+          });
+        }, 60);
+      }
+    }
+  }, [navSignal?.seq, canSeeFinance]);
+
+  const switchHubMode = (nextMode: DashboardHubMode) => {
+    if ((nextMode === 'financeiro' || nextMode === 'viabilidade') && !canSeeFinance) return;
+    setHubMode(nextMode);
+    onTopicSync?.(`hub:${nextMode}`);
+    window.scrollTo({ top: 0, behavior: 'smooth' });
+  };
+
+  const handleEmbeddedNavigate = (targetTab: TabId) => {
+    if (targetTab === 'dashboard') {
+      switchHubMode('geral');
+      return;
+    }
+    if (targetTab === 'financeiro' && canSeeFinance) {
+      switchHubMode('financeiro');
+      return;
+    }
+    if (targetTab === 'viabilidade' && canSeeFinance) {
+      switchHubMode('viabilidade');
+      return;
+    }
+    if (targetTab === 'resumo') {
+      switchHubMode('resumo');
+      return;
+    }
+    onNavigate(targetTab);
+  };
 
   const handleCoverFileChange = (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
@@ -149,30 +257,106 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
     };
   }, [project, finSummary]);
 
-  const stageChartRows = useMemo(() => {
-    return finSummary.stageExecutionRows.map((row) => ({
-      id: row.id,
-      shortCode: row.shortCode,
-      nome: row.nome,
-      orcado: row.orcado,
-      pago: row.pago,
-      emAberto: row.emAberto,
-      realizado: row.lancado,
-      acumulado: row.acumuladoPago,
-      acumuladoLancado: row.acumuladoLancado,
-      pctFisico: row.pctFisico,
-      pctFinanceiro: Math.min(150, row.pctPago),
-      pctLancado: Math.min(150, row.pctLancado),
-      metragemExec: row.metragemExec,
-      metragemPrev: row.metragemPrev,
-      unidade: row.unidade,
-    }));
-  }, [finSummary.stageExecutionRows]);
+  const viability = useMemo(() => computeProjectViability(project), [project]);
 
-  const totalPagoEtapas = useMemo(
-    () => stageChartRows.reduce((acc, s) => acc + s.pago, 0),
-    [stageChartRows]
-  );
+  const xyTimeBarRows = useMemo(() => {
+    const finMap = new Map(finSummary.monthlySeries.map((m) => [m.ym, m]));
+    const viabMap = new Map(viability.monthlySeries.map((m) => [m.ym, m]));
+
+    const monthKeysSet = new Set<string>();
+    viability.monthlySeries.forEach((m) => monthKeysSet.add(m.ym));
+    finSummary.monthlySeries.forEach((m) => {
+      if (m.ym !== 'sem_data') monthKeysSet.add(m.ym);
+    });
+
+    const sortedKeys = Array.from(monthKeysSet).sort();
+    if (finMap.has('sem_data')) sortedKeys.push('sem_data');
+
+    // Physical execution distribution across project months (used for non-financial view)
+    const physPrevMap = new Map<string, number>();
+    const physExecMap = new Map<string, number>();
+    const baseKeys = sortedKeys.filter((k) => k !== 'sem_data');
+    if (baseKeys.length > 0) {
+      project.etapas.forEach((etp) => {
+        const prev = Math.max(0, etp.metragemPrevista || 0);
+        const exec = Math.max(0, etp.metragemExecutada || 0);
+        if (prev === 0 && exec === 0) return;
+
+        const startYm = (etp.dataInicio || project.dataInicio || '').slice(0, 7);
+        const endYm = (etp.dataFim || project.dataPrevisaoFim || startYm).slice(0, 7);
+        const matchedKeys =
+          startYm && endYm
+            ? baseKeys.filter((k) => k >= startYm && k <= endYm)
+            : [];
+        const targetKeys = matchedKeys.length > 0 ? matchedKeys : baseKeys;
+        const weight = 1 / targetKeys.length;
+        targetKeys.forEach((k) => {
+          physPrevMap.set(k, (physPrevMap.get(k) ?? 0) + prev * weight);
+          physExecMap.set(k, (physExecMap.get(k) ?? 0) + exec * weight);
+        });
+      });
+    }
+
+    let accPrevisto = 0;
+    let accPago = 0;
+    let accEmAberto = 0;
+    let accLancado = 0;
+    let accAportes = 0;
+    let accFisPrev = 0;
+    let accFisExec = 0;
+
+    return sortedKeys.map((ym) => {
+      const f = finMap.get(ym);
+      const v = viabMap.get(ym);
+
+      const previstoMes = roundTwo(v?.clienteMensal ?? 0);
+      const pagoMes = roundTwo(f?.pagoMes ?? 0);
+      const emAbertoMes = roundTwo(f?.emAbertoMes ?? 0);
+      const lancadoMes = roundTwo(f?.lancadoMes ?? 0);
+      const aportesMes = roundTwo(f?.aportesMes ?? 0);
+      const fisPrevMes = roundTwo(physPrevMap.get(ym) ?? 0);
+      const fisExecMes = roundTwo(physExecMap.get(ym) ?? 0);
+
+      accPrevisto = roundTwo(accPrevisto + previstoMes);
+      accPago = roundTwo(accPago + pagoMes);
+      accEmAberto = roundTwo(accEmAberto + emAbertoMes);
+      accLancado = roundTwo(accLancado + lancadoMes);
+      accAportes = roundTwo(accAportes + aportesMes);
+      accFisPrev = roundTwo(accFisPrev + fisPrevMes);
+      accFisExec = roundTwo(accFisExec + fisExecMes);
+
+      const label =
+        f?.label ??
+        v?.label ??
+        (ym === 'sem_data'
+          ? 'S/D'
+          : (() => {
+              const [y, m] = ym.split('-');
+              const names = ['Jan', 'Fev', 'Mar', 'Abr', 'Mai', 'Jun', 'Jul', 'Ago', 'Set', 'Out', 'Nov', 'Dez'];
+              return `${names[(Number(m) || 1) - 1] ?? m}/${y.slice(-2)}`;
+            })());
+
+      return {
+        ym,
+        label,
+        previstoMes,
+        pagoMes,
+        emAbertoMes,
+        lancadoMes,
+        aportesMes,
+        accPrevisto,
+        accPago,
+        accEmAberto,
+        accLancado,
+        accAportes,
+        fisPrevMes,
+        fisExecMes,
+        accFisPrev,
+        accFisExec,
+        count: f?.count ?? 0,
+      };
+    });
+  }, [finSummary.monthlySeries, viability.monthlySeries, project.etapas, project.dataInicio, project.dataPrevisaoFim]);
 
   const propMetrics = useMemo(
     () => computePropertyMetricsSummary(project, finSummary),
@@ -190,8 +374,6 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
     maoDeObraContratoTotal,
     valorM2MoContrato,
   } = propMetrics;
-
-  const viability = useMemo(() => computeProjectViability(project), [project]);
 
   const previewValues = useMemo(
     () =>
@@ -476,10 +658,163 @@ Atualizado em ${formatDateBR(new Date().toISOString())}`;
     );
   }
 
+  const etapasConcluidasCount = project.etapas.filter((e) => e.status === 'concluida').length;
+  const etapasEmAndamentoCount = project.etapas.filter((e) => e.status === 'em_andamento').length;
+  const etapasAtrasadasCount = project.etapas.filter((e) => e.status === 'atrasada').length;
+  const colaboradoresAtivosCount = (project.colaboradores ?? []).filter(
+    (c) => c.status === 'ativo'
+  ).length;
+  const faltasTotaisCount = (project.colaboradores ?? []).reduce(
+    (acc, c) => acc + (c.faltas?.length ?? 0),
+    0
+  );
+  const diasParadosCount = (project.diasParados ?? []).length;
+  const saldoCaixaAportes = finSummary.aportesRecebidos - metrics.totalPago;
+
+  const hubTabs: {
+    id: DashboardHubMode;
+    label: string;
+    meta: string;
+    icon: React.ComponentType<{ className?: string }>;
+  }[] = [
+    {
+      id: 'geral',
+      label: 'Visão Geral',
+      meta: `${formatNumber(metrics.avancoFisico, 1)}% físico`,
+      icon: LayoutDashboard,
+    },
+    ...(canSeeFinance
+      ? [
+          {
+            id: 'financeiro' as const,
+            label: 'Financeiro',
+            meta: `${formatNumber(metrics.pctPago, 0)}% pago`,
+            icon: DollarSign,
+          },
+          {
+            id: 'viabilidade' as const,
+            label: 'Viabilidade',
+            meta: `Lucro ${formatCompactBRL(viability.lucroMoTotal)}`,
+            icon: TrendingUp,
+          },
+        ]
+      : []),
+    {
+      id: 'resumo',
+      label: 'Resumo da Obra',
+      meta: `${etapasConcluidasCount}/${project.etapas.length} etapas`,
+      icon: PieChart,
+    },
+  ];
+
   return (
     <div className="space-y-6">
-      {/* Project Header Banner */}
-      <section id="sec-dash-resumo" className="overflow-hidden rounded-2xl border border-slate-200 bg-white scroll-mt-20">
+      {/* Unified Executive Hub Switcher inside Painel Geral */}
+      <section
+        aria-label="Central integrada do Painel Geral"
+        className="maisobra-rail border-b-accent overflow-hidden rounded-2xl border border-slate-800 shadow-sm"
+      >
+        <div className="flex flex-col gap-3 px-4 py-3.5 sm:px-5 lg:flex-row lg:items-center lg:justify-between">
+          <div className="min-w-0">
+            <div className="flex flex-wrap items-center gap-2">
+              <span className="text-[10px] font-bold uppercase tracking-wider text-blue-300">
+                Painel Geral Unificado
+              </span>
+              <span className="text-slate-500" aria-hidden="true">
+                ·
+              </span>
+              <span className="text-xs font-semibold text-slate-200 truncate">
+                {project.nome}
+              </span>
+            </div>
+            <p className="mt-0.5 text-xs text-slate-300">
+              Alterne rapidamente entre a visão executiva e o trabalho completo em Financeiro, Viabilidade e Resumo.
+            </p>
+          </div>
+
+          <div className="flex flex-wrap items-center gap-1.5 sm:gap-2">
+            {hubMode !== 'geral' && (
+              <button
+                type="button"
+                onClick={() => switchHubMode('geral')}
+                className="inline-flex min-h-[40px] items-center gap-1.5 rounded-xl border border-slate-700 bg-slate-900 px-3 py-1.5 text-xs font-semibold text-slate-200 hover:bg-slate-800 hover:text-white transition-colors whitespace-nowrap shrink-0"
+              >
+                <ArrowLeft className="h-3.5 w-3.5" />
+                Visão Geral
+              </button>
+            )}
+            {hubTabs.map((tab) => {
+              const Icon = tab.icon;
+              const active = hubMode === tab.id;
+              return (
+                <button
+                  key={tab.id}
+                  type="button"
+                  onClick={() => switchHubMode(tab.id)}
+                  className={`inline-flex min-h-[42px] items-center gap-2 rounded-xl px-3.5 py-2 text-xs transition-all duration-150 whitespace-nowrap shrink-0 ${
+                    active
+                      ? 'bg-blue-700 font-bold text-white shadow-sm'
+                      : 'border border-slate-700 bg-[#131d33] font-semibold text-slate-200 hover:border-slate-500 hover:bg-slate-800 hover:text-white'
+                  }`}
+                >
+                  <Icon className="h-3.5 w-3.5 shrink-0" />
+                  <span>{tab.label}</span>
+                  <span
+                    className={`font-mono text-[10px] tabular-nums ${
+                      active ? 'text-white/90' : 'text-slate-300'
+                    }`}
+                  >
+                    {tab.meta}
+                  </span>
+                </button>
+              );
+            })}
+          </div>
+        </div>
+      </section>
+
+      {hubMode === 'financeiro' && canSeeFinance && (
+        <FinanceiroView
+          project={project}
+          fornecedores={fornecedores}
+          activeRole={activeRole}
+          canLaunch={canLaunchFinance}
+          canEditParams={canEditStages}
+          onNavigate={handleEmbeddedNavigate}
+          onAddLancamento={onAddLancamento ?? (() => {})}
+          onUpdateLancamento={onUpdateLancamento ?? (() => {})}
+          onDeleteLancamento={onDeleteLancamento ?? (() => {})}
+          onUpdateProjectDetails={onUpdateProjectDetails}
+        />
+      )}
+
+      {hubMode === 'viabilidade' && canSeeFinance && (
+        <ViabilidadeView
+          project={project}
+          canEdit={canEditViabilidade}
+          onUpdateViabilidade={onUpdateViabilidade ?? (() => {})}
+          onUpdateProjectDetails={onUpdateProjectDetails}
+          onUpdateEtapa={onUpdateEtapa}
+          onEditProject={onEditProject}
+          onNavigate={handleEmbeddedNavigate}
+        />
+      )}
+
+      {hubMode === 'resumo' && (
+        <ResumoView
+          project={project}
+          canSeeFinance={canSeeFinance}
+          canEdit={canEditResumo}
+          onNavigate={handleEmbeddedNavigate}
+          onAddDiaParado={onAddDiaParado ?? (() => {})}
+          onDeleteDiaParado={onDeleteDiaParado ?? (() => {})}
+        />
+      )}
+
+      {hubMode === 'geral' && (
+        <>
+          {/* Project Header Banner */}
+          <section id="sec-dash-resumo" className="overflow-hidden rounded-2xl border border-slate-200 bg-white scroll-mt-20">
         <div className="grid grid-cols-1 lg:grid-cols-12 items-stretch">
           <div className="relative min-h-[256px] lg:h-auto lg:col-span-4 bg-slate-950">
             <input
@@ -1030,7 +1365,7 @@ Atualizado em ${formatDateBR(new Date().toISOString())}`;
                     <span>Lucro Previsto M.O. (Viab.):</span>
                     <button
                       type="button"
-                      onClick={() => onNavigate('viabilidade')}
+                      onClick={() => handleEmbeddedNavigate('viabilidade')}
                       className={`font-semibold hover:underline ${
                         previewValues.lucroPrevistoMo >= 0 ? 'text-emerald-700' : 'text-red-600'
                       }`}
@@ -1046,7 +1381,7 @@ Atualizado em ${formatDateBR(new Date().toISOString())}`;
             </div>
             <button
               type="button"
-              onClick={() => onNavigate('financeiro')}
+              onClick={() => handleEmbeddedNavigate('financeiro')}
               className="mt-2.5 inline-flex items-center gap-1 text-xs font-medium text-blue-700 hover:text-blue-800"
             >
               Abrir controle financeiro <ArrowUpRight className="h-3.5 w-3.5" />
@@ -1102,59 +1437,241 @@ Atualizado em ${formatDateBR(new Date().toISOString())}`;
         </div>
       </section>
 
-      {/* Main Analytics + Critical Alerts Grid */}
-      <section className="grid grid-cols-1 gap-6 lg:grid-cols-12">
-        {/* Stage Performance X,Y Chart */}
-        <div id="sec-dash-chart" className="rounded-2xl border border-slate-200 bg-white p-6 lg:col-span-7 flex flex-col justify-between scroll-mt-20">
-          <div className="border-b border-slate-100 pb-4 space-y-3">
-            <div className="flex flex-wrap items-start justify-between gap-3">
-              <div>
-                <h2 className="font-display text-lg font-bold text-slate-900">
-                  Desempenho por Etapa (Gráfico X, Y)
+      {/* Central Executiva Integrada (Financeiro · Viabilidade · Resumo) */}
+      <section
+        id="sec-dash-central"
+        aria-label="Módulos integrados de Financeiro, Viabilidade e Resumo"
+        className={`grid grid-cols-1 gap-4 scroll-mt-20 ${
+          canSeeFinance ? 'lg:grid-cols-3' : 'lg:grid-cols-1'
+        }`}
+      >
+        {canSeeFinance && (
+          <div className="overflow-hidden rounded-2xl border border-slate-200 bg-white flex flex-col justify-between">
+            <div>
+              <div className="maisobra-rail border-b-accent flex items-center justify-between gap-2 px-5 py-3.5">
+                <div className="flex items-center gap-2 min-w-0">
+                  <DollarSign className="h-4 w-4 text-blue-300 shrink-0" />
+                  <h2 className="font-display text-sm font-bold text-white truncate">
+                    Financeiro da Obra
+                  </h2>
+                </div>
+                <span className="rounded-md bg-[#131d33] border border-slate-700 px-2 py-0.5 font-mono text-[11px] font-bold text-blue-300 tabular-nums shrink-0">
+                  {formatNumber(metrics.pctPago, 1)}% pago
+                </span>
+              </div>
+
+              <div className="p-5 space-y-2.5 text-xs">
+                <div className="flex items-center justify-between gap-2">
+                  <span className="text-slate-600">Aportes Recebidos:</span>
+                  <span className="font-mono font-bold text-slate-900 tabular-nums">
+                    {formatCurrency(finSummary.aportesRecebidos)}
+                  </span>
+                </div>
+                <div className="flex items-center justify-between gap-2">
+                  <span className="text-slate-600">Valor Pago (Lançamentos):</span>
+                  <span className="font-mono font-bold text-emerald-700 tabular-nums">
+                    {formatCurrency(metrics.totalPago)}
+                  </span>
+                </div>
+                <div className="flex items-center justify-between gap-2">
+                  <span className="text-slate-600">Em Aberto / Pendente:</span>
+                  <span className="font-mono font-bold text-amber-700 tabular-nums">
+                    {formatCurrency(metrics.totalEmAberto)}
+                  </span>
+                </div>
+                <div className="border-t border-slate-100 pt-2 flex items-center justify-between gap-2">
+                  <span className="font-semibold text-slate-700">Saldo em Caixa:</span>
+                  <span
+                    className={`font-mono text-sm font-bold tabular-nums ${
+                      saldoCaixaAportes >= 0 ? 'text-emerald-700' : 'text-red-600'
+                    }`}
+                  >
+                    {formatCurrency(saldoCaixaAportes)}
+                  </span>
+                </div>
+              </div>
+            </div>
+
+            <div className="border-t border-slate-100 bg-slate-50/70 px-5 py-3">
+              <button
+                type="button"
+                onClick={() => switchHubMode('financeiro')}
+                className="inline-flex min-h-[40px] w-full items-center justify-center gap-1.5 rounded-xl bg-blue-700 px-3.5 py-2 text-xs font-bold text-white hover:bg-blue-800 transition-colors"
+              >
+                Abrir e Trabalhar no Financeiro
+                <ArrowUpRight className="h-3.5 w-3.5" />
+              </button>
+            </div>
+          </div>
+        )}
+
+        {canSeeFinance && (
+          <div className="overflow-hidden rounded-2xl border border-slate-200 bg-white flex flex-col justify-between">
+            <div>
+              <div className="maisobra-rail border-b-accent flex items-center justify-between gap-2 px-5 py-3.5">
+                <div className="flex items-center gap-2 min-w-0">
+                  <TrendingUp className="h-4 w-4 text-emerald-300 shrink-0" />
+                  <h2 className="font-display text-sm font-bold text-white truncate">
+                    Viabilidade & Margem
+                  </h2>
+                </div>
+                <span
+                  className={`rounded-md bg-[#131d33] border border-slate-700 px-2 py-0.5 font-mono text-[11px] font-bold tabular-nums shrink-0 ${
+                    viability.lucroMoTotal >= 0 ? 'text-emerald-300' : 'text-red-300'
+                  }`}
+                >
+                  {formatNumber(viability.margemMoPct, 1)}% M.O.
+                </span>
+              </div>
+
+              <div className="p-5 space-y-2.5 text-xs">
+                <div className="flex items-center justify-between gap-2">
+                  <span className="text-slate-600">M.O. Orçada (Cliente):</span>
+                  <span className="font-mono font-bold text-slate-900 tabular-nums">
+                    {formatCurrency(viability.maoDeObraOrcadaTotal)}
+                  </span>
+                </div>
+                <div className="flex items-center justify-between gap-2">
+                  <span className="text-slate-600">Custo Efetivo M.O. (Gestor):</span>
+                  <span className="font-mono font-bold text-blue-700 tabular-nums">
+                    {formatCurrency(viability.custoEfetivoMaoDeObra)}
+                  </span>
+                </div>
+                <div className="flex items-center justify-between gap-2">
+                  <span className="text-slate-600">Materiais (Orçado / Efetivo):</span>
+                  <span className="font-mono font-semibold text-slate-800 tabular-nums">
+                    {formatCompactBRL(viability.materialOrcadoTotal)} / {formatCompactBRL(viability.custoEfetivoMaterial)}
+                  </span>
+                </div>
+                <div className="border-t border-slate-100 pt-2 flex items-center justify-between gap-2">
+                  <span className="font-semibold text-slate-700">Lucro Previsto Total M.O.:</span>
+                  <span
+                    className={`font-mono text-sm font-bold tabular-nums ${
+                      viability.lucroMoTotal >= 0 ? 'text-emerald-700' : 'text-red-600'
+                    }`}
+                  >
+                    {formatCurrency(viability.lucroMoTotal)}
+                  </span>
+                </div>
+              </div>
+            </div>
+
+            <div className="border-t border-slate-100 bg-slate-50/70 px-5 py-3">
+              <button
+                type="button"
+                onClick={() => switchHubMode('viabilidade')}
+                className="inline-flex min-h-[40px] w-full items-center justify-center gap-1.5 rounded-xl bg-blue-700 px-3.5 py-2 text-xs font-bold text-white hover:bg-blue-800 transition-colors"
+              >
+                Abrir e Trabalhar na Viabilidade
+                <ArrowUpRight className="h-3.5 w-3.5" />
+              </button>
+            </div>
+          </div>
+        )}
+
+        <div className="overflow-hidden rounded-2xl border border-slate-200 bg-white flex flex-col justify-between">
+          <div>
+            <div className="maisobra-rail border-b-accent flex items-center justify-between gap-2 px-5 py-3.5">
+              <div className="flex items-center gap-2 min-w-0">
+                <PieChart className="h-4 w-4 text-amber-300 shrink-0" />
+                <h2 className="font-display text-sm font-bold text-white truncate">
+                  Resumo Operacional
                 </h2>
-                <p className="text-xs text-slate-500">
+              </div>
+              <span className="rounded-md bg-[#131d33] border border-slate-700 px-2 py-0.5 font-mono text-[11px] font-bold text-slate-200 tabular-nums shrink-0">
+                {etapasConcluidasCount}/{project.etapas.length} etapas
+              </span>
+            </div>
+
+            <div className="p-5 space-y-2.5 text-xs">
+              <div className="flex items-center justify-between gap-2">
+                <span className="text-slate-600">Em andamento / Atrasadas:</span>
+                <span className="font-mono font-bold text-slate-900 tabular-nums">
+                  {etapasEmAndamentoCount} ativas ·{' '}
+                  <span className={etapasAtrasadasCount > 0 ? 'text-red-600' : 'text-slate-700'}>
+                    {etapasAtrasadasCount} atraso
+                  </span>
+                </span>
+              </div>
+              <div className="flex items-center justify-between gap-2">
+                <span className="text-slate-600">Equipe Ativa / Faltas:</span>
+                <span className="font-mono font-bold text-slate-900 tabular-nums">
+                  {colaboradoresAtivosCount} ativos · {faltasTotaisCount} faltas
+                </span>
+              </div>
+              <div className="flex items-center justify-between gap-2">
+                <span className="text-slate-600">Dias Parados Registrados:</span>
+                <span className="font-mono font-bold text-amber-700 tabular-nums">
+                  {diasParadosCount} dias
+                </span>
+              </div>
+              <div className="border-t border-slate-100 pt-2 flex items-center justify-between gap-2">
+                <span className="font-semibold text-slate-700">Diários (RDO) & Fotos:</span>
+                <span className="font-mono text-sm font-bold text-blue-700 tabular-nums">
+                  {project.diarios.length} RDOs · {project.fotos.length} fotos
+                </span>
+              </div>
+            </div>
+          </div>
+
+          <div className="border-t border-slate-100 bg-slate-50/70 px-5 py-3">
+            <button
+              type="button"
+              onClick={() => switchHubMode('resumo')}
+              className="inline-flex min-h-[40px] w-full items-center justify-center gap-1.5 rounded-xl bg-blue-700 px-3.5 py-2 text-xs font-bold text-white hover:bg-blue-800 transition-colors"
+            >
+              Abrir e Trabalhar no Resumo
+              <ArrowUpRight className="h-3.5 w-3.5" />
+            </button>
+          </div>
+        </div>
+      </section>
+
+      {/* Full-Width Large XY Bar Chart: Valores (R$) x Tempo (Meses) with Block Navigation */}
+      <section aria-label="Gráfico de Valores por Tempo">
+        <div
+          id="sec-dash-chart"
+          className="min-w-0 rounded-2xl border border-slate-200 bg-white p-5 sm:p-6 lg:p-7 flex flex-col justify-between scroll-mt-20 shadow-xs"
+        >
+          <div className="border-b border-slate-100 pb-4 space-y-4">
+            <div className="flex flex-wrap items-start justify-between gap-4">
+              <div className="min-w-0">
+                <div className="inline-flex items-center gap-1.5 text-xs font-bold uppercase tracking-wider text-blue-700 mb-1">
+                  <BarChart3 className="h-4 w-4" />
+                  Gráfico de Barras XY · Visão Ampliada por Blocos
+                </div>
+                <h2 className="font-display text-xl sm:text-2xl font-bold text-slate-900">
+                  {canSeeFinance ? 'Valores × Tempo' : 'Execução × Tempo'}
+                </h2>
+                <p className="text-xs sm:text-sm text-slate-600 mt-0.5">
                   {canSeeFinance
-                    ? 'Eixo X: Etapas · Eixo Y (esq.): Evolução (%) · Eixo Y (dir.): Valor Gasto (R$)'
-                    : 'Eixo X: Etapas da obra · Eixo Y: Evolução (%)'}
+                    ? 'Eixo X: Tempo (Meses em blocos) · Eixo Y: Valores em R$ (Previsto, Pago e Em Aberto)'
+                    : 'Eixo X: Tempo (Meses em blocos) · Eixo Y: Metragem Prevista vs Executada'}
                 </p>
               </div>
 
               {canSeeFinance ? (
-                <div className="rounded-xl border border-emerald-200 bg-emerald-50 px-3.5 py-2 text-right shrink-0">
-                  <span className="block text-[11px] font-semibold text-emerald-800">
+                <div className="rounded-xl border border-emerald-200 bg-emerald-50 px-4 py-2.5 text-right shrink-0 max-w-full">
+                  <span className="block text-[11px] font-semibold uppercase tracking-wide text-emerald-800">
                     Valores Pagos Acumulados
                   </span>
-                  <span className="block font-mono text-base sm:text-lg font-bold text-emerald-700 tabular-nums">
+                  <span className="block font-mono text-lg sm:text-xl font-bold text-emerald-700 tabular-nums">
                     {formatCurrency(metrics.totalPago)}
                   </span>
-                  <span className="block font-mono text-[11px] text-slate-600 tabular-nums">
-                    {finSummary.geralExecution.pago > 0
-                      ? `Etapas: ${formatCurrency(totalPagoEtapas)} · Geral: ${formatCurrency(finSummary.geralExecution.pago)} · `
-                      : ''}
+                  <span className="block font-mono text-xs text-slate-700 tabular-nums">
                     {formatNumber(metrics.pctPago, 1)}% pago do custo total
-                  </span>
-                  {metrics.totalEmAberto > 0 && (
-                    <span className="block font-mono text-[11px] text-amber-700 tabular-nums">
-                      Em aberto: {formatCurrency(metrics.totalEmAberto)} · Lançado:{' '}
-                      {formatCurrency(metrics.totalGasto)} ({formatNumber(metrics.avancoFinanceiro, 1)}%)
-                    </span>
-                  )}
-                  <span className="block font-mono text-[11px] text-blue-700 tabular-nums">
-                    Custo Total de Mão de Obra: {formatCurrency(finSummary.custoTotalMaoDeObra)} ({formatNumber(finSummary.percentualMaoDeObra, 1)}%)
-                  </span>
-                  <span className="block font-mono text-[11px] text-slate-700 tabular-nums">
-                    Custo Total de Materiais: {formatCurrency(finSummary.custoTotalMateriais)} ({formatNumber(finSummary.percentualMateriais, 1)}%)
+                    {metrics.totalEmAberto > 0 ? ` · Em aberto: ${formatCurrency(metrics.totalEmAberto)}` : ''}
                   </span>
                 </div>
               ) : (
-                <div className="rounded-xl border border-blue-200 bg-blue-50 px-3.5 py-2 text-right shrink-0">
-                  <span className="block text-[11px] font-semibold text-blue-800">
+                <div className="rounded-xl border border-blue-200 bg-blue-50 px-4 py-2.5 text-right shrink-0">
+                  <span className="block text-[11px] font-semibold uppercase tracking-wide text-blue-800">
                     Avanço Total Acumulado
                   </span>
-                  <span className="block font-mono text-base sm:text-lg font-bold text-blue-700 tabular-nums">
+                  <span className="block font-mono text-lg sm:text-xl font-bold text-blue-700 tabular-nums">
                     {formatNumber(metrics.avancoFisico, 1)}%
                   </span>
-                  <span className="block font-mono text-[11px] text-slate-600 tabular-nums">
+                  <span className="block font-mono text-xs text-slate-700 tabular-nums">
                     {formatNumber(metrics.totalExecutadoMetragem)} /{' '}
                     {formatNumber(metrics.totalPrevistoMetragem)} unid.
                   </span>
@@ -1163,46 +1680,111 @@ Atualizado em ${formatDateBR(new Date().toISOString())}`;
             </div>
 
             <div className="flex flex-wrap items-center justify-between gap-3">
-              <div className="flex flex-wrap items-center gap-3 text-[11px] font-medium text-slate-600">
-                <span className="inline-flex items-center gap-1.5">
-                  <span className="inline-block h-2.5 w-2.5 rounded-full bg-blue-700" />
-                  Físico (%)
+              <div className="flex flex-wrap items-center gap-4 text-xs font-semibold text-slate-800">
+                <span className="inline-flex items-center gap-2">
+                  <span className="inline-block h-3 w-3 rounded-sm bg-blue-700" />
+                  {canSeeFinance ? 'Previsto (R$)' : 'Previsto (unid.)'}
                 </span>
-                {canSeeFinance && (
-                  <>
-                    <span className="inline-flex items-center gap-1.5">
-                      <span className="inline-block h-2.5 w-2.5 rounded-full bg-amber-600" />
-                      Financeiro Pago (%)
-                    </span>
-                    <span className="inline-flex items-center gap-1.5">
-                      <span className="inline-block h-2.5 w-2.5 rounded-sm border border-emerald-600 bg-emerald-500/30" />
-                      Pago na Etapa (R$)
-                    </span>
-                    {metrics.totalEmAberto > 0 && (
-                      <span className="inline-flex items-center gap-1.5">
-                        <span className="inline-block h-2.5 w-2.5 rounded-sm border border-amber-500 bg-amber-400/40" />
-                        Em aberto (R$)
-                      </span>
-                    )}
-                  </>
+                <span className="inline-flex items-center gap-2">
+                  <span className="inline-block h-3 w-3 rounded-sm bg-emerald-600" />
+                  {canSeeFinance ? 'Valor Pago (R$)' : 'Executado (unid.)'}
+                </span>
+                {canSeeFinance && metrics.totalEmAberto > 0 && (
+                  <span className="inline-flex items-center gap-2">
+                    <span className="inline-block h-3 w-3 rounded-sm bg-amber-500" />
+                    Em Aberto (R$)
+                  </span>
                 )}
               </div>
-              <button
-                type="button"
-                onClick={() => onNavigate('cronograma')}
-                className="rounded-lg border border-slate-200 px-3 py-1.5 text-xs font-medium text-slate-700 hover:bg-slate-50 whitespace-nowrap shrink-0"
-              >
-                Gerenciar etapas
-              </button>
+
+              <div className="flex flex-wrap items-center gap-2.5">
+                <div
+                  className="inline-flex rounded-xl bg-slate-900 p-1 text-xs font-semibold"
+                  role="group"
+                  aria-label="Quantidade de meses por bloco"
+                >
+                  {[
+                    { value: 4 as const, label: '4 meses' },
+                    { value: 6 as const, label: '6 meses' },
+                    { value: 0 as const, label: 'Todos' },
+                  ].map((opt) => (
+                    <button
+                      key={opt.label}
+                      type="button"
+                      onClick={() => {
+                        setChartBlockSize(opt.value);
+                        setChartBlockIdx(0);
+                        setHoveredMonthYm(null);
+                      }}
+                      className={`rounded-lg px-2.5 py-1.5 transition-colors ${
+                        chartBlockSize === opt.value
+                          ? 'bg-slate-700 text-white shadow-sm'
+                          : 'text-slate-300 hover:text-white'
+                      }`}
+                    >
+                      {opt.label}
+                    </button>
+                  ))}
+                </div>
+
+                <div
+                  className="inline-flex rounded-xl bg-slate-900 p-1 text-xs font-semibold"
+                  role="group"
+                  aria-label="Modo de visualização temporal do gráfico"
+                >
+                  <button
+                    type="button"
+                    onClick={() => setChartScaleMode('mensal')}
+                    className={`rounded-lg px-3 py-1.5 transition-colors ${
+                      chartScaleMode === 'mensal'
+                        ? 'bg-blue-600 text-white shadow-sm'
+                        : 'text-slate-300 hover:text-white'
+                    }`}
+                  >
+                    Mensal
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setChartScaleMode('acumulado')}
+                    className={`rounded-lg px-3 py-1.5 transition-colors ${
+                      chartScaleMode === 'acumulado'
+                        ? 'bg-blue-600 text-white shadow-sm'
+                        : 'text-slate-300 hover:text-white'
+                    }`}
+                  >
+                    Acumulado
+                  </button>
+                </div>
+
+                {canSeeFinance ? (
+                  <button
+                    type="button"
+                    onClick={() => switchHubMode('financeiro')}
+                    className="rounded-xl border border-slate-300 bg-white px-3.5 py-2 text-xs font-semibold text-slate-800 hover:bg-slate-50 whitespace-nowrap shrink-0"
+                  >
+                    Abrir Financeiro
+                  </button>
+                ) : (
+                  <button
+                    type="button"
+                    onClick={() => onNavigate('cronograma')}
+                    className="rounded-xl border border-slate-300 bg-white px-3.5 py-2 text-xs font-semibold text-slate-800 hover:bg-slate-50 whitespace-nowrap shrink-0"
+                  >
+                    Gerenciar etapas
+                  </button>
+                )}
+              </div>
             </div>
           </div>
 
-          {stageChartRows.length === 0 ? (
-            <div className="flex flex-col items-center justify-center py-12 text-center">
-              <Calendar className="h-8 w-8 text-slate-300 mb-3" />
-              <p className="text-sm font-medium text-slate-800">Nenhuma etapa cadastrada ainda</p>
-              <p className="mt-1 max-w-sm text-xs text-slate-500">
-                Crie etapas editáveis com a metragem prevista e o orçamento para acompanhar o gráfico X, Y de desempenho.
+          {xyTimeBarRows.length === 0 ? (
+            <div className="flex flex-col items-center justify-center py-14 text-center">
+              <Calendar className="h-9 w-9 text-slate-300 mb-3" />
+              <p className="text-sm font-semibold text-slate-800">
+                Sem período ou lançamentos registrados ainda
+              </p>
+              <p className="mt-1 max-w-md text-xs text-slate-600">
+                Defina as datas da obra ou adicione lançamentos financeiros para visualizar o gráfico de barras Valores × Tempo.
               </p>
               {canEditStages && (
                 <button
@@ -1211,76 +1793,207 @@ Atualizado em ${formatDateBR(new Date().toISOString())}`;
                   className="mt-4 inline-flex items-center gap-1.5 rounded-lg bg-blue-700 px-4 py-2 text-xs font-semibold text-white hover:bg-blue-800"
                 >
                   <Plus className="h-3.5 w-3.5" />
-                  Adicionar Primeira Etapa
+                  Configurar Cronograma
                 </button>
               )}
             </div>
           ) : (
             (() => {
-              const items = stageChartRows;
-              const maxY = Math.max(
-                100,
-                canSeeFinance ? Math.ceil(Math.max(...items.map((i) => i.pctFinanceiro)) / 25) * 25 : 100
-              );
-              const rawMaxSpent = Math.max(...items.map((i) => i.realizado), 0);
-              const rawRefSpent =
-                rawMaxSpent > 0 ? rawMaxSpent : Math.max(1000, ...items.map((i) => i.orcado));
-              const maxSpent = niceCurrencyMax(rawRefSpent);
+              const allItems = xyTimeBarRows;
+              const isAcum = chartScaleMode === 'acumulado';
+              const showOpenBar = canSeeFinance && metrics.totalEmAberto > 0;
 
-              const svgW = 640;
-              const svgH = 276;
-              const padLeft = 44;
-              const padRight = canSeeFinance ? 66 : 18;
-              const padTop = 22;
-              const padBottom = 40;
+              const effectiveBlockSize =
+                chartBlockSize === 0 ? Math.max(1, allItems.length) : chartBlockSize;
+              const totalBlocks = Math.max(1, Math.ceil(allItems.length / effectiveBlockSize));
+              const safeBlockIdx = Math.min(Math.max(0, chartBlockIdx), totalBlocks - 1);
+
+              const blocks = Array.from({ length: totalBlocks }, (_, bIdx) => {
+                const slice = allItems.slice(
+                  bIdx * effectiveBlockSize,
+                  (bIdx + 1) * effectiveBlockSize
+                );
+                const firstLabel = slice[0]?.label ?? '';
+                const lastLabel = slice[slice.length - 1]?.label ?? '';
+                const rangeLabel =
+                  firstLabel === lastLabel ? firstLabel : `${firstLabel} – ${lastLabel}`;
+                return { idx: bIdx, slice, rangeLabel };
+              });
+
+              const items = blocks[safeBlockIdx]?.slice ?? allItems;
+
+              const getVals = (row: (typeof allItems)[number]) => {
+                if (!canSeeFinance) {
+                  return {
+                    bar1: isAcum ? row.accFisPrev : row.fisPrevMes,
+                    bar2: isAcum ? row.accFisExec : row.fisExecMes,
+                    bar3: 0,
+                  };
+                }
+                return {
+                  bar1: isAcum ? row.accPrevisto : row.previstoMes,
+                  bar2: isAcum ? row.accPago : row.pagoMes,
+                  bar3: showOpenBar ? (isAcum ? row.accEmAberto : row.emAbertoMes) : 0,
+                };
+              };
+
+              // Keep consistent vertical scale across blocks so heights compare accurately
+              const rawMaxY = Math.max(
+                canSeeFinance ? 1000 : 10,
+                ...allItems.map((r) => {
+                  const v = getVals(r);
+                  return Math.max(v.bar1, v.bar2, v.bar3);
+                })
+              );
+              const maxY = canSeeFinance
+                ? niceCurrencyMax(rawMaxY)
+                : Math.max(10, Math.ceil((rawMaxY * 1.15) / 10) * 10);
+
+              const svgW = Math.max(880, items.length * 145 + 110);
+              const svgH = 380;
+              const padLeft = 78;
+              const padRight = 28;
+              const padTop = 34;
+              const padBottom = 58;
               const plotW = svgW - padLeft - padRight;
               const plotH = svgH - padTop - padBottom;
               const stepW = plotW / Math.max(1, items.length);
-              const barW = Math.min(24, Math.max(10, stepW * 0.52));
 
-              const getX = (idx: number) => padLeft + stepW * (idx + 0.5);
+              const barCount = showOpenBar ? 3 : 2;
+              const groupInnerGap = items.length <= 6 ? 8 : 5;
+              const groupMaxW = Math.min(116, Math.max(36, stepW * 0.68));
+              const singleBarW = Math.max(
+                10,
+                Math.min(34, (groupMaxW - groupInnerGap * (barCount - 1)) / barCount)
+              );
+              const totalGroupW = singleBarW * barCount + groupInnerGap * (barCount - 1);
+
+              const getCenterX = (idx: number) => padLeft + stepW * (idx + 0.5);
               const getY = (val: number) =>
                 padTop + plotH - (Math.min(maxY, Math.max(0, val)) / maxY) * plotH;
-              const getYSpent = (spent: number) =>
-                padTop + plotH - (Math.min(maxSpent, Math.max(0, spent)) / maxSpent) * plotH;
 
-              const physPts = items.map((it, idx) => `${getX(idx)},${getY(it.pctFisico)}`).join(' ');
-              const finPts = items.map((it, idx) => `${getX(idx)},${getY(it.pctFinanceiro)}`).join(' ');
-              const physAreaPts =
-                items.length > 0
-                  ? `${getX(0)},${padTop + plotH} ${physPts} ${getX(items.length - 1)},${padTop + plotH}`
-                  : '';
+              const activeRow =
+                items.find((i) => i.ym === hoveredMonthYm) ??
+                items[items.length - 1] ??
+                items[0];
+              const activeVals = activeRow ? getVals(activeRow) : { bar1: 0, bar2: 0, bar3: 0 };
 
-              const activeRow = items.find((i) => i.id === hoveredStageId) ?? items[0];
+              const formatYAxisTick = (val: number) =>
+                canSeeFinance ? formatCompactBRL(val) : `${formatNumber(val, 0)}`;
+
+              const formatBarTag = (val: number) => {
+                if (val <= 0) return '';
+                if (!canSeeFinance) return formatNumber(val, 0);
+                if (val >= 1_000_000) return `${formatNumber(val / 1_000_000, 1)}M`;
+                if (val >= 1_000) return `${formatNumber(val / 1_000, val >= 10_000 ? 0 : 1)}k`;
+                return formatNumber(val, 0);
+              };
+
+              const goToBlock = (nextIdx: number) => {
+                const clamped = Math.min(Math.max(0, nextIdx), totalBlocks - 1);
+                setChartBlockIdx(clamped);
+                const nextSlice = blocks[clamped]?.slice ?? [];
+                setHoveredMonthYm(nextSlice[0]?.ym ?? null);
+              };
 
               return (
-                <div className="mt-4 space-y-3">
-                  {activeRow && (
-                    <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-slate-200 bg-slate-50 px-3.5 py-2 text-xs">
-                      <span className="font-semibold text-slate-900 truncate max-w-full sm:max-w-[44%]">
-                        {activeRow.nome}
+                <div className="mt-4 space-y-4">
+                  {/* Block Stepper Navigation Bar */}
+                  <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-slate-800 bg-slate-900 px-3.5 py-2.5 text-white">
+                    <div className="flex items-center gap-2">
+                      <button
+                        type="button"
+                        onClick={() => goToBlock(safeBlockIdx - 1)}
+                        disabled={safeBlockIdx === 0}
+                        className="inline-flex min-h-[38px] items-center gap-1 rounded-lg bg-slate-800 px-3 py-1.5 text-xs font-semibold text-white hover:bg-slate-700 disabled:opacity-40 disabled:cursor-not-allowed transition-colors"
+                      >
+                        <ChevronLeft className="h-4 w-4" />
+                        Bloco Anterior
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => goToBlock(safeBlockIdx + 1)}
+                        disabled={safeBlockIdx >= totalBlocks - 1}
+                        className="inline-flex min-h-[38px] items-center gap-1 rounded-lg bg-blue-600 px-3 py-1.5 text-xs font-semibold text-white hover:bg-blue-500 disabled:opacity-40 disabled:cursor-not-allowed transition-colors"
+                      >
+                        Próximo Bloco
+                        <ChevronRight className="h-4 w-4" />
+                      </button>
+                    </div>
+
+                    <div className="flex flex-wrap items-center gap-2">
+                      <span className="font-mono text-xs font-bold text-slate-200">
+                        Bloco {safeBlockIdx + 1} de {totalBlocks}
                       </span>
-                      <div className="flex flex-wrap items-center gap-3 font-mono tabular-nums text-slate-700">
-                        <span className="text-blue-700">
-                          Físico: <strong>{formatNumber(activeRow.pctFisico, 0)}%</strong>{' '}
-                          ({formatNumber(activeRow.metragemExec)}/{formatNumber(activeRow.metragemPrev)}{' '}
-                          {activeRow.unidade})
+                      <span className="rounded-lg bg-slate-800 px-2.5 py-1 font-mono text-xs font-semibold text-blue-300">
+                        {blocks[safeBlockIdx]?.rangeLabel}
+                      </span>
+                    </div>
+
+                    {totalBlocks > 1 && (
+                      <div className="flex flex-wrap items-center gap-1.5">
+                        {blocks.map((b) => (
+                          <button
+                            key={b.idx}
+                            type="button"
+                            onClick={() => goToBlock(b.idx)}
+                            className={`rounded-lg px-2.5 py-1 font-mono text-[11px] font-semibold transition-colors ${
+                              b.idx === safeBlockIdx
+                                ? 'bg-blue-600 text-white'
+                                : 'bg-slate-800 text-slate-300 hover:bg-slate-700 hover:text-white'
+                            }`}
+                          >
+                            {b.idx + 1} · {b.rangeLabel}
+                          </button>
+                        ))}
+                      </div>
+                    )}
+                  </div>
+
+                  {/* Active Month Detail Readout */}
+                  {activeRow && (
+                    <div className="flex flex-wrap items-center justify-between gap-2.5 rounded-xl border border-slate-200 bg-slate-50 px-4 py-3 text-xs sm:text-sm">
+                      <div className="flex items-center gap-2.5 min-w-0">
+                        <span className="rounded-lg bg-slate-900 px-2.5 py-1 font-mono text-xs font-bold text-white">
+                          {activeRow.label}
                         </span>
-                        {canSeeFinance && (
+                        <span className="font-semibold text-slate-800">
+                          {isAcum ? 'Acumulado até o mês' : 'Movimento do mês'}
+                        </span>
+                      </div>
+
+                      <div className="flex flex-wrap items-center gap-4 font-mono tabular-nums">
+                        {canSeeFinance ? (
                           <>
-                            <span className="text-emerald-700">
-                              Pago: <strong>{formatCurrency(activeRow.pago)}</strong>
+                            <span className="text-blue-700">
+                              Previsto: <strong>{formatCurrency(activeVals.bar1)}</strong>
                             </span>
-                            {activeRow.emAberto > 0 && (
+                            <span className="text-emerald-700">
+                              Pago: <strong>{formatCurrency(activeVals.bar2)}</strong>
+                            </span>
+                            {showOpenBar && (
                               <span className="text-amber-700">
-                                Em aberto: <strong>{formatCurrency(activeRow.emAberto)}</strong>
+                                Em aberto: <strong>{formatCurrency(activeVals.bar3)}</strong>
                               </span>
                             )}
-                            <span className="text-slate-600">
-                              Acum. Pago: <strong>{formatCurrency(activeRow.acumulado)}</strong>
+                            {(isAcum ? activeRow.accAportes : activeRow.aportesMes) > 0 && (
+                              <span className="text-cyan-700">
+                                Aportes:{' '}
+                                <strong>
+                                  {formatCurrency(
+                                    isAcum ? activeRow.accAportes : activeRow.aportesMes
+                                  )}
+                                </strong>
+                              </span>
+                            )}
+                          </>
+                        ) : (
+                          <>
+                            <span className="text-blue-700">
+                              Previsto: <strong>{formatNumber(activeVals.bar1, 1)} unid.</strong>
                             </span>
-                            <span className="text-amber-700">
-                              Orçado: {formatCurrency(activeRow.orcado)} ({formatNumber(activeRow.pctFinanceiro, 0)}%)
+                            <span className="text-emerald-700">
+                              Executado: <strong>{formatNumber(activeVals.bar2, 1)} unid.</strong>
                             </span>
                           </>
                         )}
@@ -1288,17 +2001,18 @@ Atualizado em ${formatDateBR(new Date().toISOString())}`;
                     </div>
                   )}
 
-                  <div className="w-full overflow-x-auto">
+                  {/* Large High-Visibility SVG XY Bar Chart */}
+                  <div className="w-full overflow-x-auto pb-1 rounded-xl border border-slate-100 bg-slate-50/40 p-2 sm:p-3">
                     <svg
                       viewBox={`0 0 ${svgW} ${svgH}`}
-                      className="w-full min-w-[440px] h-68 overflow-visible select-none"
+                      style={{ minWidth: `${Math.max(580, items.length * 120)}px` }}
+                      className="w-full sm:min-w-0 h-[320px] sm:h-[380px] lg:h-[410px] overflow-visible select-none"
                       role="img"
-                      aria-label="Gráfico X,Y de desempenho físico, financeiro e valor gasto por etapa"
+                      aria-label="Gráfico de barras XY ampliado indicando Valores por Tempo"
                     >
-                      {/* Y Gridlines & Ticks (Left: % | Right: Valor Gasto R$) */}
+                      {/* Y Gridlines & Ticks */}
                       {[0, 0.25, 0.5, 0.75, 1].map((t) => {
-                        const valPct = Math.round(maxY * (1 - t));
-                        const valSpent = Math.round(maxSpent * (1 - t));
+                        const val = Math.round(maxY * (1 - t));
                         const y = padTop + plotH * t;
                         return (
                           <g key={t}>
@@ -1309,230 +2023,166 @@ Atualizado em ${formatDateBR(new Date().toISOString())}`;
                               y2={y}
                               className="text-slate-200"
                               stroke="currentColor"
-                              strokeWidth="1"
-                              strokeDasharray={t === 1 ? undefined : '3 3'}
+                              strokeWidth="1.2"
+                              strokeDasharray={t === 1 ? undefined : '4 4'}
                             />
                             <text
-                              x={padLeft - 8}
+                              x={padLeft - 10}
                               y={y + 4}
                               textAnchor="end"
-                              className="fill-current text-slate-500 font-mono text-[10px]"
+                              className="fill-current text-slate-700 font-mono text-[12px] font-semibold"
                             >
-                              {valPct}%
+                              {formatYAxisTick(val)}
                             </text>
-                            {canSeeFinance && (
-                              <text
-                                x={svgW - padRight + 8}
-                                y={y + 4}
-                                textAnchor="start"
-                                className="fill-current text-emerald-700 font-mono text-[10px]"
-                              >
-                                {formatCompactBRL(valSpent)}
-                              </text>
-                            )}
                           </g>
                         );
                       })}
 
-                      {/* Axes (Left Y, Bottom X, Right Y) */}
+                      {/* Y Axis Title */}
+                      <text
+                        x={16}
+                        y={padTop + plotH / 2}
+                        textAnchor="middle"
+                        transform={`rotate(-90, 16, ${padTop + plotH / 2})`}
+                        className="fill-current text-slate-600 text-[12px] font-bold"
+                      >
+                        {canSeeFinance ? 'Eixo Y — Valores (R$)' : 'Eixo Y — Execução'}
+                      </text>
+
+                      {/* Primary XY Axes */}
                       <line
                         x1={padLeft}
                         y1={padTop}
                         x2={padLeft}
                         y2={padTop + plotH}
-                        className="text-slate-300"
+                        className="text-slate-400"
                         stroke="currentColor"
-                        strokeWidth="1.2"
+                        strokeWidth="1.6"
                       />
                       <line
                         x1={padLeft}
                         y1={padTop + plotH}
                         x2={svgW - padRight}
                         y2={padTop + plotH}
-                        className="text-slate-300"
+                        className="text-slate-400"
                         stroke="currentColor"
-                        strokeWidth="1.2"
+                        strokeWidth="1.6"
                       />
-                      {canSeeFinance && (
-                        <line
-                          x1={svgW - padRight}
-                          y1={padTop}
-                          x2={svgW - padRight}
-                          y2={padTop + plotH}
-                          className="text-slate-300"
-                          stroke="currentColor"
-                          strokeWidth="1.2"
-                        />
-                      )}
 
-                      {/* Valor Pago + Em Aberto (R$) Stacked Bars per Stage */}
-                      {canSeeFinance &&
-                        items.map((it, idx) => {
-                          const cx = getX(idx);
-                          const yPago = getYSpent(it.pago);
-                          const barHPago = Math.max(0, padTop + plotH - yPago);
-                          const yTotal = getYSpent(it.realizado);
-                          const barHOpen = Math.max(0, yPago - yTotal);
-                          const isHovered = activeRow?.id === it.id;
-                          const showBarLabel =
-                            it.realizado > 0 && (isHovered || items.length <= 8);
+                      {/* Grouped XY Bars per Time Period */}
+                      {items.map((row, idx) => {
+                        const cx = getCenterX(idx);
+                        const groupStartX = cx - totalGroupW / 2;
+                        const isActive = activeRow?.ym === row.ym;
+                        const vals = getVals(row);
 
-                          return (
-                            <g key={`bar-${it.id}`}>
-                              {barHPago > 0 && (
-                                <>
-                                  <rect
-                                    x={cx - barW / 2}
-                                    y={yPago}
-                                    width={barW}
-                                    height={barHPago}
-                                    rx={2}
-                                    fill="#059669"
-                                    fillOpacity={isHovered ? 0.38 : 0.22}
-                                  />
-                                  <line
-                                    x1={cx - barW / 2}
-                                    y1={yPago}
-                                    x2={cx + barW / 2}
-                                    y2={yPago}
-                                    stroke="#059669"
-                                    strokeWidth={isHovered ? 2.2 : 1.5}
-                                  />
-                                </>
-                              )}
-                              {barHOpen > 0 && (
-                                <rect
-                                  x={cx - barW / 2}
-                                  y={yTotal}
-                                  width={barW}
-                                  height={barHOpen}
-                                  rx={2}
-                                  fill="#f59e0b"
-                                  fillOpacity={isHovered ? 0.45 : 0.28}
-                                />
-                              )}
-                              {showBarLabel && (
-                                <text
-                                  x={cx}
-                                  y={Math.max(padTop + 10, yTotal - 5)}
-                                  textAnchor="middle"
-                                  className="fill-current font-mono text-[9px] font-semibold text-emerald-700"
-                                >
-                                  {formatCompactBRL(it.pago > 0 ? it.pago : it.realizado)}
-                                </text>
-                              )}
-                            </g>
-                          );
-                        })}
+                        const bars = [
+                          { key: 'prev', val: vals.bar1, color: '#1d4ed8', x: groupStartX },
+                          {
+                            key: 'pago',
+                            val: vals.bar2,
+                            color: '#059669',
+                            x: groupStartX + singleBarW + groupInnerGap,
+                          },
+                          ...(showOpenBar
+                            ? [
+                                {
+                                  key: 'open',
+                                  val: vals.bar3,
+                                  color: '#d97706',
+                                  x: groupStartX + (singleBarW + groupInnerGap) * 2,
+                                },
+                              ]
+                            : []),
+                        ];
 
-                      {/* Soft Area Under Physical Curve */}
-                      {items.length > 1 && (
-                        <polygon points={physAreaPts} fill="#1d4ed8" fillOpacity={0.07} />
-                      )}
+                        const showBarValue = isActive || items.length <= 8;
 
-                      {/* Hover Column Highlight & X-Axis Labels */}
-                      {items.map((it, idx) => {
-                        const cx = getX(idx);
-                        const isHovered = activeRow?.id === it.id;
-                        return (
-                          <g key={`x-${it.id}`}>
-                            {isHovered && (
-                              <line
-                                x1={cx}
-                                y1={padTop}
-                                x2={cx}
-                                y2={padTop + plotH}
-                                stroke="#1d4ed8"
-                                strokeOpacity={0.25}
-                                strokeWidth="1.5"
-                                strokeDasharray="3 3"
-                              />
-                            )}
-                            <text
-                              x={cx}
-                              y={padTop + plotH + 16}
-                              textAnchor="middle"
-                              className={`font-mono text-[10px] ${
-                                isHovered
-                                  ? 'fill-current text-blue-700 font-bold'
-                                  : 'fill-current text-slate-500'
-                              }`}
-                            >
-                              {it.shortCode}
-                            </text>
-                          </g>
-                        );
-                      })}
-
-                      {/* Finance (%) X,Y Dashed Line */}
-                      {canSeeFinance && items.length > 1 && (
-                        <polyline
-                          fill="none"
-                          stroke="#d97706"
-                          strokeWidth="1.9"
-                          strokeDasharray="5 3"
-                          points={finPts}
-                        />
-                      )}
-
-                      {/* Physical (%) X,Y Solid Line */}
-                      {items.length > 1 && (
-                        <polyline
-                          fill="none"
-                          stroke="#1d4ed8"
-                          strokeWidth="2.5"
-                          points={physPts}
-                        />
-                      )}
-
-                      {/* Interactive Points */}
-                      {items.map((it, idx) => {
-                        const cx = getX(idx);
-                        const cyPhys = getY(it.pctFisico);
-                        const cyFin = getY(it.pctFinanceiro);
-                        const isHovered = activeRow?.id === it.id;
                         return (
                           <g
-                            key={`pt-${it.id}`}
+                            key={row.ym}
                             className="cursor-pointer"
-                            onMouseEnter={() => setHoveredStageId(it.id)}
-                            onClick={() => onNavigate('cronograma')}
+                            onMouseEnter={() => setHoveredMonthYm(row.ym)}
+                            onClick={() => setHoveredMonthYm(row.ym)}
                           >
-                            {canSeeFinance && (
-                              <circle
-                                cx={cx}
-                                cy={cyFin}
-                                r={isHovered ? 4.5 : 3}
-                                fill="#d97706"
-                                stroke="#ffffff"
-                                strokeWidth="1.2"
+                            {isActive && (
+                              <rect
+                                x={cx - stepW * 0.44}
+                                y={padTop}
+                                width={stepW * 0.88}
+                                height={plotH}
+                                rx={8}
+                                fill="#0f172a"
+                                fillOpacity={0.055}
                               />
                             )}
-                            <circle
-                              cx={cx}
-                              cy={cyPhys}
-                              r={isHovered ? 6 : 4}
-                              fill="#1d4ed8"
-                              stroke="#ffffff"
-                              strokeWidth="1.5"
-                            />
+
+                            {bars.map((b) => {
+                              const yBar = getY(b.val);
+                              const hBar = Math.max(0, padTop + plotH - yBar);
+                              return (
+                                <g key={b.key}>
+                                  {hBar > 0 ? (
+                                    <rect
+                                      x={b.x}
+                                      y={yBar}
+                                      width={singleBarW}
+                                      height={hBar}
+                                      rx={4}
+                                      fill={b.color}
+                                      fillOpacity={isActive ? 1 : 0.86}
+                                    />
+                                  ) : (
+                                    <rect
+                                      x={b.x}
+                                      y={padTop + plotH - 3}
+                                      width={singleBarW}
+                                      height={3}
+                                      rx={1.5}
+                                      fill={b.color}
+                                      fillOpacity={0.22}
+                                    />
+                                  )}
+                                  {showBarValue && b.val > 0 && hBar >= 8 && (
+                                    <text
+                                      x={b.x + singleBarW / 2}
+                                      y={Math.max(padTop + 12, yBar - 6)}
+                                      textAnchor="middle"
+                                      className="fill-current font-mono text-[11px] font-bold text-slate-800"
+                                    >
+                                      {formatBarTag(b.val)}
+                                    </text>
+                                  )}
+                                </g>
+                              );
+                            })}
+
+                            {/* X-axis Month Label */}
+                            <text
+                              x={cx}
+                              y={padTop + plotH + 24}
+                              textAnchor="middle"
+                              className={`font-mono text-[13px] ${
+                                isActive
+                                  ? 'fill-current text-blue-700 font-bold'
+                                  : 'fill-current text-slate-700 font-semibold'
+                              }`}
+                            >
+                              {row.label}
+                            </text>
+
+                            {/* Full-column hover/touch hit target */}
                             <rect
                               x={cx - stepW / 2}
                               y={padTop}
                               width={stepW}
-                              height={plotH + 22}
+                              height={plotH + 32}
                               fill="transparent"
                             >
                               <title>
-                                {`${it.nome}: Físico ${formatNumber(it.pctFisico, 0)}%${
-                                  canSeeFinance
-                                    ? ` | Pago: ${formatCurrency(it.pago)}${
-                                        it.emAberto > 0
-                                          ? ` | Em aberto: ${formatCurrency(it.emAberto)}`
-                                          : ''
-                                      } | Orçado: ${formatCurrency(it.orcado)} (${formatNumber(it.pctFinanceiro, 0)}%)`
-                                    : ''
-                                }`}
+                                {canSeeFinance
+                                  ? `${row.label} (${isAcum ? 'Acumulado' : 'Mensal'}): Previsto ${formatCurrency(vals.bar1)} | Pago ${formatCurrency(vals.bar2)}${showOpenBar ? ` | Em aberto ${formatCurrency(vals.bar3)}` : ''}`
+                                  : `${row.label} (${isAcum ? 'Acumulado' : 'Mensal'}): Previsto ${formatNumber(vals.bar1, 1)} | Executado ${formatNumber(vals.bar2, 1)}`}
                               </title>
                             </rect>
                           </g>
@@ -1541,11 +2191,11 @@ Atualizado em ${formatDateBR(new Date().toISOString())}`;
 
                       <text
                         x={padLeft + plotW / 2}
-                        y={svgH - 5}
+                        y={svgH - 8}
                         textAnchor="middle"
-                        className="fill-current text-slate-500 text-[10px] font-semibold"
+                        className="fill-current text-slate-600 text-[12px] font-semibold"
                       >
-                        Eixo X — Etapas da Obra (passe o mouse para detalhes ou clique para abrir)
+                        Eixo X — Tempo (Meses) · use os botões acima para passar de bloco em bloco
                       </text>
                     </svg>
                   </div>
@@ -1554,10 +2204,12 @@ Atualizado em ${formatDateBR(new Date().toISOString())}`;
             })()
           )}
         </div>
+      </section>
 
-        {/* Critical Push Alerts & Quick Shortcuts */}
-        <div className="space-y-6 lg:col-span-5">
-          <div id="sec-dash-alerts" className="rounded-2xl border border-slate-200 bg-white p-6 scroll-mt-20">
+      {/* Critical Push Alerts & Quick Shortcuts */}
+      <section className="grid grid-cols-1 gap-6 lg:grid-cols-12">
+        <div className="lg:col-span-7">
+          <div id="sec-dash-alerts" className="h-full rounded-2xl border border-slate-200 bg-white p-6 scroll-mt-20">
             <div className="flex items-center justify-between border-b border-slate-100 pb-4">
               <div>
                 <h2 className="font-display text-lg font-bold text-slate-900">
@@ -1609,8 +2261,10 @@ Atualizado em ${formatDateBR(new Date().toISOString())}`;
               </div>
             )}
           </div>
+        </div>
 
-          <div id="sec-dash-actions" className="rounded-2xl border border-slate-200 bg-white p-6 scroll-mt-20">
+        <div className="lg:col-span-5">
+          <div id="sec-dash-actions" className="h-full rounded-2xl border border-slate-200 bg-white p-6 scroll-mt-20">
             <h2 className="font-display text-lg font-bold text-slate-900">Ações Rápidas de Campo</h2>
             <p className="mt-0.5 text-xs text-slate-600">
               Acesso direto para diário, relatório fotográfico e assinaturas
@@ -1652,6 +2306,8 @@ Atualizado em ${formatDateBR(new Date().toISOString())}`;
           </div>
         </div>
       </section>
+        </>
+      )}
     </div>
   );
 };

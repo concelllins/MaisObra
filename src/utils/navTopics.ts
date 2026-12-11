@@ -1,6 +1,11 @@
 import { ObraProject, TabId, UserRole } from '../types';
 import { formatNumber } from './format';
-import { FINANCE_CATEGORIES_ORDER } from './viability';
+import {
+  computePhysicalProgress,
+  computeProjectFinancialSummary,
+  computeProjectViability,
+  FINANCE_CATEGORIES_ORDER,
+} from './viability';
 
 export interface NavSignal {
   seq: number;
@@ -59,13 +64,73 @@ export function getTabTopics(params: {
           },
         ];
       }
+
+      const avancoFisico = computePhysicalProgress(project.etapas);
+      const finSummary = canSeeFinance ? computeProjectFinancialSummary(project) : null;
+      const viability = canSeeFinance ? computeProjectViability(project) : null;
+
+      const hubItems: TopicItem[] = [
+        {
+          id: 'hub:geral',
+          label: 'Visão Geral',
+          shortLabel: 'Visão Geral',
+          meta: `${formatNumber(avancoFisico, 0)}%`,
+          metaTone: 'blue',
+          actionType: 'hub',
+          actionValue: 'geral',
+        },
+        ...(canSeeFinance && finSummary
+          ? [
+              {
+                id: 'hub:financeiro',
+                label: 'Financeiro',
+                shortLabel: 'Financeiro',
+                meta: `${formatNumber(finSummary.pctPago, 0)}% pago`,
+                metaTone: (finSummary.totalEmAberto > 0 ? 'amber' : 'emerald') as
+                  | 'amber'
+                  | 'emerald',
+                actionType: 'hub',
+                actionValue: 'financeiro',
+              },
+            ]
+          : []),
+        ...(canSeeFinance && viability
+          ? [
+              {
+                id: 'hub:viabilidade',
+                label: 'Viabilidade',
+                shortLabel: 'Viabilidade',
+                meta: `${formatNumber(viability.margemMoPct, 0)}% M.O.`,
+                metaTone: (viability.lucroMoTotal >= 0 ? 'emerald' : 'red') as
+                  | 'emerald'
+                  | 'red',
+                actionType: 'hub',
+                actionValue: 'viabilidade',
+              },
+            ]
+          : []),
+        {
+          id: 'hub:resumo',
+          label: 'Resumo da Obra',
+          shortLabel: 'Resumo',
+          meta: `${project.etapas.length} etp`,
+          metaTone: 'slate',
+          actionType: 'hub',
+          actionValue: 'resumo',
+        },
+      ];
+
       return [
         {
-          heading: 'Painel Geral',
+          heading: 'Módulos no Painel Geral',
+          items: hubItems,
+        },
+        {
+          heading: 'Seções da Visão Geral',
           items: [
             {
               id: 'sec:sec-dash-resumo',
-              label: 'Visão Geral da Obra',
+              label: 'Cabeçalho da Obra',
               actionType: 'section',
               actionValue: 'resumo',
               sectionId: 'sec-dash-resumo',
@@ -78,8 +143,16 @@ export function getTabTopics(params: {
               sectionId: 'sec-dash-kpis',
             },
             {
+              id: 'sec:sec-dash-central',
+              label: 'Central Fin. / Viab. / Resumo',
+              shortLabel: 'Central',
+              actionType: 'section',
+              actionValue: 'central',
+              sectionId: 'sec-dash-central',
+            },
+            {
               id: 'sec:sec-dash-chart',
-              label: 'Gráfico X, Y por Etapa',
+              label: 'Gráfico XY (Valores × Tempo)',
               actionType: 'section',
               actionValue: 'chart',
               sectionId: 'sec-dash-chart',

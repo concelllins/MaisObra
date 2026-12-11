@@ -9,7 +9,6 @@ import {
   Check,
   ChevronRight,
   ClipboardList,
-  DollarSign,
   FileSignature,
   FileSpreadsheet,
   LayoutDashboard,
@@ -21,14 +20,12 @@ import {
   Package,
   PanelLeftClose,
   PanelLeftOpen,
-  PieChart,
   Plus,
   Send,
   Settings,
   Shield,
   ShoppingCart,
   Smartphone,
-  TrendingUp,
   User,
   Users,
   X,
@@ -37,14 +34,11 @@ import { useObraStore } from './store/useObraStore';
 import { useDeviceProfile } from './hooks/useDeviceProfile';
 import { PermissionKey, TabId } from './types';
 import { DashboardView } from './components/DashboardView';
-import { ViabilidadeView } from './components/ViabilidadeView';
-import { ResumoView } from './components/ResumoView';
 import { CronogramaView } from './components/CronogramaView';
 import { DiarioView } from './components/DiarioView';
 import { ColaboradoresView } from './components/ColaboradoresView';
 import { FotosView } from './components/FotosView';
 import { AssinaturasView } from './components/AssinaturasView';
-import { FinanceiroView } from './components/FinanceiroView';
 import { ComprasFornecedoresView } from './components/ComprasFornecedoresView';
 import { OrcamentosPropostasView } from './components/OrcamentosPropostasView';
 import { EstoqueView } from './components/EstoqueView';
@@ -70,9 +64,6 @@ interface NavItemDef {
 
 const NAV_ITEM_DEFS: NavItemDef[] = [
   { id: 'dashboard', icon: LayoutDashboard, permission: 'verDashboard' },
-  { id: 'financeiro', icon: DollarSign, permission: 'verFinanceiro' },
-  { id: 'viabilidade', icon: TrendingUp, permission: 'verFinanceiro' },
-  { id: 'resumo', icon: PieChart, permission: 'verDashboard' },
   { id: 'visitante_portal', icon: Send, permission: 'verDashboard' },
   { id: 'cronograma', icon: Calendar, permission: 'verCronograma' },
   { id: 'diario', icon: ClipboardList, permission: 'registrarDiario' },
@@ -220,12 +211,31 @@ export function App() {
   };
 
   const handleNavigate = (tab: TabId, options?: { fromDrawer?: boolean }) => {
-    setActiveTab(tab);
+    const isHubModule = tab === 'financeiro' || tab === 'viabilidade' || tab === 'resumo';
+    const targetTab: TabId = isHubModule ? 'dashboard' : tab;
+    setActiveTab(targetTab);
     setTopicsOpen(true);
     setAlertsOpen(false);
+
+    if (isHubModule) {
+      const targetHub =
+        (tab === 'financeiro' || tab === 'viabilidade') && !store.hasPermission('verFinanceiro')
+          ? 'geral'
+          : tab;
+      setActiveTopicByTab((prev) => ({ ...prev, dashboard: `hub:${targetHub}` }));
+      setNavSignal((prev) => ({
+        tab: 'dashboard',
+        signal: {
+          seq: (prev?.signal.seq ?? 0) + 1,
+          type: 'hub',
+          value: targetHub,
+        },
+      }));
+    }
+
     if (options?.fromDrawer) {
       const nextTopics = getTabTopics({
-        tab,
+        tab: targetTab,
         project: store.activeProject,
         activeRole: store.activeRole,
         canSeeFinance: store.hasPermission('verFinanceiro'),
@@ -300,38 +310,29 @@ export function App() {
             alerts={store.criticalAlerts}
             canSeeFinance={store.hasPermission('verFinanceiro')}
             canEditStages={store.hasPermission('editarEtapas')}
+            fornecedores={store.fornecedores}
+            canLaunchFinance={store.hasPermission('lancarFinanceiro')}
+            canEditViabilidade={
+              store.activeRole === 'gestor' ||
+              store.hasPermission('lancarFinanceiro') ||
+              store.hasPermission('editarEtapas')
+            }
+            canEditResumo={
+              store.hasPermission('registrarDiario') || store.hasPermission('editarEtapas')
+            }
+            navSignal={activeNavSignal}
+            onTopicSync={topicSyncHandlers.dashboard}
             onNavigate={handleNavigate}
             onEditProject={() => setProjectModal({ open: true, mode: 'edit' })}
             onUpdateCover={(capaUrl) => store.updateProjectDetails({ capaUrl })}
             onUpdateProjectDetails={store.updateProjectDetails}
             onOpenGallery={() => setGalleryOpen(true)}
             onOpenWhatsApp={(msg) => openWhatsApp(msg)}
-          />
-        );
-      case 'viabilidade':
-        return (
-          <ViabilidadeView
-            project={store.activeProject}
-            canEdit={
-              store.activeRole === 'gestor' ||
-              store.hasPermission('lancarFinanceiro') ||
-              store.hasPermission('editarEtapas')
-            }
-            navSignal={activeNavSignal}
+            onAddLancamento={store.addLancamento}
+            onUpdateLancamento={store.updateLancamento}
+            onDeleteLancamento={store.deleteLancamento}
             onUpdateViabilidade={store.updateViabilidadeConfig}
-            onUpdateProjectDetails={store.updateProjectDetails}
             onUpdateEtapa={store.updateEtapa}
-            onEditProject={() => setProjectModal({ open: true, mode: 'edit' })}
-            onNavigate={handleNavigate}
-          />
-        );
-      case 'resumo':
-        return (
-          <ResumoView
-            project={store.activeProject}
-            canSeeFinance={store.hasPermission('verFinanceiro')}
-            canEdit={store.hasPermission('registrarDiario') || store.hasPermission('editarEtapas')}
-            onNavigate={handleNavigate}
             onAddDiaParado={store.addDiaParado}
             onDeleteDiaParado={store.deleteDiaParado}
           />
@@ -414,23 +415,6 @@ export function App() {
             onAddDoc={store.addAssinaturaDoc}
             onSignDoc={store.signDocumento}
             onDeleteDoc={store.deleteAssinaturaDoc}
-          />
-        );
-      case 'financeiro':
-        return (
-          <FinanceiroView
-            project={store.activeProject}
-            fornecedores={store.fornecedores}
-            activeRole={store.activeRole}
-            canLaunch={store.hasPermission('lancarFinanceiro')}
-            canEditParams={store.hasPermission('editarEtapas')}
-            navSignal={activeNavSignal}
-            onTopicSync={topicSyncHandlers.financeiro}
-            onNavigate={handleNavigate}
-            onAddLancamento={store.addLancamento}
-            onUpdateLancamento={store.updateLancamento}
-            onDeleteLancamento={store.deleteLancamento}
-            onUpdateProjectDetails={store.updateProjectDetails}
           />
         );
       case 'compras':
