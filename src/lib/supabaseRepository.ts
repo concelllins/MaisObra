@@ -9,6 +9,7 @@ import {
 import {
   AppSettings,
   AuthAccount,
+  ClassificadoItem,
   Fornecedor,
   ObraProject,
   RolePermissions,
@@ -47,6 +48,7 @@ export interface RemoteWorkspaceSnapshot {
   activeProjectId: string | null;
   permissions: Partial<RolePermissions> | null;
   fornecedores: Fornecedor[];
+  classificados?: ClassificadoItem[];
   readAlertIds: string[];
   gestorProfile: Partial<UserProfile> | null;
   gestorAccount: Partial<AuthAccount> | null;
@@ -119,6 +121,7 @@ function normalizeSnapshot(raw: unknown): RemoteWorkspaceSnapshot | undefined {
         ? (obj.permissions as Partial<RolePermissions>)
         : null,
     fornecedores: Array.isArray(obj.fornecedores) ? (obj.fornecedores as Fornecedor[]) : [],
+    classificados: Array.isArray(obj.classificados) ? (obj.classificados as ClassificadoItem[]) : [],
     readAlertIds: Array.isArray(obj.readAlertIds) ? (obj.readAlertIds as string[]) : [],
     gestorProfile:
       obj.gestorProfile && typeof obj.gestorProfile === 'object'
@@ -309,6 +312,7 @@ export async function claimInitialWorkspaceInSupabase(
     activeProjectId?: string;
     permissions: RolePermissions;
     fornecedores: Fornecedor[];
+    classificados?: ClassificadoItem[];
     readAlertIds: string[];
     gestorProfile: UserProfile;
     appSettings: AppSettings;
@@ -418,6 +422,7 @@ export async function saveWorkspaceToSupabase(
     activeProjectId?: string;
     permissions?: RolePermissions;
     fornecedores?: Fornecedor[];
+    classificados?: ClassificadoItem[];
     readAlertIds?: string[];
     gestorProfile?: UserProfile;
     gestorAccount?: AuthAccount;
@@ -549,6 +554,7 @@ export function flushWorkspaceKeepaliveToSupabase(
     activeProjectId?: string;
     permissions?: RolePermissions;
     fornecedores?: Fornecedor[];
+    classificados?: ClassificadoItem[];
     readAlertIds?: string[];
     gestorProfile?: UserProfile;
     gestorAccount?: AuthAccount;
@@ -637,7 +643,7 @@ export async function fetchWorkspaceFromSupabase(
     supabase
       .from('workspace_state')
       .select(
-        'active_project_id, permissions, fornecedores, read_alert_ids, gestor_profile, gestor_account, app_settings'
+        'active_project_id, permissions, fornecedores, classificados, read_alert_ids, gestor_profile, gestor_account, app_settings'
       )
       .eq('owner_id', ownerId)
       .maybeSingle(),
@@ -668,6 +674,7 @@ export async function fetchWorkspaceFromSupabase(
     activeProjectId: (ws?.active_project_id as string | null) ?? null,
     permissions: (ws?.permissions as Partial<RolePermissions> | null) ?? null,
     fornecedores: Array.isArray(ws?.fornecedores) ? (ws.fornecedores as Fornecedor[]) : [],
+    classificados: Array.isArray(ws?.classificados) ? (ws.classificados as ClassificadoItem[]) : [],
     readAlertIds: Array.isArray(ws?.read_alert_ids) ? (ws.read_alert_ids as string[]) : [],
     gestorProfile: (ws?.gestor_profile as Partial<UserProfile> | null) ?? null,
     gestorAccount: (ws?.gestor_account as Partial<AuthAccount> | null) ?? null,
@@ -682,6 +689,7 @@ export async function syncWorkspaceToSupabase(
     activeProjectId: string;
     permissions: RolePermissions;
     fornecedores: Fornecedor[];
+    classificados?: ClassificadoItem[];
     readAlertIds: string[];
     gestorProfile: UserProfile;
     gestorAccount: AuthAccount;
@@ -703,6 +711,7 @@ export async function syncWorkspaceToSupabase(
       active_project_id: payload.activeProjectId,
       permissions: payload.permissions,
       fornecedores: payload.fornecedores,
+      classificados: payload.classificados ?? [],
       read_alert_ids: payload.readAlertIds,
       gestor_profile: payload.gestorProfile,
       gestor_account: sanitizedGestorAccount,

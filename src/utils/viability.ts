@@ -16,6 +16,7 @@ export interface ProjectLaborSummary {
   prejuizoPerdasGeral: number;
   prejuizoPerdasTotal: number;
   totalPrejuizo: number;
+  excedenteValorPrevisto: number;
   custoTotalDaObra: number;
   custoTotalEfetivo: number;
   sumEtapasOrcado: number;
@@ -766,19 +767,25 @@ export function computeProjectViability(project: ObraProject): ProjectViabilityA
       : sumEtapasOrcado > 0
         ? sumEtapasOrcado
         : componentsSum;
-  // Outros custos estão inclusos no Valor Total Previsto; apenas Prejuízo adiciona ao Valor Total
+  // O cálculo do Prejuízo (Perdas + Imposto/INSS) é feito DENTRO do Valor Total Previsto;
+  // caso ultrapasse o Valor Previsto, aponta o excedente
   const custosAdicionais = roundTwo(Math.max(0, project.custosAdicionais || 0));
   const totalPrejuizo = roundTwo(prejuizoPerdasTotal + custosAdicionais);
-  const custoTotalDaObra = roundTwo(custoTotalPrevisto + totalPrejuizo);
   const outrosCustosObra = roundTwo(
     Math.max(0, custoTotalPrevisto - custoTotalMaoDeObra - custoTotalMateriais)
   );
-  // Custo Total Efetivo = somatória de toda Mão de Obra + Materiais + Prejuízo de todas as etapas
+  // Custo Total Efetivo = Mão de Obra + Materiais + Prejuízo de todas as etapas
   const custoTotalEfetivo = roundTwo(
     custoTotalMaoDeObra + custoTotalMateriais + totalPrejuizo
   );
-  // Caso todas as etapas estejam orçadas, o Restante para o Término considera a somatória das etapas (+ prejuízo)
-  const custoTotalEtapasComPrejuizo = roundTwo(sumEtapasOrcado + totalPrejuizo);
+  const excedenteValorPrevisto = roundTwo(
+    Math.max(0, custoTotalEfetivo - custoTotalPrevisto)
+  );
+  const custoTotalDaObra = roundTwo(custoTotalPrevisto + excedenteValorPrevisto);
+  // Caso todas as etapas estejam orçadas, mantém a somatória das etapas e soma apenas eventual excedente
+  const custoTotalEtapasComPrejuizo = roundTwo(
+    Math.max(sumEtapasOrcado, custoTotalEfetivo)
+  );
   const baseRestanteObra = todasEtapasOrcadas ? custoTotalEtapasComPrejuizo : custoTotalDaObra;
   const diferencaEtapasVsPrevisto = todasEtapasOrcadas
     ? roundTwo(sumEtapasOrcado - custoTotalPrevisto)
@@ -1122,6 +1129,7 @@ export function computeProjectViability(project: ObraProject): ProjectViabilityA
     prejuizoPerdasGeral,
     prejuizoPerdasTotal,
     totalPrejuizo,
+    excedenteValorPrevisto,
     custoTotalDaObra,
     custoTotalEfetivo,
     sumEtapasOrcado,
@@ -1214,6 +1222,7 @@ export function computeProjectLaborSummary(project: ObraProject): ProjectLaborSu
     prejuizoPerdasGeral: a.prejuizoPerdasGeral,
     prejuizoPerdasTotal: a.prejuizoPerdasTotal,
     totalPrejuizo: a.totalPrejuizo,
+    excedenteValorPrevisto: a.excedenteValorPrevisto,
     custoTotalDaObra: a.custoTotalDaObra,
     custoTotalEfetivo: a.custoTotalEfetivo,
     sumEtapasOrcado: a.sumEtapasOrcado,
@@ -1369,6 +1378,7 @@ export interface ProjectFinancialSummary {
   prejuizoPerdasGeral: number;
   prejuizoPerdasTotal: number;
   totalPrejuizo: number;
+  excedenteValorPrevisto: number;
   custoTotalDaObra: number;
   custoTotalEfetivo: number;
   sumEtapasOrcado: number;
@@ -1626,7 +1636,7 @@ export function computeProjectFinancialSummary(project: ObraProject): ProjectFin
   const custosRestanteParaTermino = roundTwo(
     viability.custoTotalMaoDeObra +
       viability.custoTotalMateriais +
-      viability.prejuizoPerdasTotal +
+      viability.totalPrejuizo +
       orcamentosAprovadosTotal
   );
   const valorRestanteObra = roundTwo(
@@ -1947,6 +1957,7 @@ export function computeProjectFinancialSummary(project: ObraProject): ProjectFin
     prejuizoPerdasGeral: viability.prejuizoPerdasGeral,
     prejuizoPerdasTotal: viability.prejuizoPerdasTotal,
     totalPrejuizo: viability.totalPrejuizo,
+    excedenteValorPrevisto: viability.excedenteValorPrevisto,
     custoTotalDaObra,
     custoTotalEfetivo: viability.custoTotalEfetivo,
     sumEtapasOrcado: viability.sumEtapasOrcado,
@@ -2029,6 +2040,7 @@ export interface PropertyMetricsSummary {
   custosAdicionais: number;
   prejuizoPerdasTotal: number;
   totalPrejuizo: number;
+  excedenteValorPrevisto: number;
   custoTotalDaObra: number;
   custoTotalEfetivo: number;
   valorPorM2Acabado: number;
@@ -2100,6 +2112,7 @@ export function computePropertyMetricsSummary(
     custosAdicionais,
     prejuizoPerdasTotal,
     totalPrejuizo,
+    excedenteValorPrevisto: summary.excedenteValorPrevisto,
     custoTotalDaObra,
     custoTotalEfetivo,
     valorPorM2Acabado,
@@ -2130,6 +2143,7 @@ export interface LivePropertyMetricsPreview {
   total: number;
   prejuizoManual: number;
   prejuizoTotal: number;
+  excedenteValorPrevisto: number;
   custoTotal: number;
   custoTotalEfetivo: number;
   restanteParaTermino: number;
@@ -2162,6 +2176,7 @@ export function computeLivePropertyMetricsPreview(
     custosAdicionais,
     prejuizoPerdasTotal,
     totalPrejuizo,
+    excedenteValorPrevisto,
     custoTotalDaObra,
     custoTotalEfetivo,
     valorPorM2Acabado,
@@ -2169,12 +2184,16 @@ export function computeLivePropertyMetricsPreview(
     maoDeObraContratoTotal,
   } = propMetrics;
 
-  const computeRestante = (basePrevisto: number, moTotalVal: number) =>
+  const computeRestante = (
+    basePrevisto: number,
+    moTotalVal: number,
+    prejuizoTotalVal: number
+  ) =>
     roundTwo(
       basePrevisto -
         (moTotalVal +
           finSummary.custoTotalMateriais +
-          prejuizoPerdasTotal +
+          prejuizoTotalVal +
           finSummary.orcamentosAprovadosTotal)
     );
 
@@ -2185,6 +2204,7 @@ export function computeLivePropertyMetricsPreview(
       total: valorTotalPrevistoImovel,
       prejuizoManual: custosAdicionais,
       prejuizoTotal: totalPrejuizo,
+      excedenteValorPrevisto,
       custoTotal: custoTotalDaObra,
       custoTotalEfetivo,
       restanteParaTermino: finSummary.valorRestanteObra,
@@ -2246,11 +2266,12 @@ export function computeLivePropertyMetricsPreview(
   }
 
   const nextPrejuizoTotal = roundTwo(prejuizoPerdasTotal + nextPrejuizoManual);
-  const nextCustoTotal = roundTwo(nextTotal + nextPrejuizoTotal);
   const nextCustoTotalEfetivo = roundTwo(
     nextMoTotal + finSummary.custoTotalMateriais + nextPrejuizoTotal
   );
-  const nextValorRestanteObra = computeRestante(nextTotal, nextMoTotal);
+  const nextExcedenteValorPrevisto = roundTwo(Math.max(0, nextCustoTotalEfetivo - nextTotal));
+  const nextCustoTotal = roundTwo(nextTotal + nextExcedenteValorPrevisto);
+  const nextValorRestanteObra = computeRestante(nextTotal, nextMoTotal, nextPrejuizoTotal);
   const lucroPrevistoMo = roundTwo(nextMoTotal - custoEfetivoMoGestor);
 
   return {
@@ -2258,6 +2279,7 @@ export function computeLivePropertyMetricsPreview(
     total: nextTotal,
     prejuizoManual: nextPrejuizoManual,
     prejuizoTotal: nextPrejuizoTotal,
+    excedenteValorPrevisto: nextExcedenteValorPrevisto,
     custoTotal: nextCustoTotal,
     custoTotalEfetivo: nextCustoTotalEfetivo,
     restanteParaTermino: nextValorRestanteObra,

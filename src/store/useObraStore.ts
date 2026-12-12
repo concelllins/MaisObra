@@ -3,6 +3,8 @@ import {
   AppSettings,
   AuthAccount,
   AutoReportConfig,
+  BugReportItem,
+  ClassificadoItem,
   ColaboradorFalta,
   ColaboradorItem,
   CompraItem,
@@ -19,12 +21,14 @@ import {
   GaleriaFotoItem,
   LancamentoFinanceiro,
   ObraProject,
+  OfflineChatMensagemItem,
   PerdaRetrabalho,
   PermissionKey,
   ProjectAccounts,
   ProjectProfiles,
   PushPreferences,
   RolePermissions,
+  SuporteMensagemItem,
   UserProfile,
   UserRole,
   ViabilidadeConfig,
@@ -484,6 +488,7 @@ export function createEmptyProject(overrides?: Partial<ObraProject>, suffix = ''
     projectProfiles: createDefaultProjectProfiles(),
     visitanteEmpresa: createEmptyVisitanteEmpresa(),
     visitanteEnvios: [],
+    suporteMensagens: [],
     apenasGestorEditaDiario: true,
     ...overrides,
   };
@@ -541,6 +546,9 @@ interface PersistedState {
   loggedInProjectId?: string | null;
   permissions: RolePermissions;
   fornecedores: Fornecedor[];
+  classificados: ClassificadoItem[];
+  bugReports: BugReportItem[];
+  offlineChatMessages: OfflineChatMensagemItem[];
   readAlertIds: string[];
   comprasClienteEnabledV2?: boolean;
   gestorProfile?: UserProfile;
@@ -606,6 +614,7 @@ function loadInitialState(): PersistedState {
                   ...(proj.visitanteEmpresa || {}),
                 },
                 visitanteEnvios: Array.isArray(proj.visitanteEnvios) ? proj.visitanteEnvios : [],
+                suporteMensagens: Array.isArray(proj.suporteMensagens) ? proj.suporteMensagens : [],
                 apenasGestorEditaDiario: proj.apenasGestorEditaDiario ?? true,
                 projectAccounts: {
                   construtor: {
@@ -657,6 +666,11 @@ function loadInitialState(): PersistedState {
               visitante: { ...DEFAULT_PERMISSIONS.visitante, ...parsed.permissions?.visitante },
             },
             fornecedores: Array.isArray(parsed.fornecedores) ? parsed.fornecedores : [],
+            classificados: Array.isArray(parsed.classificados) ? parsed.classificados : [],
+            bugReports: Array.isArray(parsed.bugReports) ? parsed.bugReports : [],
+            offlineChatMessages: Array.isArray(parsed.offlineChatMessages)
+              ? parsed.offlineChatMessages
+              : [],
             readAlertIds: Array.isArray(parsed.readAlertIds) ? parsed.readAlertIds : [],
             gestorProfile: {
               ...DEFAULT_GESTOR_PROFILE,
@@ -691,6 +705,9 @@ function loadInitialState(): PersistedState {
     loggedInProjectId: null,
     permissions: DEFAULT_PERMISSIONS,
     fornecedores: [],
+    classificados: [],
+    bugReports: [],
+    offlineChatMessages: [],
     readAlertIds: [],
     comprasClienteEnabledV2: true,
     gestorProfile: DEFAULT_GESTOR_PROFILE,
@@ -739,6 +756,7 @@ function mergeRemoteSnapshot(
         ...(proj.visitanteEmpresa || {}),
       },
       visitanteEnvios: Array.isArray(proj.visitanteEnvios) ? proj.visitanteEnvios : [],
+      suporteMensagens: Array.isArray(proj.suporteMensagens) ? proj.suporteMensagens : [],
       apenasGestorEditaDiario: proj.apenasGestorEditaDiario ?? true,
       projectAccounts: {
         construtor: { ...defAcc.construtor, ...(proj.projectAccounts?.construtor || {}), role: 'construtor' as const },
@@ -808,6 +826,11 @@ function mergeRemoteSnapshot(
       : remote.fornecedores.length > 0
         ? remote.fornecedores
         : prev.fornecedores,
+    classificados: authoritative
+      ? remote.classificados ?? prev.classificados
+      : remote.classificados && remote.classificados.length > 0
+        ? remote.classificados
+        : prev.classificados,
     readAlertIds: authoritative
       ? remote.readAlertIds
       : remote.readAlertIds.length > 0
@@ -852,6 +875,12 @@ function sanitizeStateForLocalStorage(
 
   return {
     ...state,
+    classificados: stripHeavyMedia
+      ? (state.classificados || []).map((c) => ({
+          ...c,
+          fotosUrls: (c.fotosUrls || []).map(stripHeavyDataUri).filter(Boolean),
+        }))
+      : state.classificados || [],
     gestorProfile: state.gestorProfile && stripHeavyMedia
       ? { ...state.gestorProfile, avatarUrl: stripHeavyDataUri(state.gestorProfile.avatarUrl) }
       : state.gestorProfile,
@@ -1120,6 +1149,7 @@ export function useObraStore() {
                 activeProjectId: curr.activeProjectId,
                 permissions: curr.permissions,
                 fornecedores: curr.fornecedores,
+                classificados: curr.classificados,
                 readAlertIds: curr.readAlertIds,
                 gestorProfile: {
                   ...(curr.gestorProfile ?? DEFAULT_GESTOR_PROFILE),
@@ -1246,6 +1276,7 @@ export function useObraStore() {
             activeProjectId: snapshot.activeProjectId,
             permissions: snapshot.permissions,
             fornecedores: snapshot.fornecedores,
+            classificados: snapshot.classificados,
             readAlertIds: snapshot.readAlertIds,
             gestorProfile: snapshot.gestorProfile ?? DEFAULT_GESTOR_PROFILE,
             gestorAccount: snapshot.gestorAccount ?? DEFAULT_GESTOR_ACCOUNT,
@@ -1291,6 +1322,7 @@ export function useObraStore() {
                 activeProjectId: snapshot.activeProjectId,
                 permissions: snapshot.permissions,
                 fornecedores: snapshot.fornecedores,
+                classificados: snapshot.classificados,
                 readAlertIds: snapshot.readAlertIds,
                 gestorProfile: gProf,
                 appSettings: snapshot.appSettings ?? DEFAULT_APP_SETTINGS,
@@ -1358,6 +1390,7 @@ export function useObraStore() {
             activeProjectId: snapshot.activeProjectId,
             permissions: snapshot.permissions,
             fornecedores: snapshot.fornecedores,
+            classificados: snapshot.classificados,
             readAlertIds: snapshot.readAlertIds,
             gestorProfile: snapshot.gestorProfile ?? DEFAULT_GESTOR_PROFILE,
             gestorAccount: snapshot.gestorAccount ?? DEFAULT_GESTOR_ACCOUNT,
@@ -1452,6 +1485,7 @@ export function useObraStore() {
             activeProjectId: snapshot.activeProjectId,
             permissions: snapshot.permissions,
             fornecedores: snapshot.fornecedores,
+            classificados: snapshot.classificados,
             readAlertIds: snapshot.readAlertIds,
             gestorProfile: snapshot.gestorProfile ?? DEFAULT_GESTOR_PROFILE,
             gestorAccount: snapshot.gestorAccount ?? DEFAULT_GESTOR_ACCOUNT,
@@ -2957,6 +2991,165 @@ export function useObraStore() {
     [updateActiveProject]
   );
 
+  // Classificados (Terrenos, Casas para Reforma, Casas em Construção)
+  const addClassificado = useCallback(
+    (item: Omit<ClassificadoItem, 'id' | 'criadoEm'>) => {
+      const created: ClassificadoItem = {
+        ...item,
+        id: `cls_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
+        criadoEm: new Date().toISOString(),
+      };
+      commitLocalState(
+        (prev) => ({
+          ...prev,
+          classificados: [created, ...(prev.classificados || [])],
+        }),
+        { workspace: true }
+      );
+      return created;
+    },
+    [commitLocalState]
+  );
+
+  const updateClassificado = useCallback(
+    (id: string, patch: Partial<ClassificadoItem>) => {
+      commitLocalState(
+        (prev) => ({
+          ...prev,
+          classificados: (prev.classificados || []).map((c) =>
+            c.id === id
+              ? { ...c, ...patch, atualizadoEm: new Date().toISOString() }
+              : c
+          ),
+        }),
+        { workspace: true }
+      );
+    },
+    [commitLocalState]
+  );
+
+  const deleteClassificado = useCallback(
+    (id: string) => {
+      commitLocalState(
+        (prev) => ({
+          ...prev,
+          classificados: (prev.classificados || []).filter((c) => c.id !== id),
+        }),
+        { workspace: true }
+      );
+    },
+    [commitLocalState]
+  );
+
+  // Relatos de Bugs / Erros do App
+  const addBugReport = useCallback(
+    (report: Omit<BugReportItem, 'id' | 'criadoEm'>) => {
+      const created: BugReportItem = {
+        ...report,
+        id: `bug_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
+        criadoEm: new Date().toISOString(),
+      };
+      commitLocalState((prev) => ({
+        ...prev,
+        bugReports: [created, ...(prev.bugReports || [])],
+      }));
+      return created;
+    },
+    [commitLocalState]
+  );
+
+  const deleteBugReport = useCallback(
+    (id: string) => {
+      commitLocalState((prev) => ({
+        ...prev,
+        bugReports: (prev.bugReports || []).filter((b) => b.id !== id),
+      }));
+    },
+    [commitLocalState]
+  );
+
+  // Suporte: Chat direto com o Gestor (por obra) + Chat Offline local no app
+  const addSuporteMensagem = useCallback(
+    (msg: Omit<SuporteMensagemItem, 'id' | 'criadoEm'>) => {
+      const created: SuporteMensagemItem = {
+        ...msg,
+        id: `sup_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
+        criadoEm: new Date().toISOString(),
+      };
+      updateActiveProject(
+        (p) => ({
+          ...p,
+          suporteMensagens: [...(p.suporteMensagens || []), created],
+        }),
+        ['suporteMensagens']
+      );
+      return created;
+    },
+    [updateActiveProject]
+  );
+
+  const deleteSuporteMensagem = useCallback(
+    (id: string) => {
+      updateActiveProject(
+        (p) => ({
+          ...p,
+          suporteMensagens: (p.suporteMensagens || []).filter((m) => m.id !== id),
+        }),
+        ['suporteMensagens']
+      );
+    },
+    [updateActiveProject]
+  );
+
+  const addOfflineChatMensagem = useCallback(
+    (msg: Omit<OfflineChatMensagemItem, 'id' | 'criadoEm'>) => {
+      const created: OfflineChatMensagemItem = {
+        ...msg,
+        id: `offchat_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
+        criadoEm: new Date().toISOString(),
+      };
+      commitLocalState((prev) => ({
+        ...prev,
+        offlineChatMessages: [...(prev.offlineChatMessages || []), created],
+      }));
+      return created;
+    },
+    [commitLocalState]
+  );
+
+  const deleteOfflineChatMensagem = useCallback(
+    (id: string) => {
+      commitLocalState((prev) => ({
+        ...prev,
+        offlineChatMessages: (prev.offlineChatMessages || []).filter((m) => m.id !== id),
+      }));
+    },
+    [commitLocalState]
+  );
+
+  const clearOfflineChatMensagens = useCallback(() => {
+    commitLocalState((prev) => ({
+      ...prev,
+      offlineChatMessages: [],
+    }));
+  }, [commitLocalState]);
+
+  const updateGestorProfilePhone = useCallback(
+    (telefone: string) => {
+      commitLocalState(
+        (prev) => ({
+          ...prev,
+          gestorProfile: {
+            ...(prev.gestorProfile ?? DEFAULT_GESTOR_PROFILE),
+            telefone: telefone.trim(),
+          },
+        }),
+        { workspace: true }
+      );
+    },
+    [commitLocalState]
+  );
+
   const updateAppSettings = useCallback(
     (patch: Partial<AppSettings>) => {
       commitLocalState(
@@ -3644,13 +3837,27 @@ export function useObraStore() {
   );
 
   const moveEstoque = useCallback(
-    (itemId: string, tipo: 'entrada' | 'saida', quantidade: number, etapaId: string, observacao: string) => {
+    (
+      itemId: string,
+      tipo: 'entrada' | 'saida',
+      quantidade: number,
+      etapaId: string,
+      observacao: string,
+      dataISO?: string
+    ) => {
+      const qtyClean = Math.max(0, Math.round(quantidade * 100) / 100);
+      if (qtyClean <= 0) return;
+      const movData = (dataISO && dataISO.slice(0, 10)) || todayISO();
       updateActiveProject(
         (p) => ({
           ...p,
           estoque: p.estoque.map((item) => {
             if (item.id !== itemId) return item;
-            const nextQty = tipo === 'entrada' ? item.quantidadeAtual + quantidade : Math.max(0, item.quantidadeAtual - quantidade);
+            const rawNext =
+              tipo === 'entrada'
+                ? item.quantidadeAtual + qtyClean
+                : Math.max(0, item.quantidadeAtual - qtyClean);
+            const nextQty = Math.round(rawNext * 100) / 100;
             if (nextQty <= item.estoqueMinimo) {
               triggerBrowserPush(
                 `Alerta de estoque: ${item.material}`,
@@ -3663,9 +3870,9 @@ export function useObraStore() {
               movimentos: [
                 {
                   id: `mov_${Date.now()}_${Math.random().toString(36).slice(2, 5)}`,
-                  data: todayISO(),
+                  data: movData,
                   tipo,
-                  quantidade,
+                  quantidade: qtyClean,
                   etapaId,
                   observacao,
                 },
@@ -3678,6 +3885,30 @@ export function useObraStore() {
       );
     },
     [updateActiveProject, triggerBrowserPush]
+  );
+
+  const deleteEstoqueMovimento = useCallback(
+    (itemId: string, movimentoId: string) => {
+      updateActiveProject(
+        (p) => ({
+          ...p,
+          estoque: p.estoque.map((item) => {
+            if (item.id !== itemId) return item;
+            const target = item.movimentos.find((m) => m.id === movimentoId);
+            if (!target) return item;
+            const delta = target.tipo === 'saida' ? target.quantidade : -target.quantidade;
+            const nextQty = Math.max(0, Math.round((item.quantidadeAtual + delta) * 100) / 100);
+            return {
+              ...item,
+              quantidadeAtual: nextQty,
+              movimentos: item.movimentos.filter((m) => m.id !== movimentoId),
+            };
+          }),
+        }),
+        ['estoque']
+      );
+    },
+    [updateActiveProject]
   );
 
   const deleteEstoqueItem = useCallback(
@@ -4298,6 +4529,9 @@ export function useObraStore() {
     permissions: state.permissions,
     rolePermissions,
     fornecedores: state.fornecedores,
+    classificados: state.classificados || [],
+    bugReports: state.bugReports || [],
+    offlineChatMessages: state.offlineChatMessages || [],
     criticalAlerts,
     supabaseStatus,
     refreshSupabaseHealth,
@@ -4320,6 +4554,17 @@ export function useObraStore() {
     addVisitanteEnvio,
     updateVisitanteEnvio,
     deleteVisitanteEnvio,
+    addClassificado,
+    updateClassificado,
+    deleteClassificado,
+    addBugReport,
+    deleteBugReport,
+    addSuporteMensagem,
+    deleteSuporteMensagem,
+    addOfflineChatMensagem,
+    deleteOfflineChatMensagem,
+    clearOfflineChatMensagens,
+    updateGestorProfilePhone,
     updateAppSettings,
     resetAppSettings,
     togglePermission,
@@ -4349,6 +4594,7 @@ export function useObraStore() {
     deleteGaleriaFoto,
     addEstoqueItem,
     moveEstoque,
+    deleteEstoqueMovimento,
     deleteEstoqueItem,
     addPerda,
     togglePerdaStatus,

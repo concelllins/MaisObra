@@ -146,6 +146,7 @@ create table if not exists public.workspace_state (
   active_project_id text,
   permissions jsonb not null default '{}'::jsonb,
   fornecedores jsonb not null default '[]'::jsonb,
+  classificados jsonb not null default '[]'::jsonb,
   read_alert_ids jsonb not null default '[]'::jsonb,
   gestor_profile jsonb not null default '{}'::jsonb,
   gestor_account jsonb not null default '{}'::jsonb,
@@ -167,6 +168,7 @@ alter table public.workspace_state
   add column if not exists active_project_id text,
   add column if not exists permissions jsonb not null default '{}'::jsonb,
   add column if not exists fornecedores jsonb not null default '[]'::jsonb,
+  add column if not exists classificados jsonb not null default '[]'::jsonb,
   add column if not exists read_alert_ids jsonb not null default '[]'::jsonb,
   add column if not exists gestor_profile jsonb not null default '{}'::jsonb,
   add column if not exists gestor_account jsonb not null default '{}'::jsonb,
@@ -194,12 +196,14 @@ begin
   set
     permissions = public.safe_jsonb_object(permissions),
     fornecedores = public.safe_jsonb_array(fornecedores),
+    classificados = public.safe_jsonb_array(classificados),
     read_alert_ids = public.safe_jsonb_array(read_alert_ids),
     gestor_profile = public.safe_jsonb_object(gestor_profile),
     gestor_account = public.safe_jsonb_object(gestor_account),
     app_settings = public.safe_jsonb_object(app_settings)
   where jsonb_typeof(permissions) is distinct from 'object'
      or jsonb_typeof(fornecedores) is distinct from 'array'
+     or jsonb_typeof(classificados) is distinct from 'array'
      or jsonb_typeof(read_alert_ids) is distinct from 'array'
      or jsonb_typeof(gestor_profile) is distinct from 'object'
      or jsonb_typeof(gestor_account) is distinct from 'object'
@@ -1744,6 +1748,7 @@ declare
   v_ws_active_project_id text := null;
   v_ws_permissions jsonb := '{}'::jsonb;
   v_ws_fornecedores jsonb := '[]'::jsonb;
+  v_ws_classificados jsonb := '[]'::jsonb;
   v_ws_read_alerts jsonb := '[]'::jsonb;
   v_ws_gestor_profile jsonb := '{}'::jsonb;
   v_ws_gestor_account jsonb := '{}'::jsonb;
@@ -1757,6 +1762,7 @@ begin
     active_project_id,
     coalesce(permissions, '{}'::jsonb),
     coalesce(fornecedores, '[]'::jsonb),
+    coalesce(classificados, '[]'::jsonb),
     coalesce(read_alert_ids, '[]'::jsonb),
     coalesce(gestor_profile, '{}'::jsonb),
     coalesce(gestor_account, '{}'::jsonb),
@@ -1766,6 +1772,7 @@ begin
     v_ws_active_project_id,
     v_ws_permissions,
     v_ws_fornecedores,
+    v_ws_classificados,
     v_ws_read_alerts,
     v_ws_gestor_profile,
     v_ws_gestor_account,
@@ -1816,6 +1823,7 @@ begin
     'activeProjectId', case when p_role = 'gestor' then v_ws_active_project_id else p_obra_id end,
     'permissions', coalesce(v_ws_permissions, '{}'::jsonb),
     'fornecedores', case when p_role = 'visitante' then '[]'::jsonb else coalesce(v_ws_fornecedores, '[]'::jsonb) end,
+    'classificados', coalesce(v_ws_classificados, '[]'::jsonb),
     'readAlertIds', case when p_role = 'visitante' then '[]'::jsonb else coalesce(v_ws_read_alerts, '[]'::jsonb) end,
     'gestorProfile', case when p_role = 'gestor' then coalesce(v_ws_gestor_profile, '{}'::jsonb) else '{}'::jsonb end,
     'gestorAccount', v_gestor_acc,
@@ -1913,7 +1921,7 @@ begin
   end;
 
   insert into public.workspace_state (
-    workspace_id, owner_id, active_project_id, permissions, fornecedores,
+    workspace_id, owner_id, active_project_id, permissions, fornecedores, classificados,
     read_alert_ids, gestor_profile, gestor_account, gestor_password_hash, app_settings,
     sync_version, updated_by_role
   )
@@ -1923,6 +1931,7 @@ begin
     coalesce(p_workspace_patch->>'activeProjectId', p_initial_obra->>'id'),
     public.safe_jsonb_object(p_workspace_patch->'permissions'),
     public.safe_jsonb_array(p_workspace_patch->'fornecedores'),
+    public.safe_jsonb_array(p_workspace_patch->'classificados'),
     public.safe_jsonb_array(p_workspace_patch->'readAlertIds'),
     public.safe_jsonb_object(p_workspace_patch->'gestorProfile'),
     jsonb_build_object(
@@ -1941,6 +1950,7 @@ begin
     active_project_id = coalesce(excluded.active_project_id, public.workspace_state.active_project_id),
     permissions = case when jsonb_typeof(p_workspace_patch->'permissions') = 'object' then excluded.permissions else public.workspace_state.permissions end,
     fornecedores = case when jsonb_typeof(p_workspace_patch->'fornecedores') = 'array' then excluded.fornecedores else public.workspace_state.fornecedores end,
+    classificados = case when jsonb_typeof(p_workspace_patch->'classificados') = 'array' then excluded.classificados else public.workspace_state.classificados end,
     read_alert_ids = case when jsonb_typeof(p_workspace_patch->'readAlertIds') = 'array' then excluded.read_alert_ids else public.workspace_state.read_alert_ids end,
     gestor_profile = case when jsonb_typeof(p_workspace_patch->'gestorProfile') = 'object' then excluded.gestor_profile else public.workspace_state.gestor_profile end,
     gestor_account = excluded.gestor_account,
@@ -2296,6 +2306,16 @@ begin
 
   if v_actor.role <> 'gestor' then
     v_can_forn := v_ws_found and public.safe_boolean(v_ws_perms->v_actor.role->>'gerenciarFornecedores', false);
+    if v_actor.role = 'visitante' and jsonb_typeof(p_payload->'classificados') = 'array' then
+      update public.workspace_state
+      set
+        classificados = p_payload->'classificados',
+        sync_version = sync_version + 1,
+        updated_by_role = v_actor.role
+      where workspace_id = v_actor.workspace_id;
+      v_ver := public.maisobra_emit_sync_event(v_actor.workspace_id, null, 'workspace', v_actor.role);
+      return jsonb_build_object('ok', true, 'sync_version', v_ver);
+    end if;
     if v_can_forn and jsonb_typeof(p_payload->'fornecedores') = 'array' then
       update public.workspace_state
       set
@@ -2327,7 +2347,7 @@ begin
   end;
 
   insert into public.workspace_state (
-    workspace_id, owner_id, active_project_id, permissions, fornecedores,
+    workspace_id, owner_id, active_project_id, permissions, fornecedores, classificados,
     read_alert_ids, gestor_profile, gestor_account, gestor_password_hash, app_settings,
     sync_version, updated_by_role
   )
@@ -2337,6 +2357,7 @@ begin
     p_payload->>'activeProjectId',
     public.safe_jsonb_object(p_payload->'permissions'),
     public.safe_jsonb_array(p_payload->'fornecedores'),
+    public.safe_jsonb_array(p_payload->'classificados'),
     public.safe_jsonb_array(p_payload->'readAlertIds'),
     public.safe_jsonb_object(p_payload->'gestorProfile'),
     v_sanitized_g_acc,
@@ -2350,6 +2371,7 @@ begin
     active_project_id = coalesce(excluded.active_project_id, public.workspace_state.active_project_id),
     permissions = case when jsonb_typeof(p_payload->'permissions') = 'object' then excluded.permissions else public.workspace_state.permissions end,
     fornecedores = case when jsonb_typeof(p_payload->'fornecedores') = 'array' then excluded.fornecedores else public.workspace_state.fornecedores end,
+    classificados = case when jsonb_typeof(p_payload->'classificados') = 'array' then excluded.classificados else public.workspace_state.classificados end,
     read_alert_ids = case when jsonb_typeof(p_payload->'readAlertIds') = 'array' then excluded.read_alert_ids else public.workspace_state.read_alert_ids end,
     gestor_profile = case when jsonb_typeof(p_payload->'gestorProfile') = 'object' then excluded.gestor_profile else public.workspace_state.gestor_profile end,
     gestor_account = v_sanitized_g_acc,
@@ -2500,6 +2522,9 @@ begin
     if (not v_partial or 'projectProfiles' = any(p_changed_keys)) and jsonb_typeof(v_clean_obra->'projectProfiles'->'visitante') = 'object' then
       v_merged := jsonb_set(v_merged, '{projectProfiles,visitante}', v_clean_obra->'projectProfiles'->'visitante', true);
     end if;
+    if (not v_partial or 'suporteMensagens' = any(p_changed_keys)) and jsonb_typeof(v_clean_obra->'suporteMensagens') = 'array' then
+      v_merged := jsonb_set(v_merged, '{suporteMensagens}', v_clean_obra->'suporteMensagens', true);
+    end if;
   else
     -- Construtor / Cliente respeitam RolePermissions e trava de Diário de Obra (apenasGestorEditaDiario)
     v_perms := public.safe_jsonb_object(v_ws_perms->v_actor.role);
@@ -2591,6 +2616,10 @@ begin
     -- Atualiza apenas o próprio perfil do papel logado
     if (not v_partial or 'projectProfiles' = any(p_changed_keys)) and jsonb_typeof(v_clean_obra->'projectProfiles'->v_actor.role) = 'object' then
       v_merged := jsonb_set(v_merged, array['projectProfiles', v_actor.role], v_clean_obra->'projectProfiles'->v_actor.role, true);
+    end if;
+    -- Permite envio de mensagens no chat de suporte ao Gestor
+    if (not v_partial or 'suporteMensagens' = any(p_changed_keys)) and jsonb_typeof(v_clean_obra->'suporteMensagens') = 'array' then
+      v_merged := jsonb_set(v_merged, '{suporteMensagens}', v_clean_obra->'suporteMensagens', true);
     end if;
 
     -- Construtor pode atualizar metadados básicos da obra e preferências de relatório/push

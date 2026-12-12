@@ -446,7 +446,7 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
   const summaryWhatsAppMessage = `Resumo da Obra: *${project.nome}*
 Avanço Físico: ${formatNumber(metrics.avancoFisico, 1)}%
 Metragem do Imóvel: ${formatNumber(metragemImovel)} m²${canSeeFinance && valorPorM2Acabado > 0 ? ` · Valor m² acabado: ${formatCurrency(valorPorM2Acabado)}/m²` : ''}${canSeeFinance && valorM2MoContrato > 0 ? ` · M.O. contrato: ${formatCurrency(valorM2MoContrato)}/m²` : ''}
-${canSeeFinance ? `Valor Total Previsto: ${formatCurrency(valorTotalPrevistoImovel)}${totalPrejuizo > 0 ? ` · Prejuízo: ${formatCurrency(totalPrejuizo)}` : ''} · Custo Total da Obra: ${formatCurrency(custoTotalDaObra)} · Custo Total Efetivo: ${formatCurrency(custoTotalEfetivo)} · Valores Pagos: ${formatCurrency(metrics.totalPago)} · Restante para Término: ${formatCurrency(metrics.valorRestanteObra)}\n` : ''}Etapas cadastradas: ${project.etapas.length} · Fotos registradas: ${project.fotos.length}
+${canSeeFinance ? `Valor Total Previsto: ${formatCurrency(valorTotalPrevistoImovel)}${totalPrejuizo > 0 ? ` · Prejuízo (no Previsto): ${formatCurrency(totalPrejuizo)}` : ''}${propMetrics.excedenteValorPrevisto > 0 ? ` · Excedente: +${formatCurrency(propMetrics.excedenteValorPrevisto)}` : ''} · Custo Total da Obra: ${formatCurrency(custoTotalDaObra)} · Custo Total Efetivo: ${formatCurrency(custoTotalEfetivo)} · Valores Pagos: ${formatCurrency(metrics.totalPago)} · Restante para Término: ${formatCurrency(metrics.valorRestanteObra)}\n` : ''}Etapas cadastradas: ${project.etapas.length} · Fotos registradas: ${project.fotos.length}
 Atualizado em ${formatDateBR(new Date().toISOString())}`;
 
   const needsInitialSetup =
@@ -1243,9 +1243,15 @@ Atualizado em ${formatDateBR(new Date().toISOString())}`;
                 </div>
 
                 {previewValues.prejuizoTotal > 0 && (
-                  <p className="text-[10px] text-red-700 tabular-nums">
-                    + Imposto/Perdas ({formatCurrency(previewValues.prejuizoTotal)}) = {formatCurrency(previewValues.custoTotal)}
-                  </p>
+                  previewValues.excedenteValorPrevisto > 0 ? (
+                    <p className="text-[10px] font-semibold text-red-700 tabular-nums">
+                      Prejuízo ({formatCurrency(previewValues.prejuizoTotal)}) ultrapassou o Previsto · Excedente: +{formatCurrency(previewValues.excedenteValorPrevisto)}
+                    </p>
+                  ) : (
+                    <p className="text-[10px] text-slate-600 tabular-nums">
+                      Prejuízo ({formatCurrency(previewValues.prejuizoTotal)}) calculado dentro do Previsto
+                    </p>
+                  )
                 )}
               </div>
             ) : (
@@ -1311,8 +1317,12 @@ Atualizado em ${formatDateBR(new Date().toISOString())}`;
                 </div>
                 {prejuizoPerdasTotal > 0 && (
                   <div className="flex items-center justify-between gap-2">
-                    <span>Perdas / Retrabalhos:</span>
-                    <span className="font-medium text-red-700">
+                    <span>Perdas / Retrabalhos (no Previsto):</span>
+                    <span
+                      className={`font-medium ${
+                        previewValues.excedenteValorPrevisto > 0 ? 'text-red-700' : 'text-slate-700'
+                      }`}
+                    >
                       {formatCurrency(prejuizoPerdasTotal)}
                     </span>
                   </div>
@@ -1326,9 +1336,15 @@ Atualizado em ${formatDateBR(new Date().toISOString())}`;
                   </div>
                 )}
                 <div className="flex items-center justify-between gap-2">
-                  <span>Imposto/INSS (+):</span>
+                  <span>Imposto/INSS (no Previsto):</span>
                   {canEditStages ? (
-                    <div className="flex items-center rounded border border-slate-200 bg-slate-50 px-2 py-0.5 focus-within:border-blue-600 focus-within:bg-white max-w-[140px]">
+                    <div
+                      className={`flex items-center rounded border px-2 py-0.5 focus-within:bg-white max-w-[140px] ${
+                        previewValues.excedenteValorPrevisto > 0
+                          ? 'border-red-300 bg-red-50 focus-within:border-red-600'
+                          : 'border-slate-200 bg-slate-50 focus-within:border-blue-600'
+                      }`}
+                    >
                       <span className="mr-1 font-mono text-[11px] text-slate-500">R$</span>
                       <input
                         type="text"
@@ -1353,20 +1369,43 @@ Atualizado em ${formatDateBR(new Date().toISOString())}`;
                             e.currentTarget.blur();
                           }
                         }}
-                        className="w-full min-w-0 bg-transparent text-right font-mono text-xs font-semibold text-red-700 tabular-nums focus:outline-none"
+                        className={`w-full min-w-0 bg-transparent text-right font-mono text-xs font-semibold tabular-nums focus:outline-none ${
+                          previewValues.excedenteValorPrevisto > 0 ? 'text-red-700' : 'text-slate-800'
+                        }`}
                       />
                     </div>
                   ) : (
-                    <span className="font-medium text-red-700">
+                    <span
+                      className={`font-medium ${
+                        previewValues.excedenteValorPrevisto > 0 ? 'text-red-700' : 'text-slate-700'
+                      }`}
+                    >
                       {formatCurrency(custosAdicionais)}
                     </span>
                   )}
                 </div>
 
+                {previewValues.excedenteValorPrevisto > 0 && (
+                  <div className="flex items-center justify-between gap-2 rounded-md border border-red-200 bg-red-50 px-2 py-1 text-red-700">
+                    <span className="font-semibold">Excedente acima do Previsto:</span>
+                    <span className="font-mono font-bold tabular-nums">
+                      +{formatCurrency(previewValues.excedenteValorPrevisto)}
+                    </span>
+                  </div>
+                )}
+
                 <div className="border-t border-slate-100 pt-1.5 space-y-1">
                   <div className="flex items-center justify-between gap-2">
-                    <span>Custo Total (Previsto + Imposto/Perdas):</span>
-                    <span className="font-semibold text-slate-900">
+                    <span>
+                      {previewValues.excedenteValorPrevisto > 0
+                        ? 'Custo Total (Previsto + Excedente):'
+                        : 'Custo Total da Obra (no Previsto):'}
+                    </span>
+                    <span
+                      className={`font-semibold ${
+                        previewValues.excedenteValorPrevisto > 0 ? 'text-red-700' : 'text-slate-900'
+                      }`}
+                    >
                       {formatCurrency(previewValues.custoTotal)}
                     </span>
                   </div>
@@ -1389,7 +1428,7 @@ Atualizado em ${formatDateBR(new Date().toISOString())}`;
                     </span>
                   </div>
                   <p className="text-[10px] text-slate-400">
-                    Previsto − (M.O. + Mat. + Perdas{finSummary.orcamentosAprovadosTotal > 0 ? ' + Orç. aprov.' : ''})
+                    Previsto − (M.O. + Mat. + Prejuízo{finSummary.orcamentosAprovadosTotal > 0 ? ' + Orç. aprov.' : ''})
                   </p>
                   {finSummary.outrosCustosObra > 0 && (
                     <p className="text-[10px] text-slate-400">
@@ -1454,21 +1493,58 @@ Atualizado em ${formatDateBR(new Date().toISOString())}`;
                 <Package className="h-4 w-4" />
               </span>
             </div>
-            <p className="mt-2 font-mono text-2xl sm:text-[28px] font-bold tracking-tight text-slate-900 tabular-nums">
-              {formatCurrency(metrics.totalPerdas)}
-            </p>
-            <p className="mt-3 text-xs text-slate-600 tabular-nums">
-              {project.perdas.length} ocorrências · Estoque:{' '}
-              <span className="font-bold text-slate-900">{formatCurrency(metrics.valorEstoque)}</span>
-            </p>
+
+            <div className="mt-3 space-y-2.5">
+              {/* Bloco Separado 1: Perdas */}
+              <div className="rounded-xl border border-amber-200 bg-amber-50/60 px-3 py-2.5">
+                <div className="flex items-center justify-between gap-2">
+                  <span className="text-[11px] font-bold uppercase tracking-wide text-amber-800">
+                    Perdas &amp; Retrabalhos
+                  </span>
+                  <span className="font-mono text-[11px] font-semibold text-amber-800 tabular-nums">
+                    {project.perdas.length}{' '}
+                    {project.perdas.length === 1 ? 'ocorrência' : 'ocorrências'}
+                  </span>
+                </div>
+                <p className="mt-1 font-mono text-xl font-bold tracking-tight text-slate-900 tabular-nums">
+                  {formatCurrency(metrics.totalPerdas)}
+                </p>
+              </div>
+
+              {/* Bloco Separado 2: Estoque */}
+              <div className="rounded-xl border border-blue-200 bg-blue-50/60 px-3 py-2.5">
+                <div className="flex items-center justify-between gap-2">
+                  <span className="text-[11px] font-bold uppercase tracking-wide text-blue-800">
+                    Estoque em Obra
+                  </span>
+                  <span className="font-mono text-[11px] font-semibold text-blue-800 tabular-nums">
+                    {project.estoque.length}{' '}
+                    {project.estoque.length === 1 ? 'item' : 'itens'}
+                  </span>
+                </div>
+                <p className="mt-1 font-mono text-xl font-bold tracking-tight text-slate-900 tabular-nums">
+                  {formatCurrency(metrics.valorEstoque)}
+                </p>
+              </div>
+            </div>
           </div>
-          <button
-            type="button"
-            onClick={() => onNavigate('perdas')}
-            className="mt-2.5 inline-flex items-center gap-1 text-xs font-semibold text-blue-700 hover:text-blue-800"
-          >
-            Analisar perdas e retrabalhos <ArrowUpRight className="h-3.5 w-3.5" />
-          </button>
+
+          <div className="mt-3 flex flex-wrap items-center justify-between gap-2 border-t border-slate-100 pt-2.5">
+            <button
+              type="button"
+              onClick={() => onNavigate('perdas')}
+              className="inline-flex items-center gap-1 text-xs font-semibold text-blue-700 hover:text-blue-800"
+            >
+              Analisar perdas <ArrowUpRight className="h-3.5 w-3.5" />
+            </button>
+            <button
+              type="button"
+              onClick={() => onNavigate('estoque')}
+              className="inline-flex items-center gap-1 text-xs font-semibold text-blue-700 hover:text-blue-800"
+            >
+              Ver estoque <ArrowUpRight className="h-3.5 w-3.5" />
+            </button>
+          </div>
         </div>
       </section>
 

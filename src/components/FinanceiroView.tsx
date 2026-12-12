@@ -385,9 +385,16 @@ export const FinanceiroView: React.FC<FinanceiroViewProps> = ({
           </p>
           <p className="mt-1.5 text-[11px] text-slate-500 tabular-nums">
             Previsto: <strong className="text-slate-700">{formatCurrency(finSummary.custoTotalPrevisto)}</strong>
-            {finSummary.totalPrejuizo > 0
-              ? ` + Prejuízo: ${formatCurrency(finSummary.totalPrejuizo)}`
-              : ' (+ Prejuízo R$ 0,00)'}
+            {finSummary.excedenteValorPrevisto > 0 ? (
+              <span className="font-semibold text-red-700">
+                {' '}
+                + Excedente: {formatCurrency(finSummary.excedenteValorPrevisto)}
+              </span>
+            ) : finSummary.totalPrejuizo > 0 ? (
+              ` (Prejuízo ${formatCurrency(finSummary.totalPrejuizo)} incluso)`
+            ) : (
+              ' (Prejuízo R$ 0,00)'
+            )}
           </p>
           <p className="mt-1.5 text-xs text-slate-500 tabular-nums">
             Custo Total Efetivo (MO+Mat+Prej):{' '}
@@ -471,7 +478,7 @@ export const FinanceiroView: React.FC<FinanceiroViewProps> = ({
             {formatCurrency(finSummary.valorRestanteObra)}
           </p>
           <p className="mt-2 text-xs text-slate-500 tabular-nums">
-            Previsto ({formatCurrency(finSummary.custoTotalPrevisto)}) − (M.O. + Mat. + Perdas
+            Previsto ({formatCurrency(finSummary.custoTotalPrevisto)}) − (M.O. + Mat. + Prejuízo
             {finSummary.orcamentosAprovadosTotal > 0
               ? ` + Orç. aprov. ${formatCompactBRL(finSummary.orcamentosAprovadosTotal)}`
               : ''}
@@ -599,7 +606,7 @@ export const FinanceiroView: React.FC<FinanceiroViewProps> = ({
                 Calculadora Financeira — Metragem do Imóvel &amp; Custo Total Efetivo
               </h2>
               <p className="text-xs text-slate-500">
-                Outros custos estão inclusos no Valor Total Previsto; apenas Prejuízo adiciona ao Valor Total da Obra. Custo Total Efetivo = Mão de Obra + Materiais + Prejuízo de todas as etapas.
+                O cálculo do Prejuízo (Perdas + Imposto/INSS) é feito dentro do Valor Total Previsto; caso ultrapasse o Valor Previsto, o excedente é apontado em vermelho. Custo Total Efetivo = Mão de Obra + Materiais + Prejuízo de todas as etapas.
               </p>
             </div>
           </div>
@@ -714,14 +721,38 @@ export const FinanceiroView: React.FC<FinanceiroViewProps> = ({
             </p>
           </div>
 
-          {/* 3. Imposto/INSS + Perdas (único que adiciona ao Valor Total) */}
-          <div className="rounded-xl border border-red-200 bg-red-50 p-3.5">
-            <div className="flex items-center justify-between gap-1 text-[11px] font-semibold text-red-800">
-              <span>Imposto/INSS (+)</span>
-              <span className="font-mono text-[10px] text-red-700">Soma ao Total</span>
+          {/* 3. Imposto/INSS + Perdas (calculado dentro do Valor Total Previsto) */}
+          <div
+            className={`rounded-xl border p-3.5 ${
+              calcPreview.excedenteValorPrevisto > 0
+                ? 'border-red-300 bg-red-50'
+                : 'border-slate-200 bg-slate-50'
+            }`}
+          >
+            <div
+              className={`flex items-center justify-between gap-1 text-[11px] font-semibold ${
+                calcPreview.excedenteValorPrevisto > 0 ? 'text-red-800' : 'text-slate-700'
+              }`}
+            >
+              <span>Imposto/INSS (Prejuízo)</span>
+              <span
+                className={`font-mono text-[10px] ${
+                  calcPreview.excedenteValorPrevisto > 0 ? 'font-bold text-red-700' : 'text-slate-500'
+                }`}
+              >
+                {calcPreview.excedenteValorPrevisto > 0
+                  ? `Excedente: +${formatCompactBRL(calcPreview.excedenteValorPrevisto)}`
+                  : 'No Previsto'}
+              </span>
             </div>
             {canEditCalc ? (
-              <div className="mt-2 flex items-center rounded-lg border border-red-200 bg-white px-2.5 py-1.5 focus-within:border-red-600">
+              <div
+                className={`mt-2 flex items-center rounded-lg border bg-white px-2.5 py-1.5 ${
+                  calcPreview.excedenteValorPrevisto > 0
+                    ? 'border-red-300 focus-within:border-red-600'
+                    : 'border-slate-200 focus-within:border-blue-600'
+                }`}
+              >
                 <span className="mr-1.5 shrink-0 font-mono text-xs font-medium text-slate-500">
                   R$
                 </span>
@@ -748,18 +779,37 @@ export const FinanceiroView: React.FC<FinanceiroViewProps> = ({
                       e.currentTarget.blur();
                     }
                   }}
-                  className="w-full min-w-0 bg-transparent font-mono text-lg font-semibold text-red-700 tabular-nums focus:outline-none"
+                  className={`w-full min-w-0 bg-transparent font-mono text-lg font-semibold tabular-nums focus:outline-none ${
+                    calcPreview.excedenteValorPrevisto > 0 ? 'text-red-700' : 'text-slate-900'
+                  }`}
                 />
-                <Edit3 className="ml-1.5 h-3.5 w-3.5 shrink-0 text-red-400" />
+                <Edit3
+                  className={`ml-1.5 h-3.5 w-3.5 shrink-0 ${
+                    calcPreview.excedenteValorPrevisto > 0 ? 'text-red-400' : 'text-slate-400'
+                  }`}
+                />
               </div>
             ) : (
-              <p className="mt-2 font-mono text-lg font-semibold text-red-700 tabular-nums">
+              <p
+                className={`mt-2 font-mono text-lg font-semibold tabular-nums ${
+                  calcPreview.excedenteValorPrevisto > 0 ? 'text-red-700' : 'text-slate-900'
+                }`}
+              >
                 {formatCurrency(propMetrics.custosAdicionais)}
               </p>
             )}
-            <p className="mt-1.5 text-[11px] text-red-800 tabular-nums">
+            <p
+              className={`mt-1.5 text-[11px] tabular-nums ${
+                calcPreview.excedenteValorPrevisto > 0 ? 'text-red-800 font-semibold' : 'text-slate-600'
+              }`}
+            >
               Perdas ({formatCompactBRL(finSummary.prejuizoPerdasTotal)}) + Imp./INSS ={' '}
               <strong>{formatCurrency(calcPreview.prejuizoTotal)}</strong>
+              {calcPreview.excedenteValorPrevisto > 0 && (
+                <span className="block text-red-700">
+                  Excedente acima do Previsto: +{formatCurrency(calcPreview.excedenteValorPrevisto)}
+                </span>
+              )}
             </p>
           </div>
 
@@ -882,11 +932,23 @@ export const FinanceiroView: React.FC<FinanceiroViewProps> = ({
           </div>
 
           <div className="mt-3 grid grid-cols-1 gap-3 sm:grid-cols-2 xl:grid-cols-4">
-            <div className="rounded-lg border border-blue-200 bg-white p-3">
-              <span className="text-[11px] font-medium text-blue-800">
+            <div
+              className={`rounded-lg border bg-white p-3 ${
+                calcPreview.excedenteValorPrevisto > 0 ? 'border-red-300' : 'border-blue-200'
+              }`}
+            >
+              <span
+                className={`text-[11px] font-medium ${
+                  calcPreview.excedenteValorPrevisto > 0 ? 'text-red-800' : 'text-blue-800'
+                }`}
+              >
                 Custo Total Efetivo (MO + Mat. + Prejuízo)
               </span>
-              <p className="mt-1 font-mono text-base font-bold text-slate-900 tabular-nums">
+              <p
+                className={`mt-1 font-mono text-base font-bold tabular-nums ${
+                  calcPreview.excedenteValorPrevisto > 0 ? 'text-red-700' : 'text-slate-900'
+                }`}
+              >
                 {formatCurrency(calcPreview.custoTotalEfetivo)}
               </p>
               <p className="mt-0.5 font-mono text-[11px] text-slate-500 tabular-nums">
@@ -897,15 +959,37 @@ export const FinanceiroView: React.FC<FinanceiroViewProps> = ({
                   ? ` · ${formatCurrency(calcPreview.custoTotalEfetivoPorM2)}/m²`
                   : ''}
               </p>
+              {calcPreview.excedenteValorPrevisto > 0 && (
+                <p className="mt-0.5 font-mono text-[11px] font-bold text-red-700 tabular-nums">
+                  Excedente acima do Previsto: +{formatCurrency(calcPreview.excedenteValorPrevisto)}
+                </p>
+              )}
             </div>
 
             <div className="rounded-lg border border-slate-200 bg-white p-3">
-              <span className="text-[11px] text-slate-500">Custo Total (Previsto + Imp./Perdas)</span>
-              <p className="mt-1 font-mono text-base font-bold text-slate-900 tabular-nums">
+              <span className="text-[11px] text-slate-500">
+                {calcPreview.excedenteValorPrevisto > 0
+                  ? 'Custo Total (Previsto + Excedente)'
+                  : 'Custo Total da Obra (Prejuízo no Previsto)'}
+              </span>
+              <p
+                className={`mt-1 font-mono text-base font-bold tabular-nums ${
+                  calcPreview.excedenteValorPrevisto > 0 ? 'text-red-700' : 'text-slate-900'
+                }`}
+              >
                 {formatCurrency(calcPreview.custoTotal)}
               </p>
               <p className="mt-0.5 font-mono text-[11px] text-slate-500 tabular-nums">
-                {formatCurrency(calcPreview.total)} + {formatCurrency(calcPreview.prejuizoTotal)}
+                {calcPreview.excedenteValorPrevisto > 0 ? (
+                  <>
+                    {formatCurrency(calcPreview.total)} +{' '}
+                    <span className="font-semibold text-red-700">
+                      {formatCurrency(calcPreview.excedenteValorPrevisto)}
+                    </span>
+                  </>
+                ) : (
+                  `Prejuízo ${formatCompactBRL(calcPreview.prejuizoTotal)} dentro do Previsto`
+                )}
                 {calcPreview.area > 0 ? ` · ${formatCurrency(calcPreview.custoTotalPorM2)}/m²` : ''}
               </p>
             </div>

@@ -1386,9 +1386,21 @@ export const ResumoView: React.FC<ResumoViewProps> = ({
                 </div>
                 {costSummary.totalPrejuizo > 0 && (
                   <div className="flex items-center justify-between px-4 py-2.5">
-                    <dt className="text-slate-600">Prejuízo (adiciona ao total)</dt>
-                    <dd className="font-mono font-semibold text-red-700 tabular-nums">
-                      +{formatCurrency(costSummary.totalPrejuizo)}
+                    <dt className="text-slate-600">Prejuízo (calculado no Previsto)</dt>
+                    <dd
+                      className={`font-mono font-semibold tabular-nums ${
+                        costSummary.excedenteValorPrevisto > 0 ? 'text-red-700' : 'text-slate-900'
+                      }`}
+                    >
+                      {formatCurrency(costSummary.totalPrejuizo)}
+                    </dd>
+                  </div>
+                )}
+                {costSummary.excedenteValorPrevisto > 0 && (
+                  <div className="flex items-center justify-between bg-red-50 px-4 py-2.5">
+                    <dt className="font-semibold text-red-800">Excedente acima do Valor Previsto</dt>
+                    <dd className="font-mono font-bold text-red-700 tabular-nums">
+                      +{formatCurrency(costSummary.excedenteValorPrevisto)}
                     </dd>
                   </div>
                 )}

@@ -1,5 +1,7 @@
 import React, { useMemo, useState } from 'react';
 import {
+  ArrowRight,
+  Boxes,
   Calendar as CalendarIcon,
   Check,
   ChevronLeft,
@@ -10,6 +12,8 @@ import {
   List,
   Lock,
   MessageCircle,
+  Package,
+  PackageMinus,
   Pencil,
   Plus,
   Search,
@@ -33,7 +37,7 @@ import {
   UnitMeasure,
   UserRole,
 } from '../types';
-import { formatDateBR, formatNumber, todayISO } from '../utils/format';
+import { formatCurrency, formatDateBR, formatNumber, todayISO } from '../utils/format';
 import { NavSignal } from '../utils/navTopics';
 
 interface DiarioViewProps {
@@ -41,6 +45,7 @@ interface DiarioViewProps {
   activeRole: UserRole;
   canRegister: boolean;
   canManageEquipe?: boolean;
+  canConsumeEstoque?: boolean;
   navSignal?: NavSignal | null;
   onTopicSync?: (topicId: string) => void;
   onAddDiario: (entry: Omit<DiarioEntry, 'id'>) => void;
@@ -57,9 +62,40 @@ interface DiarioViewProps {
     item: Omit<DiarioFaltaManual, 'id' | 'criadoEm' | 'criadoPor'>
   ) => void;
   onDeleteDiarioFaltaManual: (id: string) => void;
+  onConsumeEstoque?: (
+    itemId: string,
+    tipo: 'entrada' | 'saida',
+    quantidade: number,
+    etapaId: string,
+    observacao: string,
+    dataISO?: string
+  ) => void;
+  onDeleteEstoqueMovimento?: (itemId: string, movimentoId: string) => void;
+  onNavigateToEstoque?: () => void;
   onToggleGestorOnlyEdit: (enabled: boolean) => void;
   onOpenWhatsApp: (message: string) => void;
   onRequestSignature: (doc: Omit<DocumentoAssinatura, 'id'>) => void;
+}
+
+interface DayStockConsumption {
+  movimentoId: string;
+  itemId: string;
+  material: string;
+  unidade: UnitMeasure;
+  quantidade: number;
+  etapaId: string;
+  observacao: string;
+  custoUnitario: number;
+}
+
+interface StagedStockConsumption {
+  tempId: string;
+  itemId: string;
+  material: string;
+  unidade: UnitMeasure;
+  quantidade: number;
+  etapaId: string;
+  observacao: string;
 }
 
 type DayAbsenceItem =
@@ -110,6 +146,7 @@ export const DiarioView: React.FC<DiarioViewProps> = ({
   activeRole,
   canRegister,
   canManageEquipe = false,
+  canConsumeEstoque = false,
   navSignal,
   onTopicSync,
   onAddDiario,
@@ -120,6 +157,9 @@ export const DiarioView: React.FC<DiarioViewProps> = ({
   onDeleteColaboradorFalta,
   onAddDiarioFaltaManual,
   onDeleteDiarioFaltaManual,
+  onConsumeEstoque,
+  onDeleteEstoqueMovimento,
+  onNavigateToEstoque,
   onToggleGestorOnlyEdit,
   onOpenWhatsApp,
   onRequestSignature,
@@ -135,6 +175,22 @@ export const DiarioView: React.FC<DiarioViewProps> = ({
 
   const colaboradores = project.colaboradores ?? [];
   const faltasManuaisDiario = project.faltasManuaisDiario ?? [];
+  const estoqueItens = project.estoque ?? [];
+
+  // Daily stock consumption modal state
+  const [stockModalDate, setStockModalDate] = useState<string | null>(null);
+  const [stockFormItemId, setStockFormItemId] = useState('');
+  const [stockFormQty, setStockFormQty] = useState('');
+  const [stockFormEtapaId, setStockFormEtapaId] = useState('');
+  const [stockFormObs, setStockFormObs] = useState('');
+  const [stockFormError, setStockFormError] = useState<string | null>(null);
+
+  // RDO Modal staged stock consumptions
+  const [modalStockExpanded, setModalStockExpanded] = useState(false);
+  const [modalStockItemId, setModalStockItemId] = useState('');
+  const [modalStockQty, setModalStockQty] = useState('');
+  const [modalStockObs, setModalStockObs] = useState('');
+  const [modalStockDrafts, setModalStockDrafts] = useState<StagedStockConsumption[]>([]);
 
   // Daily absence pointing state (Selected Day Panel)
   const [faltaInputMode, setFaltaInputMode] = useState<'cadastrados' | 'manual'>(() =>
@@ -250,6 +306,29 @@ export const DiarioView: React.FC<DiarioViewProps> = ({
     return map;
   }, [colaboradores, faltasManuaisDiario]);
 
+  const stockOutputsByDate = useMemo(() => {
+    const map = new Map<string, DayStockConsumption[]>();
+    estoqueItens.forEach((item) => {
+      (item.movimentos || []).forEach((mov) => {
+        if (mov.tipo !== 'saida') return;
+        const key = mov.data.slice(0, 10);
+        const list = map.get(key) || [];
+        list.push({
+          movimentoId: mov.id,
+          itemId: item.id,
+          material: item.material,
+          unidade: item.unidade,
+          quantidade: mov.quantidade,
+          etapaId: mov.etapaId,
+          observacao: mov.observacao,
+          custoUnitario: item.custoUnitario,
+        });
+        map.set(key, list);
+      });
+    });
+    return map;
+  }, [estoqueItens]);
+
   const calendarCells = useMemo(() => {
     const firstDayWeekday = new Date(currentYear, currentMonth, 1).getDay();
     const daysInMonth = new Date(currentYear, currentMonth + 1, 0).getDate();
@@ -277,9 +356,33 @@ export const DiarioView: React.FC<DiarioViewProps> = ({
     [absencesByDate, selectedDate]
   );
 
+  const selectedDayStockOutputs = useMemo(
+    () => stockOutputsByDate.get(selectedDate) || [],
+    [stockOutputsByDate, selectedDate]
+  );
+
+  const selectedDayStockValue = useMemo(
+    () =>
+      selectedDayStockOutputs.reduce(
+        (acc, row) => acc + row.quantidade * row.custoUnitario,
+        0
+      ),
+    [selectedDayStockOutputs]
+  );
+
   const modalDateAbsences = useMemo(
     () => absencesByDate.get(data.slice(0, 10)) || [],
     [absencesByDate, data]
+  );
+
+  const modalDateStockOutputs = useMemo(
+    () => stockOutputsByDate.get(data.slice(0, 10)) || [],
+    [stockOutputsByDate, data]
+  );
+
+  const stockModalDayOutputs = useMemo(
+    () => (stockModalDate ? stockOutputsByDate.get(stockModalDate) || [] : []),
+    [stockOutputsByDate, stockModalDate]
   );
 
   const alreadyAbsentColabIdsForSelected = useMemo(() => {
@@ -343,6 +446,87 @@ export const DiarioView: React.FC<DiarioViewProps> = ({
     setModalManualNome('');
     setModalManualFuncao('');
     setModalManualDrafts([]);
+    setModalStockExpanded(false);
+    const defaultItem = estoqueItens.find((i) => i.quantidadeAtual > 0) || estoqueItens[0];
+    setModalStockItemId(defaultItem?.id || '');
+    setModalStockQty('');
+    setModalStockObs('');
+    setModalStockDrafts([]);
+  };
+
+  const openStockModalForDate = (targetDate: string, defaultEtapaId = '') => {
+    const cleanDate = targetDate.slice(0, 10);
+    setSelectedDate(cleanDate);
+    setStockModalDate(cleanDate);
+    const defaultItem = estoqueItens.find((i) => i.quantidadeAtual > 0) || estoqueItens[0];
+    setStockFormItemId(defaultItem?.id || '');
+    setStockFormQty('');
+    setStockFormEtapaId(defaultEtapaId);
+    setStockFormObs('');
+    setStockFormError(null);
+  };
+
+  const getAvailableSaldoForItem = (itemId: string) => {
+    const item = estoqueItens.find((i) => i.id === itemId);
+    if (!item) return 0;
+    const stagedForItem = modalStockDrafts
+      .filter((d) => d.itemId === itemId)
+      .reduce((acc, d) => acc + d.quantidade, 0);
+    return Math.max(0, Math.round((item.quantidadeAtual - stagedForItem) * 100) / 100);
+  };
+
+  const handleAddModalStockDraft = () => {
+    const targetItem = estoqueItens.find((i) => i.id === modalStockItemId);
+    const qty = Math.round((Number(modalStockQty) || 0) * 100) / 100;
+    if (!targetItem || qty <= 0) return;
+    const avail = getAvailableSaldoForItem(targetItem.id);
+    if (qty > avail) return;
+    setModalStockDrafts((prev) => [
+      ...prev,
+      {
+        tempId: `stk_${Date.now()}_${Math.random().toString(36).slice(2, 5)}`,
+        itemId: targetItem.id,
+        material: targetItem.material,
+        unidade: targetItem.unidade,
+        quantidade: qty,
+        etapaId,
+        observacao: modalStockObs.trim() || 'Consumo apontado no Diário de Obra',
+      },
+    ]);
+    setModalStockQty('');
+    setModalStockObs('');
+  };
+
+  const handleSubmitStockModal = (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!canConsumeEstoque || !onConsumeEstoque || !stockModalDate) return;
+    const targetItem = estoqueItens.find((i) => i.id === stockFormItemId);
+    if (!targetItem) {
+      setStockFormError('Selecione um material cadastrado no estoque.');
+      return;
+    }
+    const qty = Math.round((Number(stockFormQty) || 0) * 100) / 100;
+    if (qty <= 0) {
+      setStockFormError('Informe uma quantidade consumida maior que zero.');
+      return;
+    }
+    if (qty > targetItem.quantidadeAtual) {
+      setStockFormError(
+        `Quantidade excede o saldo atual (${formatNumber(targetItem.quantidadeAtual)} ${targetItem.unidade}).`
+      );
+      return;
+    }
+    onConsumeEstoque(
+      targetItem.id,
+      'saida',
+      qty,
+      stockFormEtapaId,
+      stockFormObs.trim() || `Consumo no Diário (${formatDateBR(stockModalDate)})`,
+      stockModalDate
+    );
+    setStockFormQty('');
+    setStockFormObs('');
+    setStockFormError(null);
   };
 
   const openModalForDate = (targetDate: string) => {
@@ -386,7 +570,13 @@ export const DiarioView: React.FC<DiarioViewProps> = ({
     setSelectedColabIds([]);
     const existing = entriesByDate.get(iso) || [];
     const existingAbs = absencesByDate.get(iso) || [];
-    if (existing.length === 0 && existingAbs.length === 0 && canRegister) {
+    const existingStock = stockOutputsByDate.get(iso) || [];
+    if (
+      existing.length === 0 &&
+      existingAbs.length === 0 &&
+      existingStock.length === 0 &&
+      canRegister
+    ) {
       openModalForDate(iso);
     }
   };
@@ -575,6 +765,34 @@ export const DiarioView: React.FC<DiarioViewProps> = ({
       });
     }
 
+    // Commit staged stock consumptions for this RDO date
+    if (canConsumeEstoque && onConsumeEstoque) {
+      const stockToSave = [...modalStockDrafts];
+      const typedQty = Math.round((Number(modalStockQty) || 0) * 100) / 100;
+      const typedItem = estoqueItens.find((i) => i.id === modalStockItemId);
+      if (typedItem && typedQty > 0 && typedQty <= getAvailableSaldoForItem(typedItem.id)) {
+        stockToSave.push({
+          tempId: 'inline_stock',
+          itemId: typedItem.id,
+          material: typedItem.material,
+          unidade: typedItem.unidade,
+          quantidade: typedQty,
+          etapaId,
+          observacao: modalStockObs.trim() || `Consumo no Diário (${formatDateBR(targetDateISO)})`,
+        });
+      }
+      stockToSave.forEach((s) => {
+        onConsumeEstoque(
+          s.itemId,
+          'saida',
+          s.quantidade,
+          s.etapaId || etapaId,
+          s.observacao,
+          targetDateISO
+        );
+      });
+    }
+
     setSelectedDate(data);
     setEditingEntryId(null);
     setAtividades('');
@@ -596,7 +814,9 @@ export const DiarioView: React.FC<DiarioViewProps> = ({
   const renderEntryCard = (entry: DiarioEntry) => {
     const stageName = getStageName(entry.etapaId);
     const totalEfetivo = entry.efetivoProprio + entry.efetivoTerceiro;
-    const entryAbsences = absencesByDate.get(entry.data.slice(0, 10)) || [];
+    const entryDateISO = entry.data.slice(0, 10);
+    const entryAbsences = absencesByDate.get(entryDateISO) || [];
+    const entryStockConsumptions = stockOutputsByDate.get(entryDateISO) || [];
     const faltasSummaryText =
       entryAbsences.length > 0
         ? `\nFaltas apontadas (${entryAbsences.length}): ${entryAbsences
@@ -608,6 +828,12 @@ export const DiarioView: React.FC<DiarioViewProps> = ({
             )
             .join(', ')}`
         : '';
+    const estoqueSummaryText =
+      entryStockConsumptions.length > 0
+        ? `\nConsumo de Estoque (${entryStockConsumptions.length}): ${entryStockConsumptions
+            .map((s) => `${s.material} (-${formatNumber(s.quantidade)} ${s.unidade})`)
+            .join(', ')}`
+        : '';
 
     const waText = `*Diário de Obra — ${project.nome}*
 Data: ${formatDateBR(entry.data)}
@@ -617,7 +843,7 @@ Efetivo: ${totalEfetivo} colaboradores (${entry.efetivoProprio} próprios, ${ent
 Metragem apontada: ${formatNumber(entry.metragemDia)} ${entry.unidadeDia}
 Atividades: ${entry.atividades}${
       entry.ocorrencias ? `\nOcorrências: ${entry.ocorrencias}` : ''
-    }${faltasSummaryText}`;
+    }${faltasSummaryText}${estoqueSummaryText}`;
 
     return (
       <article
@@ -644,6 +870,17 @@ Atividades: ${entry.atividades}${
           </div>
 
           <div className="flex flex-wrap items-center gap-1.5">
+            {canConsumeEstoque && (
+              <button
+                type="button"
+                onClick={() => openStockModalForDate(entryDateISO, entry.etapaId)}
+                className="inline-flex items-center gap-1 rounded-lg border border-emerald-300 bg-emerald-50 px-2.5 py-1.5 text-[11px] font-semibold text-emerald-900 hover:bg-emerald-100 whitespace-nowrap shrink-0"
+                title="Registrar consumo de material do estoque neste dia"
+              >
+                <PackageMinus className="h-3.5 w-3.5 text-emerald-700" />
+                Consumo de Estoque
+              </button>
+            )}
             <button
               type="button"
               onClick={() => onOpenWhatsApp(waText)}
@@ -754,6 +991,41 @@ Atividades: ${entry.atividades}${
                       <span className="rounded bg-amber-100 px-1 text-[10px] font-semibold text-amber-800">
                         Manual
                       </span>
+                    )}
+                  </span>
+                ))}
+              </div>
+            </div>
+          )}
+          {entryStockConsumptions.length > 0 && (
+            <div className="rounded-lg border border-emerald-200 bg-emerald-50/70 p-2.5">
+              <div className="flex items-center justify-between gap-2">
+                <p className="text-[11px] font-semibold text-emerald-900">
+                  Consumo de estoque neste dia ({entryStockConsumptions.length})
+                </p>
+                {canConsumeEstoque && (
+                  <button
+                    type="button"
+                    onClick={() => openStockModalForDate(entryDateISO, entry.etapaId)}
+                    className="text-[10.5px] font-semibold text-emerald-800 underline hover:text-emerald-950"
+                  >
+                    + Consumir item
+                  </button>
+                )}
+              </div>
+              <div className="mt-1.5 flex flex-wrap gap-1.5">
+                {entryStockConsumptions.map((stk) => (
+                  <span
+                    key={`${stk.itemId}_${stk.movimentoId}`}
+                    className="inline-flex items-center gap-1 rounded-md border border-emerald-200 bg-white px-2 py-0.5 text-[11px] font-medium text-emerald-950"
+                  >
+                    <PackageMinus className="h-3 w-3 text-emerald-700 shrink-0" />
+                    <span className="font-semibold">{stk.material}</span>
+                    <span className="font-mono font-bold text-emerald-800 tabular-nums">
+                      -{formatNumber(stk.quantidade)} {stk.unidade}
+                    </span>
+                    {stk.etapaId && (
+                      <span className="text-slate-500">· {getStageName(stk.etapaId)}</span>
                     )}
                   </span>
                 ))}
@@ -917,6 +1189,7 @@ Atividades: ${entry.atividades}${
 
                 const dayEntries = entriesByDate.get(cell.iso) || [];
                 const dayAbsences = absencesByDate.get(cell.iso) || [];
+                const dayStockOutputs = stockOutputsByDate.get(cell.iso) || [];
                 const isSelected = cell.iso === selectedDate;
                 const isToday = cell.iso === today;
                 const totalDayTeam = dayEntries.reduce(
@@ -968,7 +1241,8 @@ Atividades: ${entry.atividades}${
                           </p>
                         </>
                       ) : (
-                        dayAbsences.length === 0 && (
+                        dayAbsences.length === 0 &&
+                        dayStockOutputs.length === 0 && (
                           <span className="hidden sm:block text-[10px] text-slate-300 group-hover:text-slate-500">
                             + Inserir
                           </span>
@@ -980,6 +1254,12 @@ Atividades: ${entry.atividades}${
                           {dayAbsences.length} {dayAbsences.length === 1 ? 'falta' : 'faltas'}
                         </span>
                       )}
+                      {dayStockOutputs.length > 0 && (
+                        <span className="inline-flex max-w-full items-center gap-0.5 truncate rounded bg-emerald-100 px-1 py-0.5 font-mono text-[9.5px] font-bold text-emerald-900">
+                          <PackageMinus className="h-2.5 w-2.5 shrink-0" />
+                          {dayStockOutputs.length} {dayStockOutputs.length === 1 ? 'est.' : 'est.'}
+                        </span>
+                      )}
                     </div>
                   </button>
                 );
@@ -989,23 +1269,134 @@ Atividades: ${entry.atividades}${
 
           {/* Selected Day Details Panel */}
           <section className="space-y-4 xl:col-span-5">
-            <div className="flex items-center justify-between rounded-xl border border-slate-200 bg-white px-5 py-4">
+            <div className="flex flex-wrap items-center justify-between gap-2.5 rounded-xl border border-slate-200 bg-white px-5 py-4">
               <div>
                 <p className="text-xs text-slate-500">Dia selecionado</p>
                 <h2 className="font-mono text-base font-bold text-slate-900 tabular-nums">
                   {formatDateBR(selectedDate)}
                 </h2>
               </div>
-              {canRegister && (
-                <button
-                  type="button"
-                  onClick={() => openModalForDate(selectedDate)}
-                  className="inline-flex items-center gap-1.5 rounded-lg bg-blue-700 px-3.5 py-2 text-xs font-semibold text-white hover:bg-blue-800 whitespace-nowrap shrink-0"
-                >
-                  <Plus className="h-3.5 w-3.5" />
-                  Adicionar neste dia
-                </button>
-              )}
+              <div className="flex flex-wrap items-center gap-2">
+                {canConsumeEstoque && (
+                  <button
+                    type="button"
+                    onClick={() => openStockModalForDate(selectedDate)}
+                    className="inline-flex items-center gap-1.5 rounded-lg border border-emerald-300 bg-emerald-50 px-3 py-2 text-xs font-semibold text-emerald-900 hover:bg-emerald-100 whitespace-nowrap shrink-0"
+                  >
+                    <PackageMinus className="h-3.5 w-3.5 text-emerald-700" />
+                    Consumo de Estoque
+                  </button>
+                )}
+                {canRegister && (
+                  <button
+                    type="button"
+                    onClick={() => openModalForDate(selectedDate)}
+                    className="inline-flex items-center gap-1.5 rounded-lg bg-blue-700 px-3.5 py-2 text-xs font-semibold text-white hover:bg-blue-800 whitespace-nowrap shrink-0"
+                  >
+                    <Plus className="h-3.5 w-3.5" />
+                    Adicionar neste dia
+                  </button>
+                )}
+              </div>
+            </div>
+
+            {/* Daily Stock Consumption Card for Selected Day */}
+            <div
+              id="sec-diario-estoque"
+              className="rounded-xl border border-slate-200 bg-white overflow-hidden scroll-mt-20"
+            >
+              <div className="flex flex-wrap items-center justify-between gap-2 bg-slate-900 px-4 py-3 text-white">
+                <div className="flex items-center gap-2 min-w-0">
+                  <Boxes className="h-4 w-4 text-emerald-400 shrink-0" />
+                  <div>
+                    <h3 className="text-xs font-bold uppercase tracking-wide text-white">
+                      Consumo de Estoque · {formatDateBR(selectedDate)}
+                    </h3>
+                    <p className="text-[11px] text-slate-300">
+                      Aponte os materiais retirados do estoque neste dia, se utilizados
+                    </p>
+                  </div>
+                </div>
+                <span className="rounded-lg bg-slate-800 px-2.5 py-1 font-mono text-xs font-bold text-emerald-300 tabular-nums shrink-0">
+                  {selectedDayStockOutputs.length}{' '}
+                  {selectedDayStockOutputs.length === 1 ? 'baixa' : 'baixas'}
+                </span>
+              </div>
+
+              <div className="p-4 space-y-3">
+                {selectedDayStockOutputs.length > 0 ? (
+                  <div className="space-y-2">
+                    <div className="flex items-center justify-between text-[11px] font-bold uppercase tracking-wider text-slate-500">
+                      <span>Materiais consumidos neste dia</span>
+                      {selectedDayStockValue > 0 && (
+                        <span className="font-mono text-emerald-800 tabular-nums">
+                          Custo est.: {formatCurrency(selectedDayStockValue)}
+                        </span>
+                      )}
+                    </div>
+                    <div className="space-y-2">
+                      {selectedDayStockOutputs.map((stk) => (
+                        <div
+                          key={`${stk.itemId}_${stk.movimentoId}`}
+                          className="flex items-start justify-between gap-2 rounded-lg border border-emerald-200 bg-emerald-50/50 px-3 py-2"
+                        >
+                          <div className="min-w-0 space-y-0.5">
+                            <div className="flex flex-wrap items-center gap-1.5">
+                              <span className="text-xs font-bold text-slate-900">
+                                {stk.material}
+                              </span>
+                              <span className="rounded bg-emerald-700 px-1.5 py-0.5 font-mono text-[10.5px] font-bold text-white tabular-nums">
+                                -{formatNumber(stk.quantidade)} {stk.unidade}
+                              </span>
+                              {stk.etapaId && (
+                                <span className="rounded bg-blue-100 px-1.5 py-0.5 text-[10px] font-semibold text-blue-800">
+                                  {getStageName(stk.etapaId)}
+                                </span>
+                              )}
+                            </div>
+                            <div className="flex flex-wrap items-center gap-x-2 text-[11px] text-slate-600">
+                              {stk.observacao && <span>{stk.observacao}</span>}
+                              {stk.custoUnitario > 0 && (
+                                <span className="font-mono text-slate-500 tabular-nums">
+                                  ({formatCurrency(stk.quantidade * stk.custoUnitario)})
+                                </span>
+                              )}
+                            </div>
+                          </div>
+
+                          {canEditOrDeleteEntries && onDeleteEstoqueMovimento && (
+                            <button
+                              type="button"
+                              onClick={() =>
+                                onDeleteEstoqueMovimento(stk.itemId, stk.movimentoId)
+                              }
+                              className="rounded-md p-1 text-slate-400 hover:bg-rose-100 hover:text-rose-700 shrink-0"
+                              title="Estornar consumo e devolver ao estoque"
+                            >
+                              <Trash2 className="h-3.5 w-3.5" />
+                            </button>
+                          )}
+                        </div>
+                      ))}
+                    </div>
+                  </div>
+                ) : (
+                  <p className="rounded-lg border border-dashed border-slate-200 bg-slate-50/70 px-3 py-2.5 text-xs text-slate-600">
+                    Nenhum consumo de estoque apontado em {formatDateBR(selectedDate)}.
+                  </p>
+                )}
+
+                {canConsumeEstoque && (
+                  <button
+                    type="button"
+                    onClick={() => openStockModalForDate(selectedDate)}
+                    className="inline-flex w-full min-h-[40px] items-center justify-center gap-1.5 rounded-xl bg-emerald-700 px-3.5 py-2 text-xs font-bold text-white hover:bg-emerald-800 transition-colors"
+                  >
+                    <PackageMinus className="h-4 w-4" />
+                    Registrar Consumo do Estoque neste Dia
+                  </button>
+                )}
+              </div>
             </div>
 
             {/* Daily Absence (Faltas) Field & Registry for Selected Day */}
@@ -1773,6 +2164,146 @@ Atividades: ${entry.atividades}${
                 </div>
               )}
 
+              {/* Optional Stock Consumption Inside RDO Modal */}
+              {canConsumeEstoque && (
+                <div className="rounded-xl border border-emerald-200 bg-emerald-50/40 p-3.5 space-y-3">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <div className="flex items-center gap-2">
+                      <PackageMinus className="h-4 w-4 text-emerald-700 shrink-0" />
+                      <div>
+                        <p className="text-xs font-bold text-slate-900">
+                          Consumo de Estoque neste Dia ({formatDateBR(data)})
+                        </p>
+                        <p className="text-[11px] text-slate-600">
+                          Opcional: aponte materiais retirados do estoque se utilizados neste dia
+                        </p>
+                      </div>
+                    </div>
+                    <button
+                      type="button"
+                      onClick={() => setModalStockExpanded((v) => !v)}
+                      className={`inline-flex items-center gap-1 rounded-lg px-2.5 py-1.5 text-[11px] font-bold transition-colors ${
+                        modalStockExpanded
+                          ? 'bg-slate-900 text-white'
+                          : 'border border-emerald-300 bg-white text-emerald-900 hover:bg-emerald-100'
+                      }`}
+                    >
+                      <PackageMinus className="h-3.5 w-3.5" />
+                      {modalStockExpanded
+                        ? 'Ocultar formulário'
+                        : 'Consumir do Estoque (se utilizado)'}
+                    </button>
+                  </div>
+
+                  {modalDateStockOutputs.length > 0 && (
+                    <div className="flex flex-wrap gap-1.5">
+                      {modalDateStockOutputs.map((stk) => (
+                        <span
+                          key={`${stk.itemId}_${stk.movimentoId}`}
+                          className="inline-flex items-center gap-1 rounded-md border border-emerald-200 bg-white px-2 py-0.5 text-[11px] font-medium text-emerald-950"
+                        >
+                          {stk.material}: -{formatNumber(stk.quantidade)} {stk.unidade}
+                        </span>
+                      ))}
+                    </div>
+                  )}
+
+                  {modalStockExpanded && (
+                    estoqueItens.length === 0 ? (
+                      <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-dashed border-emerald-300 bg-white px-3 py-2.5 text-xs text-slate-600">
+                        <span>Nenhum material cadastrado no estoque ainda.</span>
+                        {onNavigateToEstoque && (
+                          <button
+                            type="button"
+                            onClick={() => {
+                              setModalOpen(false);
+                              onNavigateToEstoque();
+                            }}
+                            className="inline-flex items-center gap-1 font-semibold text-blue-700 hover:underline"
+                          >
+                            Ir para Estoque
+                            <ArrowRight className="h-3.5 w-3.5" />
+                          </button>
+                        )}
+                      </div>
+                    ) : (
+                      <div className="space-y-2.5">
+                        <div className="grid grid-cols-1 gap-2 sm:grid-cols-12">
+                          <select
+                            value={modalStockItemId}
+                            onChange={(e) => setModalStockItemId(e.target.value)}
+                            className="sm:col-span-6 rounded-lg border border-slate-200 bg-white px-2.5 py-1.5 text-xs focus:border-blue-600 focus:outline-none"
+                          >
+                            {estoqueItens.map((item) => (
+                              <option key={item.id} value={item.id}>
+                                {item.material} (Saldo: {formatNumber(getAvailableSaldoForItem(item.id))}{' '}
+                                {item.unidade})
+                              </option>
+                            ))}
+                          </select>
+                          <input
+                            type="number"
+                            step="0.01"
+                            min="0"
+                            max={getAvailableSaldoForItem(modalStockItemId) || undefined}
+                            value={modalStockQty}
+                            onChange={(e) => setModalStockQty(e.target.value)}
+                            placeholder="Qtd usada"
+                            className="sm:col-span-3 rounded-lg border border-slate-200 bg-white px-2.5 py-1.5 font-mono text-xs tabular-nums focus:border-blue-600 focus:outline-none"
+                          />
+                          <button
+                            type="button"
+                            onClick={handleAddModalStockDraft}
+                            disabled={
+                              !modalStockItemId ||
+                              (Number(modalStockQty) || 0) <= 0 ||
+                              (Number(modalStockQty) || 0) >
+                                getAvailableSaldoForItem(modalStockItemId)
+                            }
+                            className="sm:col-span-3 inline-flex items-center justify-center gap-1 rounded-lg bg-emerald-700 px-2.5 py-1.5 text-xs font-semibold text-white hover:bg-emerald-800 disabled:opacity-45"
+                          >
+                            <Plus className="h-3.5 w-3.5" />
+                            Incluir
+                          </button>
+                        </div>
+
+                        <input
+                          type="text"
+                          value={modalStockObs}
+                          onChange={(e) => setModalStockObs(e.target.value)}
+                          placeholder="Observação do uso (ex: Concretagem da laje, reboco...)"
+                          className="w-full rounded-lg border border-slate-200 bg-white px-2.5 py-1.5 text-xs focus:border-blue-600 focus:outline-none"
+                        />
+
+                        {modalStockDrafts.length > 0 && (
+                          <div className="flex flex-wrap gap-1.5">
+                            {modalStockDrafts.map((d) => (
+                              <span
+                                key={d.tempId}
+                                className="inline-flex items-center gap-1 rounded-md border border-emerald-300 bg-white px-2 py-0.5 text-[11px] font-medium text-emerald-950"
+                              >
+                                {d.material}: -{formatNumber(d.quantidade)} {d.unidade}
+                                <button
+                                  type="button"
+                                  onClick={() =>
+                                    setModalStockDrafts((prev) =>
+                                      prev.filter((x) => x.tempId !== d.tempId)
+                                    )
+                                  }
+                                  className="text-emerald-700 hover:text-rose-700"
+                                >
+                                  <X className="h-3 w-3" />
+                                </button>
+                              </span>
+                            ))}
+                          </div>
+                        )}
+                      </div>
+                    )
+                  )}
+                </div>
+              )}
+
               <div className="flex items-center justify-end gap-2 border-t border-slate-200 pt-4">
                 <button
                   type="button"
@@ -1792,6 +2323,255 @@ Atividades: ${entry.atividades}${
                 </button>
               </div>
             </form>
+          </div>
+        </div>
+      )}
+
+      {/* Modal Daily Stock Consumption (Triggered from any Day / Card) */}
+      {stockModalDate && (
+        <div
+          className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/55 p-4"
+          role="dialog"
+          aria-modal="true"
+        >
+          <div className="max-h-[90vh] w-full max-w-lg overflow-y-auto rounded-xl border border-slate-200 bg-white shadow-xl">
+            <div className="flex items-center justify-between border-b border-slate-200 bg-slate-900 px-6 py-4 text-white">
+              <div className="flex items-center gap-2.5">
+                <PackageMinus className="h-5 w-5 text-emerald-400 shrink-0" />
+                <div>
+                  <h3 className="text-base font-bold text-white">
+                    Consumo de Estoque — {formatDateBR(stockModalDate)}
+                  </h3>
+                  <p className="text-xs text-slate-300">
+                    Baixa automática no saldo do estoque da obra neste dia
+                  </p>
+                </div>
+              </div>
+              <button
+                type="button"
+                onClick={() => setStockModalDate(null)}
+                className="rounded-lg p-1.5 text-slate-400 hover:bg-slate-800 hover:text-white"
+              >
+                <X className="h-4 w-4" />
+              </button>
+            </div>
+
+            <div className="p-6 space-y-5">
+              {stockModalDayOutputs.length > 0 && (
+                <div className="space-y-2">
+                  <p className="text-[11px] font-bold uppercase tracking-wider text-slate-500">
+                    Consumos já registrados em {formatDateBR(stockModalDate)}
+                  </p>
+                  <div className="space-y-2">
+                    {stockModalDayOutputs.map((stk) => (
+                      <div
+                        key={`${stk.itemId}_${stk.movimentoId}`}
+                        className="flex items-start justify-between gap-2 rounded-lg border border-emerald-200 bg-emerald-50/50 px-3 py-2"
+                      >
+                        <div className="min-w-0 space-y-0.5">
+                          <div className="flex flex-wrap items-center gap-1.5">
+                            <span className="text-xs font-bold text-slate-900">
+                              {stk.material}
+                            </span>
+                            <span className="rounded bg-emerald-700 px-1.5 py-0.5 font-mono text-[10.5px] font-bold text-white tabular-nums">
+                              -{formatNumber(stk.quantidade)} {stk.unidade}
+                            </span>
+                            {stk.etapaId && (
+                              <span className="rounded bg-blue-100 px-1.5 py-0.5 text-[10px] font-semibold text-blue-800">
+                                {getStageName(stk.etapaId)}
+                              </span>
+                            )}
+                          </div>
+                          {stk.observacao && (
+                            <p className="text-[11px] text-slate-600">{stk.observacao}</p>
+                          )}
+                        </div>
+
+                        {canEditOrDeleteEntries && onDeleteEstoqueMovimento && (
+                          <button
+                            type="button"
+                            onClick={() =>
+                              onDeleteEstoqueMovimento(stk.itemId, stk.movimentoId)
+                            }
+                            className="rounded-md p-1 text-slate-400 hover:bg-rose-100 hover:text-rose-700 shrink-0"
+                            title="Estornar consumo e devolver ao estoque"
+                          >
+                            <Trash2 className="h-3.5 w-3.5" />
+                          </button>
+                        )}
+                      </div>
+                    ))}
+                  </div>
+                </div>
+              )}
+
+              {estoqueItens.length === 0 ? (
+                <div className="flex flex-col items-center justify-center rounded-xl border border-dashed border-slate-200 bg-slate-50 px-5 py-8 text-center">
+                  <Package className="h-9 w-9 text-slate-400 mb-2.5" />
+                  <p className="text-sm font-semibold text-slate-900">
+                    Nenhum item cadastrado no estoque
+                  </p>
+                  <p className="mt-1 text-xs text-slate-600 max-w-xs">
+                    Cadastre os insumos na aba Controle de Estoque para registrar o consumo diário pelo Diário de Obra.
+                  </p>
+                  {onNavigateToEstoque && (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setStockModalDate(null);
+                        onNavigateToEstoque();
+                      }}
+                      className="mt-4 inline-flex items-center gap-1.5 rounded-lg bg-slate-900 px-4 py-2 text-xs font-semibold text-white hover:bg-slate-800"
+                    >
+                      Ir para Controle de Estoque
+                      <ArrowRight className="h-3.5 w-3.5" />
+                    </button>
+                  )}
+                </div>
+              ) : (
+                <form onSubmit={handleSubmitStockModal} className="space-y-3.5">
+                  <div>
+                    <label className="mb-1 block text-xs font-semibold text-slate-700">
+                      Material do Estoque *
+                    </label>
+                    <select
+                      required
+                      value={stockFormItemId}
+                      onChange={(e) => {
+                        setStockFormItemId(e.target.value);
+                        setStockFormError(null);
+                      }}
+                      className="w-full rounded-lg border border-slate-200 bg-white px-3 py-2 text-sm focus:border-blue-600 focus:outline-none"
+                    >
+                      <option value="">Selecione um material...</option>
+                      {estoqueItens.map((item) => (
+                        <option key={item.id} value={item.id}>
+                          {item.material} — Saldo: {formatNumber(item.quantidadeAtual)}{' '}
+                          {item.unidade}
+                        </option>
+                      ))}
+                    </select>
+                  </div>
+
+                  {(() => {
+                    const selectedStockItem = estoqueItens.find(
+                      (i) => i.id === stockFormItemId
+                    );
+                    const qtyPreview = Math.max(0, Number(stockFormQty) || 0);
+                    const remainingPreview = selectedStockItem
+                      ? Math.max(
+                          0,
+                          Math.round((selectedStockItem.quantidadeAtual - qtyPreview) * 100) /
+                            100
+                        )
+                      : 0;
+
+                    return (
+                      <>
+                        {selectedStockItem && (
+                          <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-slate-200 bg-slate-50 px-3 py-2 text-xs">
+                            <span className="text-slate-600">
+                              Disponível:{' '}
+                              <strong className="font-mono text-slate-900 tabular-nums">
+                                {formatNumber(selectedStockItem.quantidadeAtual)}{' '}
+                                {selectedStockItem.unidade}
+                              </strong>
+                            </span>
+                            {qtyPreview > 0 && (
+                              <span
+                                className={`font-mono font-semibold tabular-nums ${
+                                  remainingPreview <= selectedStockItem.estoqueMinimo
+                                    ? 'text-amber-700'
+                                    : 'text-emerald-800'
+                                }`}
+                              >
+                                Restará: {formatNumber(remainingPreview)}{' '}
+                                {selectedStockItem.unidade}
+                              </span>
+                            )}
+                          </div>
+                        )}
+
+                        <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+                          <div>
+                            <label className="mb-1 block text-xs font-semibold text-slate-700">
+                              Quantidade Utilizada{' '}
+                              {selectedStockItem ? `(${selectedStockItem.unidade})` : ''} *
+                            </label>
+                            <input
+                              type="number"
+                              required
+                              step="0.01"
+                              min="0.01"
+                              value={stockFormQty}
+                              onChange={(e) => {
+                                setStockFormQty(e.target.value);
+                                setStockFormError(null);
+                              }}
+                              placeholder="0,00"
+                              className="w-full rounded-lg border border-slate-200 px-3 py-2 font-mono text-sm tabular-nums focus:border-blue-600 focus:outline-none"
+                            />
+                          </div>
+                          <div>
+                            <label className="mb-1 block text-xs font-semibold text-slate-700">
+                              Etapa Vinculada
+                            </label>
+                            <select
+                              value={stockFormEtapaId}
+                              onChange={(e) => setStockFormEtapaId(e.target.value)}
+                              className="w-full rounded-lg border border-slate-200 bg-white px-3 py-2 text-sm focus:border-blue-600 focus:outline-none"
+                            >
+                              <option value="">Geral da Obra</option>
+                              {project.etapas.map((etp) => (
+                                <option key={etp.id} value={etp.id}>
+                                  {etp.nome}
+                                </option>
+                              ))}
+                            </select>
+                          </div>
+                        </div>
+                      </>
+                    );
+                  })()}
+
+                  <div>
+                    <label className="mb-1 block text-xs font-semibold text-slate-700">
+                      Observação / Frente de Serviço
+                    </label>
+                    <input
+                      type="text"
+                      value={stockFormObs}
+                      onChange={(e) => setStockFormObs(e.target.value)}
+                      placeholder="Ex: Concretagem pilares, assentamento piso térreo..."
+                      className="w-full rounded-lg border border-slate-200 px-3 py-2 text-sm focus:border-blue-600 focus:outline-none"
+                    />
+                  </div>
+
+                  {stockFormError && (
+                    <p className="rounded-lg border border-rose-200 bg-rose-50 px-3 py-2 text-xs font-medium text-rose-800">
+                      {stockFormError}
+                    </p>
+                  )}
+
+                  <div className="flex items-center justify-end gap-2 border-t border-slate-200 pt-4">
+                    <button
+                      type="button"
+                      onClick={() => setStockModalDate(null)}
+                      className="rounded-lg px-4 py-2 text-xs font-medium text-slate-600 hover:bg-slate-100"
+                    >
+                      Fechar
+                    </button>
+                    <button
+                      type="submit"
+                      className="inline-flex items-center gap-1.5 rounded-lg bg-emerald-700 px-4 py-2 text-xs font-bold text-white hover:bg-emerald-800"
+                    >
+                      <PackageMinus className="h-3.5 w-3.5" />
+                      Registrar Baixa no Estoque
+                    </button>
+                  </div>
+                </form>
+              )}
+            </div>
           </div>
         </div>
       )}

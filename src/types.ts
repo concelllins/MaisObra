@@ -34,6 +34,7 @@ export type TabId =
   | 'estoque'
   | 'perdas'
   | 'permissoes'
+  | 'classificados'
   | 'visitante_portal'
   | 'configuracoes';
 
@@ -112,6 +113,75 @@ export interface VisitanteEnvioItem {
   status?: VisitanteEnvioStatus;
   observacoesGestor?: string;
   criadoEm: string;
+}
+
+export type ClassificadoCategoria = 'terreno' | 'casa_reforma' | 'casa_construcao';
+
+export type ClassificadoStatus = 'disponivel' | 'reservado' | 'vendido' | 'pausado';
+
+export interface ClassificadoItem {
+  id: string;
+  categoria: ClassificadoCategoria;
+  titulo: string;
+  descricao: string;
+  preco: number;
+  areaTerrenoM2: number;
+  areaConstruidaM2?: number;
+  cidade: string;
+  bairro: string;
+  endereco?: string;
+  quartos?: number;
+  banheiros?: number;
+  vagas?: number;
+  percentualObra?: number;
+  situacaoDocumental?: string;
+  aceitaPermuta?: boolean;
+  aceitaFinanciamento?: boolean;
+  fotosUrls: string[];
+  anuncianteNome: string;
+  anuncianteTelefone: string;
+  anuncianteEmail?: string;
+  anunciantePerfil: UserRole;
+  obraOrigemId?: string;
+  obraOrigemNome?: string;
+  status: ClassificadoStatus;
+  criadoEm: string;
+  atualizadoEm?: string;
+}
+
+export interface BugReportItem {
+  id: string;
+  categoria: 'visual' | 'dados_sync' | 'calculo' | 'performance' | 'outro';
+  tela: string;
+  titulo: string;
+  descricao: string;
+  contato?: string;
+  autorPerfil: UserRole;
+  autorNome?: string;
+  contextoTecnico: string;
+  criadoEm: string;
+}
+
+export interface SuporteMensagemItem {
+  id: string;
+  autorNome: string;
+  autorPerfil: UserRole;
+  assunto?: string;
+  texto: string;
+  criadoEm: string;
+  lida?: boolean;
+}
+
+export type OfflineChatCategoria = 'geral' | 'obra' | 'material' | 'urgente' | 'turno';
+
+export interface OfflineChatMensagemItem {
+  id: string;
+  autorNome: string;
+  autorPerfil: UserRole;
+  categoria: OfflineChatCategoria;
+  texto: string;
+  criadoEm: string;
+  offlineCriado: boolean;
 }
 
 export interface AdSlotConfig {
@@ -484,6 +554,7 @@ export interface ObraProject {
   projectProfiles: ProjectProfiles;
   visitanteEmpresa: VisitanteEmpresaCadastro;
   visitanteEnvios: VisitanteEnvioItem[];
+  suporteMensagens?: SuporteMensagemItem[];
   apenasGestorEditaDiario?: boolean;
   arquivada?: boolean;
   arquivadaEm?: string;

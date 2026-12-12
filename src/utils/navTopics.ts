@@ -1,4 +1,4 @@
-import { ObraProject, TabId, UserRole } from '../types';
+import { ClassificadoItem, ObraProject, TabId, UserRole } from '../types';
 import { formatNumber } from './format';
 import {
   computePhysicalProgress,
@@ -36,8 +36,16 @@ export function getTabTopics(params: {
   activeRole: UserRole;
   canSeeFinance: boolean;
   canManageSuppliers: boolean;
+  classificados?: ClassificadoItem[];
 }): TopicGroup[] {
-  const { tab, project, activeRole, canSeeFinance, canManageSuppliers } = params;
+  const {
+    tab,
+    project,
+    activeRole,
+    canSeeFinance,
+    canManageSuppliers,
+    classificados = [],
+  } = params;
 
   switch (tab) {
     case 'dashboard': {
@@ -527,6 +535,10 @@ export function getTabTopics(params: {
       );
       const manFaltasCount = (project.faltasManuaisDiario ?? []).length;
       const totalFaltas = regFaltasCount + manFaltasCount;
+      const totalConsumoEstoque = (project.estoque ?? []).reduce(
+        (acc, item) => acc + item.movimentos.filter((m) => m.tipo === 'saida').length,
+        0
+      );
       return [
         {
           heading: 'Diário de Obra (RDO)',
@@ -556,6 +568,16 @@ export function getTabTopics(params: {
               actionType: 'section',
               actionValue: 'faltas',
               sectionId: 'sec-diario-faltas',
+            },
+            {
+              id: 'sec:sec-diario-estoque',
+              label: 'Consumo de Estoque',
+              shortLabel: 'Estoque',
+              meta: `${totalConsumoEstoque}`,
+              metaTone: totalConsumoEstoque > 0 ? 'emerald' : 'slate',
+              actionType: 'section',
+              actionValue: 'estoque',
+              sectionId: 'sec-diario-estoque',
             },
           ],
         },
@@ -762,6 +784,70 @@ export function getTabTopics(params: {
               sectionId: 'sec-perm-push',
             },
           ],
+        },
+      ];
+    }
+
+    case 'classificados': {
+      const terrenosCount = classificados.filter((c) => c.categoria === 'terreno').length;
+      const reformaCount = classificados.filter((c) => c.categoria === 'casa_reforma').length;
+      const construcaoCount = classificados.filter(
+        (c) => c.categoria === 'casa_construcao'
+      ).length;
+      const items: TopicItem[] = [
+        {
+          id: 'view:todos',
+          label: 'Todos os Anúncios',
+          shortLabel: 'Todos',
+          meta: `${classificados.length}`,
+          metaTone: 'slate',
+          actionType: 'view',
+          actionValue: 'todos',
+        },
+        {
+          id: 'view:terreno',
+          label: 'Terrenos',
+          shortLabel: 'Terrenos',
+          meta: `${terrenosCount}`,
+          metaTone: terrenosCount > 0 ? 'emerald' : 'slate',
+          actionType: 'view',
+          actionValue: 'terreno',
+        },
+        {
+          id: 'view:casa_reforma',
+          label: 'Casas para Reforma',
+          shortLabel: 'Reforma',
+          meta: `${reformaCount}`,
+          metaTone: reformaCount > 0 ? 'amber' : 'slate',
+          actionType: 'view',
+          actionValue: 'casa_reforma',
+        },
+        {
+          id: 'view:casa_construcao',
+          label: 'Casas em Construção',
+          shortLabel: 'Construção',
+          meta: `${construcaoCount}`,
+          metaTone: construcaoCount > 0 ? 'blue' : 'slate',
+          actionType: 'view',
+          actionValue: 'casa_construcao',
+        },
+      ];
+      if (activeRole === 'gestor') {
+        items.push({
+          id: 'sec:sec-classif-acesso',
+          label: 'Login de Visitante',
+          shortLabel: 'Visitante',
+          meta: project.projectAccounts?.visitante?.ativo ? 'Ativo' : 'Off',
+          metaTone: project.projectAccounts?.visitante?.ativo ? 'emerald' : 'slate',
+          actionType: 'section',
+          actionValue: 'acesso',
+          sectionId: 'sec-classif-acesso',
+        });
+      }
+      return [
+        {
+          heading: 'Classificados',
+          items,
         },
       ];
     }

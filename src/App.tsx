@@ -4,6 +4,7 @@ import {
   ArrowLeft,
   BarChart3,
   Bell,
+  Bug,
   Calendar,
   Camera,
   Check,
@@ -11,6 +12,7 @@ import {
   ClipboardList,
   FileSignature,
   FileSpreadsheet,
+  Headphones,
   LayoutDashboard,
   ListTree,
   LogOut,
@@ -26,6 +28,7 @@ import {
   Shield,
   ShoppingCart,
   Smartphone,
+  Tag,
   User,
   Users,
   X,
@@ -44,6 +47,7 @@ import { OrcamentosPropostasView } from './components/OrcamentosPropostasView';
 import { EstoqueView } from './components/EstoqueView';
 import { PerdasView } from './components/PerdasView';
 import { PermissoesView } from './components/PermissoesView';
+import { ClassificadosView } from './components/ClassificadosView';
 import { ConfiguracoesView } from './components/ConfiguracoesView';
 import { VisitantePortalView } from './components/VisitantePortalView';
 import { LoginView } from './components/LoginView';
@@ -51,6 +55,8 @@ import { BrandMark } from './components/BrandMark';
 import { ProjectModal } from './components/ProjectModal';
 import { WhatsAppModal } from './components/WhatsAppModal';
 import { GaleriaObraModal } from './components/GaleriaObraModal';
+import { BugReportModal } from './components/BugReportModal';
+import { SuporteModal } from './components/SuporteModal';
 import { OfflineBanner, PWAInstallButton } from './components/PWAInstallBanner';
 import { PropagandaSlot } from './components/PropagandaSlot';
 import { formatDateBR, formatNumber, todayISO } from './utils/format';
@@ -76,6 +82,7 @@ const NAV_ITEM_DEFS: NavItemDef[] = [
   { id: 'estoque', icon: Package, permission: 'gerenciarEstoque' },
   { id: 'perdas', icon: BarChart3, permission: 'registrarPerdas' },
   { id: 'permissoes', icon: Shield, permission: 'gerenciarPermissoes' },
+  { id: 'classificados', icon: Tag, permission: 'verDashboard' },
   { id: 'configuracoes', icon: Settings, permission: 'verDashboard' },
 ];
 
@@ -92,6 +99,8 @@ export function App() {
   const [mobilePreview, setMobilePreview] = useState(false);
   const [alertsOpen, setAlertsOpen] = useState(false);
   const [galleryOpen, setGalleryOpen] = useState(false);
+  const [bugModalOpen, setBugModalOpen] = useState(false);
+  const [suporteOpen, setSuporteOpen] = useState(false);
 
   const lang = store.appSettings.language;
   const copy = UI_COPY[lang];
@@ -140,8 +149,12 @@ export function App() {
   const visibleNavItems = useMemo(() => {
     if (store.activeRole === 'visitante') {
       return navItems
-        .filter((item) =>
-          item.id === 'dashboard' || item.id === 'visitante_portal' || item.id === 'configuracoes'
+        .filter(
+          (item) =>
+            item.id === 'dashboard' ||
+            item.id === 'visitante_portal' ||
+            item.id === 'classificados' ||
+            item.id === 'configuracoes'
         )
         .map((item) =>
           item.id === 'dashboard'
@@ -160,7 +173,7 @@ export function App() {
       if (item.id === 'permissoes') {
         return store.hasPermission('gerenciarPermissoes') || store.activeRole === 'gestor';
       }
-      if (item.id === 'configuracoes') {
+      if (item.id === 'classificados' || item.id === 'configuracoes') {
         return true;
       }
       return store.hasPermission(item.permission);
@@ -178,6 +191,7 @@ export function App() {
         activeRole: store.activeRole,
         canSeeFinance: store.hasPermission('verFinanceiro'),
         canManageSuppliers: store.hasPermission('gerenciarFornecedores'),
+        classificados: store.classificados,
       }),
     [currentTabItem.id, store.activeProject, store.activeRole, store]
   );
@@ -241,6 +255,7 @@ export function App() {
         activeRole: store.activeRole,
         canSeeFinance: store.hasPermission('verFinanceiro'),
         canManageSuppliers: store.hasPermission('gerenciarFornecedores'),
+        classificados: store.classificados,
       }).flatMap((g) => g.items);
       if (nextTopics.length > 0) {
         setMobileDrawerStep('topics');
@@ -364,6 +379,9 @@ export function App() {
             activeRole={store.activeRole}
             canRegister={store.hasPermission('registrarDiario')}
             canManageEquipe={store.hasPermission('gerenciarEquipe')}
+            canConsumeEstoque={
+              store.hasPermission('gerenciarEstoque') || store.hasPermission('registrarDiario')
+            }
             navSignal={activeNavSignal}
             onTopicSync={topicSyncHandlers.diario}
             onAddDiario={store.addDiario}
@@ -374,6 +392,9 @@ export function App() {
             onDeleteColaboradorFalta={store.deleteColaboradorFalta}
             onAddDiarioFaltaManual={store.addDiarioFaltaManual}
             onDeleteDiarioFaltaManual={store.deleteDiarioFaltaManual}
+            onConsumeEstoque={store.moveEstoque}
+            onDeleteEstoqueMovimento={store.deleteEstoqueMovimento}
+            onNavigateToEstoque={() => setActiveTab('estoque')}
             onToggleGestorOnlyEdit={(enabled) =>
               store.updateProjectDetails({ apenasGestorEditaDiario: enabled })
             }
@@ -509,6 +530,37 @@ export function App() {
             onResetPermissions={store.resetPermissions}
             onUpdatePushPrefs={store.updatePushPreferences}
             onTestPush={store.triggerBrowserPush}
+          />
+        );
+      case 'classificados':
+        return (
+          <ClassificadosView
+            project={store.activeProject}
+            activeRole={store.activeRole}
+            userProfile={store.activeUserProfile}
+            classificados={store.classificados}
+            navSignal={activeNavSignal}
+            onTopicSync={topicSyncHandlers.classificados}
+            onAddClassificado={store.addClassificado}
+            onUpdateClassificado={store.updateClassificado}
+            onDeleteClassificado={store.deleteClassificado}
+            onUpdateVisitanteAccount={(patch) =>
+              store.updateProjectAuthAccount('visitante', patch)
+            }
+            onOpenConfigVisitante={() => {
+              setActiveTab('configuracoes');
+              setTopicsOpen(true);
+              setActiveTopicByTab((prev) => ({
+                ...prev,
+                configuracoes: 'sec:sec-cfg-visitante',
+              }));
+              window.setTimeout(() => {
+                document
+                  .getElementById('sec-cfg-visitante')
+                  ?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+              }, 80);
+            }}
+            onOpenWhatsApp={(msg, phone, label) => openWhatsApp(msg, phone, label)}
           />
         );
       case 'configuracoes':
@@ -790,6 +842,47 @@ export function App() {
                 </button>
               );
             })}
+
+            {/* Botão Suporte abaixo da aba Configurações */}
+            <button
+              type="button"
+              onClick={() => {
+                setMobileMenuOpen(false);
+                setSuporteOpen(true);
+              }}
+              title="Chat / Suporte · Chat do Gestor, WhatsApp & Chat Offline"
+              className={`group flex w-full items-center ${
+                compact
+                  ? 'justify-center p-2.5'
+                  : 'justify-between gap-2.5 px-3 py-2.5 text-xs'
+              } rounded-xl font-medium transition-all duration-150 whitespace-nowrap ${
+                suporteOpen
+                  ? 'bg-emerald-700 text-white font-semibold shadow-sm'
+                  : 'text-slate-200 hover:bg-slate-800/85 hover:text-white'
+              }`}
+            >
+              <span className="flex items-center gap-2.5 min-w-0">
+                <Headphones
+                  className={`h-4 w-4 shrink-0 transition-transform duration-150 ${
+                    suporteOpen ? 'text-white' : 'text-emerald-400 group-hover:text-white'
+                  }`}
+                />
+                {!compact && <span className="truncate">Chat / Suporte</span>}
+              </span>
+              {!compact && (
+                <span className="flex items-center gap-1.5 shrink-0">
+                  {(store.activeProject.suporteMensagens?.length || 0) +
+                    store.offlineChatMessages.length >
+                    0 && (
+                    <span className="font-mono text-[10px] tabular-nums text-slate-300">
+                      {(store.activeProject.suporteMensagens?.length || 0) +
+                        store.offlineChatMessages.length}
+                    </span>
+                  )}
+                  <ChevronRight className="h-3.5 w-3.5 text-slate-400 opacity-60 group-hover:opacity-100" />
+                </span>
+              )}
+            </button>
           </nav>
         </div>
 
@@ -970,6 +1063,18 @@ export function App() {
           onChangeLanguage={(language) => store.updateAppSettings({ language })}
           onLogin={store.login}
           onRegister={store.registerSupabaseAccount}
+          onOpenBugReport={() => setBugModalOpen(true)}
+        />
+        <BugReportModal
+          isOpen={bugModalOpen}
+          onClose={() => setBugModalOpen(false)}
+          activeTabLabel="Tela Inicial (Login)"
+          activeRole={store.activeRole}
+          userName={store.activeUserProfile.nome}
+          projectName={store.activeProject.nome}
+          bugReports={store.bugReports}
+          onAddBugReport={store.addBugReport}
+          onDeleteBugReport={store.deleteBugReport}
         />
       </div>
     );
@@ -1129,6 +1234,18 @@ export function App() {
             <div className="flex items-center gap-1.5 sm:gap-2 shrink-0">
               <PWAInstallButton variant="header" />
 
+              {/* Compact App Bug / Error Report Button */}
+              <button
+                type="button"
+                onClick={() => setBugModalOpen(true)}
+                title="Reportar bug ou erro do app"
+                aria-label="Reportar bug ou erro do app"
+                className="inline-flex min-h-[36px] items-center justify-center gap-1 rounded-lg border border-slate-700 bg-slate-800/90 px-2 py-1.5 text-[11px] font-semibold text-slate-200 hover:bg-slate-700 hover:text-white whitespace-nowrap shrink-0 transition-colors"
+              >
+                <Bug className="h-3.5 w-3.5 text-red-400 shrink-0" />
+                <span className="hidden lg:inline">Reportar Bug</span>
+              </button>
+
               {/* Mobile App Preview Toggle (Visible only on PC / Desktop) */}
               {deviceProfile.deviceType === 'desktop' && (
                 <button
@@ -1283,6 +1400,18 @@ export function App() {
                     </button>
                   );
                 })}
+                <button
+                  type="button"
+                  onClick={() => setSuporteOpen(true)}
+                  className={`inline-flex items-center gap-1.5 rounded-lg px-3 py-1.5 text-xs font-semibold transition-colors whitespace-nowrap shrink-0 ${
+                    suporteOpen
+                      ? 'bg-emerald-700 text-white shadow-xs'
+                      : 'text-slate-200 hover:bg-slate-800 hover:text-white'
+                  }`}
+                >
+                  <Headphones className="h-3.5 w-3.5 text-emerald-400 shrink-0" />
+                  <span>Chat / Suporte</span>
+                </button>
               </nav>
               {flatTopics.length > 0 && (
                 <nav
@@ -1446,6 +1575,14 @@ export function App() {
         defaultRecipientLabel={waModal.label}
         defaultMessage={waModal.message}
         presets={[
+          ...(store.gestorProfile.telefone
+            ? [
+                {
+                  label: `Gestor (${store.gestorProfile.nome || 'Gestor'})`,
+                  phone: store.gestorProfile.telefone,
+                },
+              ]
+            : []),
           {
             label: `Cliente (${store.activeProject.clienteNome || 'Obra'})`,
             phone: store.activeProject.clienteWhatsapp,
@@ -1465,6 +1602,49 @@ export function App() {
         onAddFoto={store.addGaleriaFoto}
         onDeleteFoto={store.deleteGaleriaFoto}
         onSetAsCover={(capaUrl) => store.updateProjectDetails({ capaUrl })}
+      />
+
+      <BugReportModal
+        isOpen={bugModalOpen}
+        onClose={() => setBugModalOpen(false)}
+        activeTabLabel={currentTabItem.label}
+        activeRole={store.activeRole}
+        userName={store.activeUserProfile.nome}
+        projectName={store.activeProject.nome}
+        bugReports={store.bugReports}
+        onAddBugReport={store.addBugReport}
+        onDeleteBugReport={store.deleteBugReport}
+        onOpenWhatsApp={(msg, phone, label) => openWhatsApp(msg, phone, label)}
+      />
+
+      <SuporteModal
+        isOpen={suporteOpen}
+        onClose={() => setSuporteOpen(false)}
+        project={store.activeProject}
+        activeRole={store.activeRole}
+        activeUserProfile={store.activeUserProfile}
+        gestorProfile={store.gestorProfile}
+        offlineChatMessages={store.offlineChatMessages}
+        onAddSuporteMensagem={store.addSuporteMensagem}
+        onDeleteSuporteMensagem={store.deleteSuporteMensagem}
+        onAddOfflineChatMensagem={store.addOfflineChatMensagem}
+        onDeleteOfflineChatMensagem={store.deleteOfflineChatMensagem}
+        onClearOfflineChatMensagens={store.clearOfflineChatMensagens}
+        onUpdateGestorPhone={store.updateGestorProfilePhone}
+        onOpenWhatsAppModal={(msg, phone, label) => openWhatsApp(msg, phone, label)}
+        onNavigateToConfigGestor={() => {
+          setActiveTab('configuracoes');
+          setTopicsOpen(true);
+          setActiveTopicByTab((prev) => ({
+            ...prev,
+            configuracoes: 'sec:sec-cfg-usuario',
+          }));
+          window.setTimeout(() => {
+            document
+              .getElementById('sec-cfg-usuario')
+              ?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+          }, 80);
+        }}
       />
     </div>
   );

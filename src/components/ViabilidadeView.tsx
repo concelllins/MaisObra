@@ -693,9 +693,16 @@ export const ViabilidadeView: React.FC<ViabilidadeViewProps> = ({
             {analysis.outrosCustosObra > 0
               ? ` (Outros incl. ${formatCurrency(analysis.outrosCustosObra)})`
               : ''}
-            {propPreview.prejuizoTotal > 0
-              ? ` + Imposto/Perdas ${formatCurrency(propPreview.prejuizoTotal)}`
-              : ''}
+            {propPreview.excedenteValorPrevisto > 0 ? (
+              <span className="font-semibold text-red-700">
+                {' '}
+                + Excedente {formatCurrency(propPreview.excedenteValorPrevisto)}
+              </span>
+            ) : propPreview.prejuizoTotal > 0 ? (
+              ` · Prejuízo ${formatCurrency(propPreview.prejuizoTotal)} (no Previsto)`
+            ) : (
+              ''
+            )}
           </p>
         </div>
 
@@ -929,10 +936,37 @@ export const ViabilidadeView: React.FC<ViabilidadeViewProps> = ({
             </p>
           </div>
 
-          <div className="rounded-lg border border-red-200 bg-red-50/70 p-3">
-            <span className="text-[11px] font-semibold text-red-800">Imposto/INSS (+) (R$)</span>
+          <div
+            className={`rounded-lg border p-3 ${
+              propPreview.excedenteValorPrevisto > 0
+                ? 'border-red-300 bg-red-50/80'
+                : 'border-slate-200 bg-slate-50'
+            }`}
+          >
+            <div className="flex items-center justify-between gap-1">
+              <span
+                className={`text-[11px] font-semibold ${
+                  propPreview.excedenteValorPrevisto > 0 ? 'text-red-800' : 'text-slate-700'
+                }`}
+              >
+                Imposto/INSS (Prejuízo)
+              </span>
+              {propPreview.excedenteValorPrevisto > 0 ? (
+                <span className="font-mono text-[10px] font-bold text-red-700">
+                  Excedente: +{formatCurrency(propPreview.excedenteValorPrevisto)}
+                </span>
+              ) : (
+                <span className="font-mono text-[10px] text-slate-500">No Previsto</span>
+              )}
+            </div>
             {canEdit ? (
-              <div className="mt-1.5 flex items-center rounded-lg border border-red-200 bg-white px-2.5 py-1.5 focus-within:border-red-600">
+              <div
+                className={`mt-1.5 flex items-center rounded-lg border bg-white px-2.5 py-1.5 ${
+                  propPreview.excedenteValorPrevisto > 0
+                    ? 'border-red-300 focus-within:border-red-600'
+                    : 'border-slate-200 focus-within:border-blue-600'
+                }`}
+              >
                 <span className="mr-1 font-mono text-xs text-slate-500">R$</span>
                 <input
                   type="text"
@@ -956,16 +990,30 @@ export const ViabilidadeView: React.FC<ViabilidadeViewProps> = ({
                       e.currentTarget.blur();
                     }
                   }}
-                  className="w-full min-w-0 bg-transparent font-mono text-sm font-semibold text-red-700 tabular-nums focus:outline-none"
+                  className={`w-full min-w-0 bg-transparent font-mono text-sm font-semibold tabular-nums focus:outline-none ${
+                    propPreview.excedenteValorPrevisto > 0 ? 'text-red-700' : 'text-slate-900'
+                  }`}
                 />
-                <Edit3 className="ml-1.5 h-3 w-3 shrink-0 text-red-400" />
+                <Edit3
+                  className={`ml-1.5 h-3 w-3 shrink-0 ${
+                    propPreview.excedenteValorPrevisto > 0 ? 'text-red-400' : 'text-slate-400'
+                  }`}
+                />
               </div>
             ) : (
-              <p className="mt-1.5 font-mono text-sm font-semibold text-red-700 tabular-nums">
+              <p
+                className={`mt-1.5 font-mono text-sm font-semibold tabular-nums ${
+                  propPreview.excedenteValorPrevisto > 0 ? 'text-red-700' : 'text-slate-900'
+                }`}
+              >
                 {formatCurrency(propPreview.prejuizoManual)}
               </p>
             )}
-            <p className="mt-1 font-mono text-[11px] text-red-800 tabular-nums">
+            <p
+              className={`mt-1 font-mono text-[11px] tabular-nums ${
+                propPreview.excedenteValorPrevisto > 0 ? 'text-red-800 font-semibold' : 'text-slate-600'
+              }`}
+            >
               Perdas ({formatCurrency(finSummary.prejuizoPerdasTotal)}) + Imp. ={' '}
               <strong>{formatCurrency(propPreview.prejuizoTotal)}</strong>
             </p>
@@ -1024,7 +1072,18 @@ export const ViabilidadeView: React.FC<ViabilidadeViewProps> = ({
         <div className="flex flex-wrap items-center justify-between gap-2 border-t border-slate-100 pt-2.5 font-mono text-[11px] text-slate-600 tabular-nums">
           <span>
             Custo Total Efetivo (MO + Mat. + Prej.):{' '}
-            <strong className="text-slate-900">{formatCurrency(propPreview.custoTotalEfetivo)}</strong>
+            <strong
+              className={
+                propPreview.excedenteValorPrevisto > 0 ? 'text-red-700' : 'text-slate-900'
+              }
+            >
+              {formatCurrency(propPreview.custoTotalEfetivo)}
+            </strong>
+            {propPreview.excedenteValorPrevisto > 0 && (
+              <span className="ml-1.5 font-bold text-red-700">
+                (Excedente: +{formatCurrency(propPreview.excedenteValorPrevisto)})
+              </span>
+            )}
           </span>
           <span>
             Pago no Financeiro:{' '}

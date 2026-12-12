@@ -285,9 +285,17 @@ export const ProjectModal: React.FC<ProjectModalProps> = ({
     [perdasRegistradasTotal, custosAdicionaisValue]
   );
 
+  const excedenteObraModal = useMemo(
+    () =>
+      roundTwo(
+        Math.max(0, laborCostValue + materialCostValue + totalPrejuizoModal - totalBudgetValue)
+      ),
+    [laborCostValue, materialCostValue, totalPrejuizoModal, totalBudgetValue]
+  );
+
   const custoTotalObraModal = useMemo(
-    () => roundTwo(totalBudgetValue + totalPrejuizoModal),
-    [totalBudgetValue, totalPrejuizoModal]
+    () => roundTwo(totalBudgetValue + excedenteObraModal),
+    [totalBudgetValue, excedenteObraModal]
   );
 
   const stageTotals = useMemo(() => {
@@ -737,10 +745,16 @@ export const ProjectModal: React.FC<ProjectModalProps> = ({
                 <p className="mt-1.5 font-mono text-base font-bold text-slate-900 tabular-nums">
                   {formatCurrency(custoTotalObraModal)}
                 </p>
-                <p className="mt-0.5 text-[11px] font-medium text-slate-500">
-                  {totalPrejuizoModal > 0
-                    ? `Previsto ${formatCurrency(totalBudgetValue)} + Prejuízo`
-                    : 'Outros custos inclusos no previsto'}
+                <p
+                  className={`mt-0.5 text-[11px] font-medium ${
+                    excedenteObraModal > 0 ? 'text-red-700 font-semibold' : 'text-slate-500'
+                  }`}
+                >
+                  {excedenteObraModal > 0
+                    ? `Previsto ${formatCurrency(totalBudgetValue)} + Excedente ${formatCurrency(excedenteObraModal)}`
+                    : totalPrejuizoModal > 0
+                      ? `Prejuízo ${formatCurrency(totalPrejuizoModal)} dentro do Previsto`
+                      : 'Outros custos inclusos no previsto'}
                 </p>
               </div>
 
@@ -909,7 +923,22 @@ export const ProjectModal: React.FC<ProjectModalProps> = ({
                     className="w-full rounded-lg border border-slate-200 px-3 py-2 text-sm font-semibold tabular-nums focus:border-blue-600 focus:outline-none"
                   />
                   <p className="mt-1 text-[11px] font-mono text-slate-500 tabular-nums">
-                    Prejuízo Total: <strong className="text-red-700">{formatCurrency(totalPrejuizoModal)}</strong> · Custo Total: <strong className="text-slate-900">{formatCurrency(custoTotalObraModal)}</strong>
+                    Prejuízo (no Previsto):{' '}
+                    <strong className={excedenteObraModal > 0 ? 'text-red-700' : 'text-slate-800'}>
+                      {formatCurrency(totalPrejuizoModal)}
+                    </strong>
+                    {excedenteObraModal > 0 ? (
+                      <>
+                        {' '}
+                        · Excedente:{' '}
+                        <strong className="text-red-700">+{formatCurrency(excedenteObraModal)}</strong>
+                      </>
+                    ) : (
+                      <>
+                        {' '}
+                        · Custo Total: <strong className="text-slate-900">{formatCurrency(custoTotalObraModal)}</strong>
+                      </>
+                    )}
                   </p>
                 </div>
 

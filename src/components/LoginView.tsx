@@ -2,6 +2,7 @@ import React, { useState } from 'react';
 import {
   ArrowRight,
   Briefcase,
+  Bug,
   Building2,
   Compass,
   Eye,
@@ -54,8 +55,8 @@ const LOGIN_HERO_COPY: Record<
         desc: 'Notas fiscais, recibos, romaneios e orçamentos por categoria.',
       },
       {
-        title: 'Portal do Visitante',
-        desc: 'Visão panorâmica e envio de propostas com CNPJ.',
+        title: 'Portal do Visitante & Classificados',
+        desc: 'Envio de propostas com CNPJ e publicação de terrenos e imóveis.',
       },
     ],
     hintsToggleHide: 'Ocultar credenciais iniciais',
@@ -79,8 +80,8 @@ const LOGIN_HERO_COPY: Record<
         desc: 'Invoices, receipts, packing slips, and categorized proposals.',
       },
       {
-        title: 'Visitor Portal',
-        desc: 'Panoramic project view and commercial proposals with company ID.',
+        title: 'Visitor Portal & Classifieds',
+        desc: 'Panoramic view, proposals with company ID, and property/land listings.',
       },
     ],
     hintsToggleHide: 'Hide initial credentials',
@@ -104,8 +105,8 @@ const LOGIN_HERO_COPY: Record<
         desc: 'Facturas, recibos, remitos y presupuestos por categoría.',
       },
       {
-        title: 'Portal del Visitante',
-        desc: 'Vista panorámica y envío de propuestas con datos fiscales.',
+        title: 'Portal del Visitante y Clasificados',
+        desc: 'Vista panorámica, envío de propuestas y publicación de terrenos o casas.',
       },
     ],
     hintsToggleHide: 'Ocultar credenciales iniciales',
@@ -130,7 +131,7 @@ const ROLE_SELECTOR_COPY: Record<
       gestor: 'Controle completo das obras, finanças, compras, equipe e portais.',
       construtor: 'Cronograma, diário de obra, fotos, estoque e compras da sua obra.',
       cliente: 'Acompanhamento da sua obra, fotos, financeiro e assinaturas.',
-      visitante: 'Visão panorâmica da obra, cadastro CNPJ e envio de propostas.',
+      visitante: 'Visão panorâmica, envio de propostas e postagem nos Classificados (terrenos e casas).',
     },
   },
   en: {
@@ -140,7 +141,7 @@ const ROLE_SELECTOR_COPY: Record<
       gestor: 'Full control over projects, finances, purchases, team, and portals.',
       construtor: 'Schedule, daily site log, photos, inventory, and site purchases.',
       cliente: 'Track your project progress, photos, budget, and digital signatures.',
-      visitante: 'Panoramic view, company registration, and commercial proposals.',
+      visitante: 'Panoramic view, proposals, and Classifieds (land & houses).',
     },
   },
   es: {
@@ -150,7 +151,7 @@ const ROLE_SELECTOR_COPY: Record<
       gestor: 'Control total de obras, finanzas, compras, equipo y portales.',
       construtor: 'Cronograma, diario de obra, fotos, inventario y compras de su obra.',
       cliente: 'Seguimiento de su obra, fotos, finanzas y firmas digitales.',
-      visitante: 'Vista panorámica, registro fiscal y envío de propuestas.',
+      visitante: 'Vista panorámica, propuestas y Clasificados (terrenos y casas).',
     },
   },
 };
@@ -174,6 +175,7 @@ interface LoginViewProps {
     email: string,
     password: string
   ) => Promise<{ ok: boolean; needsEmailConfirm?: boolean; error?: string }>;
+  onOpenBugReport?: () => void;
 }
 
 export const LoginView: React.FC<LoginViewProps> = ({
@@ -186,6 +188,7 @@ export const LoginView: React.FC<LoginViewProps> = ({
   onChangeLanguage,
   onLogin,
   onRegister,
+  onOpenBugReport,
 }) => {
   const copy = UI_COPY[language];
   const heroCopy = LOGIN_HERO_COPY[language];
@@ -656,9 +659,22 @@ export const LoginView: React.FC<LoginViewProps> = ({
         </div>
 
         {/* Quiet Footer */}
-        <footer className="flex items-center justify-between gap-3 border-t border-slate-100 pt-4 text-[11px] text-slate-400">
+        <footer className="flex flex-wrap items-center justify-between gap-2.5 border-t border-slate-100 pt-4 text-[11px] text-slate-400">
           <span>{heroCopy.footerLine}</span>
-          <span className="hidden sm:inline text-slate-500">{heroCopy.portalContext}</span>
+          <div className="flex items-center gap-3">
+            {onOpenBugReport && (
+              <button
+                type="button"
+                onClick={onOpenBugReport}
+                className="inline-flex items-center gap-1 rounded-lg border border-slate-200 bg-slate-50 px-2.5 py-1 text-[11px] font-medium text-slate-600 transition-colors hover:border-red-200 hover:bg-red-50 hover:text-red-700 whitespace-nowrap shrink-0"
+                title="Reportar bug ou erro do aplicativo"
+              >
+                <Bug className="h-3 w-3 text-red-600 shrink-0" />
+                <span>Reportar Bug / Erro</span>
+              </button>
+            )}
+            <span className="hidden sm:inline text-slate-500">{heroCopy.portalContext}</span>
+          </div>
         </footer>
       </section>
     </div>

@@ -1544,16 +1544,30 @@ export const CronogramaView: React.FC<CronogramaViewProps> = ({
                   <div>
                     <span className="block text-[11px] font-medium text-slate-500">
                       {statusFilter === 'todas'
-                        ? 'Prejuízo (soma ao Previsto)'
+                        ? 'Prejuízo (no Previsto)'
                         : 'Prejuízo (etapas filtradas)'}
                     </span>
-                    <span className="font-mono text-sm font-bold text-red-700 tabular-nums">
+                    <span
+                      className={`font-mono text-sm font-bold tabular-nums ${
+                        (statusFilter === 'todas'
+                          ? projectCostSummary.excedenteValorPrevisto > 0
+                          : filteredFinanceTotals.efetivo > filteredFinanceTotals.total &&
+                            filteredFinanceTotals.total > 0)
+                          ? 'text-red-700'
+                          : 'text-slate-800'
+                      }`}
+                    >
                       {formatCurrency(
                         statusFilter === 'todas'
                           ? projectCostSummary.totalPrejuizo
                           : filteredFinanceTotals.prejuizo
                       )}
                     </span>
+                    {statusFilter === 'todas' && projectCostSummary.excedenteValorPrevisto > 0 && (
+                      <span className="block font-mono text-[10px] font-bold text-red-700 tabular-nums">
+                        Excedente: +{formatCurrency(projectCostSummary.excedenteValorPrevisto)}
+                      </span>
+                    )}
                     {projectCostSummary.outrosCustosObra > 0 && statusFilter === 'todas' && (
                       <span className="block font-mono text-[10px] text-slate-500 tabular-nums">
                         Outros custos (inclusos): {formatCurrency(projectCostSummary.outrosCustosObra)}
@@ -1566,7 +1580,13 @@ export const CronogramaView: React.FC<CronogramaViewProps> = ({
                         ? 'Custo Total Efetivo (MO + Mat. + Prej.)'
                         : 'Efetivo das Etapas Filtradas'}
                     </span>
-                    <span className="font-mono text-sm font-bold text-slate-900 tabular-nums">
+                    <span
+                      className={`font-mono text-sm font-bold tabular-nums ${
+                        statusFilter === 'todas' && projectCostSummary.excedenteValorPrevisto > 0
+                          ? 'text-red-700'
+                          : 'text-slate-900'
+                      }`}
+                    >
                       {formatCurrency(
                         statusFilter === 'todas'
                           ? projectCostSummary.custoTotalEfetivo
@@ -1575,7 +1595,16 @@ export const CronogramaView: React.FC<CronogramaViewProps> = ({
                     </span>
                     {statusFilter === 'todas' && (
                       <span className="block font-mono text-[10px] text-slate-500 tabular-nums">
-                        Total da Obra (Prev. + Prej.): {formatCurrency(projectCostSummary.custoTotalDaObra)}
+                        {projectCostSummary.excedenteValorPrevisto > 0 ? (
+                          <>
+                            Total da Obra (Prev. + Exced.):{' '}
+                            <strong className="text-red-700">
+                              {formatCurrency(projectCostSummary.custoTotalDaObra)}
+                            </strong>
+                          </>
+                        ) : (
+                          `Total da Obra (no Previsto): ${formatCurrency(projectCostSummary.custoTotalDaObra)}`
+                        )}
                       </span>
                     )}
                   </div>
@@ -1661,14 +1690,36 @@ export const CronogramaView: React.FC<CronogramaViewProps> = ({
                               </span>
                             </div>
                           )}
-                          {prejuizoVal > 0 && (
-                            <div className="flex items-center justify-between gap-2">
-                              <span className="text-red-700">Prejuízo</span>
-                              <span className="font-mono font-semibold text-red-700">
-                                {formatCurrency(prejuizoVal)}
-                              </span>
-                            </div>
-                          )}
+                          {prejuizoVal > 0 && (() => {
+                            const stageExcedente =
+                              totalVal > 0
+                                ? roundTwo(Math.max(0, moVal + matVal + prejuizoVal - totalVal))
+                                : 0;
+                            return (
+                              <>
+                                <div className="flex items-center justify-between gap-2">
+                                  <span className={stageExcedente > 0 ? 'text-red-700' : 'text-slate-500'}>
+                                    Prejuízo (no previsto)
+                                  </span>
+                                  <span
+                                    className={`font-mono font-semibold ${
+                                      stageExcedente > 0 ? 'text-red-700' : 'text-slate-700'
+                                    }`}
+                                  >
+                                    {formatCurrency(prejuizoVal)}
+                                  </span>
+                                </div>
+                                {stageExcedente > 0 && (
+                                  <div className="flex items-center justify-between gap-2">
+                                    <span className="font-semibold text-red-700">Excedente</span>
+                                    <span className="font-mono font-bold text-red-700">
+                                      +{formatCurrency(stageExcedente)}
+                                    </span>
+                                  </div>
+                                )}
+                              </>
+                            );
+                          })()}
                           <div className="flex items-center justify-between gap-2">
                             <span className="text-slate-500">Total Etapa</span>
                             <span className="font-mono font-bold text-slate-900">
