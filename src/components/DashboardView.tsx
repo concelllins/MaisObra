@@ -3,7 +3,6 @@ import {
   AlertTriangle,
   ArrowLeft,
   ArrowUpRight,
-  BarChart3,
   Calendar,
   Camera,
   CheckCircle2,
@@ -1642,8 +1641,8 @@ Atualizado em ${formatDateBR(new Date().toISOString())}`;
         </div>
       </section>
 
-      {/* Full-Width Large XY Bar Chart: Valores (R$) x Tempo (Meses) with Block Navigation */}
-      <section aria-label="Gráfico de Valores por Tempo">
+      {/* Full-Width Large Conventional XY Chart: Valores (R$) x Tempo (Meses) with Block Navigation */}
+      <section aria-label="Gráfico XY Convencional de Valores por Tempo">
         <div
           id="sec-dash-chart"
           className="min-w-0 rounded-2xl border border-slate-200 bg-white p-5 sm:p-6 lg:p-7 flex flex-col justify-between scroll-mt-20 shadow-xs"
@@ -1652,15 +1651,15 @@ Atualizado em ${formatDateBR(new Date().toISOString())}`;
             <div className="flex flex-wrap items-start justify-between gap-4">
               <div className="min-w-0">
                 <div className="inline-flex items-center gap-1.5 text-xs font-bold uppercase tracking-wider text-blue-700 mb-1">
-                  <BarChart3 className="h-4 w-4" />
-                  Gráfico de Barras XY · Visão Ampliada por Blocos
+                  <TrendingUp className="h-4 w-4" />
+                  Gráfico XY Convencional · Visão Ampliada por Blocos
                 </div>
                 <h2 className="font-display text-xl sm:text-2xl font-bold text-slate-900">
                   {canSeeFinance ? 'Valores × Tempo' : 'Execução × Tempo'}
                 </h2>
                 <p className="text-xs sm:text-sm text-slate-600 mt-0.5">
                   {canSeeFinance
-                    ? 'Eixo X: Tempo (Meses em blocos) · Eixo Y: Valores em R$ (Previsto, Pago e Em Aberto)'
+                    ? 'Eixo X: Tempo (Meses em blocos) · Eixo Y: Valores em R$ (Curvas Previsto, Pago e Em Aberto)'
                     : 'Eixo X: Tempo (Meses em blocos) · Eixo Y: Metragem Prevista vs Executada'}
                 </p>
               </div>
@@ -1697,16 +1696,25 @@ Atualizado em ${formatDateBR(new Date().toISOString())}`;
             <div className="flex flex-wrap items-center justify-between gap-3">
               <div className="flex flex-wrap items-center gap-4 text-xs font-semibold text-slate-800">
                 <span className="inline-flex items-center gap-2">
-                  <span className="inline-block h-3 w-3 rounded-sm bg-blue-700" />
+                  <span className="relative inline-flex items-center justify-center w-5 h-3">
+                    <span className="w-full border-t-2 border-dashed border-blue-700" />
+                    <span className="absolute h-2.5 w-2.5 rounded-full bg-blue-700 border-2 border-white" />
+                  </span>
                   {canSeeFinance ? 'Previsto (R$)' : 'Previsto (unid.)'}
                 </span>
                 <span className="inline-flex items-center gap-2">
-                  <span className="inline-block h-3 w-3 rounded-sm bg-emerald-600" />
+                  <span className="relative inline-flex items-center justify-center w-5 h-3">
+                    <span className="w-full h-0.5 bg-emerald-600" />
+                    <span className="absolute h-2.5 w-2.5 rounded-full bg-emerald-600 border-2 border-white" />
+                  </span>
                   {canSeeFinance ? 'Valor Pago (R$)' : 'Executado (unid.)'}
                 </span>
                 {canSeeFinance && metrics.totalEmAberto > 0 && (
                   <span className="inline-flex items-center gap-2">
-                    <span className="inline-block h-3 w-3 rounded-sm bg-amber-500" />
+                    <span className="relative inline-flex items-center justify-center w-5 h-3">
+                      <span className="w-full h-0.5 bg-amber-500" />
+                      <span className="absolute h-2.5 w-2.5 rounded-full bg-amber-500 border-2 border-white" />
+                    </span>
                     Em Aberto (R$)
                   </span>
                 )}
@@ -1799,7 +1807,7 @@ Atualizado em ${formatDateBR(new Date().toISOString())}`;
                 Sem período ou lançamentos registrados ainda
               </p>
               <p className="mt-1 max-w-md text-xs text-slate-600">
-                Defina as datas da obra ou adicione lançamentos financeiros para visualizar o gráfico de barras Valores × Tempo.
+                Defina as datas da obra ou adicione lançamentos financeiros para visualizar o gráfico XY Valores × Tempo.
               </p>
               {canEditStages && (
                 <button
@@ -1816,7 +1824,7 @@ Atualizado em ${formatDateBR(new Date().toISOString())}`;
             (() => {
               const allItems = xyTimeBarRows;
               const isAcum = chartScaleMode === 'acumulado';
-              const showOpenBar = canSeeFinance && metrics.totalEmAberto > 0;
+              const showOpenSeries = canSeeFinance && metrics.totalEmAberto > 0;
 
               const effectiveBlockSize =
                 chartBlockSize === 0 ? Math.max(1, allItems.length) : chartBlockSize;
@@ -1840,24 +1848,24 @@ Atualizado em ${formatDateBR(new Date().toISOString())}`;
               const getVals = (row: (typeof allItems)[number]) => {
                 if (!canSeeFinance) {
                   return {
-                    bar1: isAcum ? row.accFisPrev : row.fisPrevMes,
-                    bar2: isAcum ? row.accFisExec : row.fisExecMes,
-                    bar3: 0,
+                    val1: isAcum ? row.accFisPrev : row.fisPrevMes,
+                    val2: isAcum ? row.accFisExec : row.fisExecMes,
+                    val3: 0,
                   };
                 }
                 return {
-                  bar1: isAcum ? row.accPrevisto : row.previstoMes,
-                  bar2: isAcum ? row.accPago : row.pagoMes,
-                  bar3: showOpenBar ? (isAcum ? row.accEmAberto : row.emAbertoMes) : 0,
+                  val1: isAcum ? row.accPrevisto : row.previstoMes,
+                  val2: isAcum ? row.accPago : row.pagoMes,
+                  val3: showOpenSeries ? (isAcum ? row.accEmAberto : row.emAbertoMes) : 0,
                 };
               };
 
-              // Keep consistent vertical scale across blocks so heights compare accurately
+              // Keep consistent vertical scale across blocks so curves compare accurately
               const rawMaxY = Math.max(
                 canSeeFinance ? 1000 : 10,
                 ...allItems.map((r) => {
                   const v = getVals(r);
-                  return Math.max(v.bar1, v.bar2, v.bar3);
+                  return Math.max(v.val1, v.val2, v.val3);
                 })
               );
               const maxY = canSeeFinance
@@ -1865,25 +1873,24 @@ Atualizado em ${formatDateBR(new Date().toISOString())}`;
                 : Math.max(10, Math.ceil((rawMaxY * 1.15) / 10) * 10);
 
               const svgW = Math.max(880, items.length * 145 + 110);
-              const svgH = 380;
-              const padLeft = 78;
-              const padRight = 28;
-              const padTop = 34;
-              const padBottom = 58;
+              const svgH = 390;
+              const padLeft = 82;
+              const padRight = 36;
+              const padTop = 36;
+              const padBottom = 60;
               const plotW = svgW - padLeft - padRight;
               const plotH = svgH - padTop - padBottom;
-              const stepW = plotW / Math.max(1, items.length);
+              const yBase = padTop + plotH;
 
-              const barCount = showOpenBar ? 3 : 2;
-              const groupInnerGap = items.length <= 6 ? 8 : 5;
-              const groupMaxW = Math.min(116, Math.max(36, stepW * 0.68));
-              const singleBarW = Math.max(
-                10,
-                Math.min(34, (groupMaxW - groupInnerGap * (barCount - 1)) / barCount)
-              );
-              const totalGroupW = singleBarW * barCount + groupInnerGap * (barCount - 1);
+              const xInset = items.length === 1 ? plotW / 2 : Math.min(54, Math.max(34, plotW * 0.065));
+              const usableW = Math.max(1, plotW - xInset * 2);
+              const getPointX = (idx: number) =>
+                items.length === 1
+                  ? padLeft + plotW / 2
+                  : padLeft + xInset + (idx / (items.length - 1)) * usableW;
+              const hitSpanW =
+                items.length === 1 ? plotW : usableW / Math.max(1, items.length - 1);
 
-              const getCenterX = (idx: number) => padLeft + stepW * (idx + 0.5);
               const getY = (val: number) =>
                 padTop + plotH - (Math.min(maxY, Math.max(0, val)) / maxY) * plotH;
 
@@ -1891,12 +1898,15 @@ Atualizado em ${formatDateBR(new Date().toISOString())}`;
                 items.find((i) => i.ym === hoveredMonthYm) ??
                 items[items.length - 1] ??
                 items[0];
-              const activeVals = activeRow ? getVals(activeRow) : { bar1: 0, bar2: 0, bar3: 0 };
+              const activeIdx = activeRow
+                ? items.findIndex((i) => i.ym === activeRow.ym)
+                : -1;
+              const activeVals = activeRow ? getVals(activeRow) : { val1: 0, val2: 0, val3: 0 };
 
               const formatYAxisTick = (val: number) =>
                 canSeeFinance ? formatCompactBRL(val) : `${formatNumber(val, 0)}`;
 
-              const formatBarTag = (val: number) => {
+              const formatValueTag = (val: number) => {
                 if (val <= 0) return '';
                 if (!canSeeFinance) return formatNumber(val, 0);
                 if (val >= 1_000_000) return `${formatNumber(val / 1_000_000, 1)}M`;
@@ -1910,6 +1920,29 @@ Atualizado em ${formatDateBR(new Date().toISOString())}`;
                 const nextSlice = blocks[clamped]?.slice ?? [];
                 setHoveredMonthYm(nextSlice[0]?.ym ?? null);
               };
+
+              const seriesPoints = items.map((row, idx) => {
+                const v = getVals(row);
+                const x = getPointX(idx);
+                return {
+                  row,
+                  idx,
+                  x,
+                  y1: getY(v.val1),
+                  y2: getY(v.val2),
+                  y3: getY(v.val3),
+                  v,
+                };
+              });
+
+              const polyPrev = seriesPoints.map((p) => `${p.x},${p.y1}`).join(' ');
+              const polyPago = seriesPoints.map((p) => `${p.x},${p.y2}`).join(' ');
+              const polyOpen = seriesPoints.map((p) => `${p.x},${p.y3}`).join(' ');
+
+              const firstX = seriesPoints[0]?.x ?? padLeft;
+              const lastX = seriesPoints[seriesPoints.length - 1]?.x ?? padLeft + plotW;
+              const areaPrev = `${firstX},${yBase} ${polyPrev} ${lastX},${yBase}`;
+              const areaPago = `${firstX},${yBase} ${polyPago} ${lastX},${yBase}`;
 
               return (
                 <div className="mt-4 space-y-4">
@@ -1965,12 +1998,12 @@ Atualizado em ${formatDateBR(new Date().toISOString())}`;
                     )}
                   </div>
 
-                  {/* Active Month Detail Readout */}
+                  {/* Active Month Coordinate Readout */}
                   {activeRow && (
                     <div className="flex flex-wrap items-center justify-between gap-2.5 rounded-xl border border-slate-200 bg-slate-50 px-4 py-3 text-xs sm:text-sm">
                       <div className="flex items-center gap-2.5 min-w-0">
                         <span className="rounded-lg bg-slate-900 px-2.5 py-1 font-mono text-xs font-bold text-white">
-                          {activeRow.label}
+                          X = {activeRow.label}
                         </span>
                         <span className="font-semibold text-slate-800">
                           {isAcum ? 'Acumulado até o mês' : 'Movimento do mês'}
@@ -1981,14 +2014,14 @@ Atualizado em ${formatDateBR(new Date().toISOString())}`;
                         {canSeeFinance ? (
                           <>
                             <span className="text-blue-700">
-                              Previsto: <strong>{formatCurrency(activeVals.bar1)}</strong>
+                              Previsto: <strong>{formatCurrency(activeVals.val1)}</strong>
                             </span>
                             <span className="text-emerald-700">
-                              Pago: <strong>{formatCurrency(activeVals.bar2)}</strong>
+                              Pago: <strong>{formatCurrency(activeVals.val2)}</strong>
                             </span>
-                            {showOpenBar && (
+                            {showOpenSeries && (
                               <span className="text-amber-700">
-                                Em aberto: <strong>{formatCurrency(activeVals.bar3)}</strong>
+                                Em aberto: <strong>{formatCurrency(activeVals.val3)}</strong>
                               </span>
                             )}
                             {(isAcum ? activeRow.accAportes : activeRow.aportesMes) > 0 && (
@@ -2005,10 +2038,10 @@ Atualizado em ${formatDateBR(new Date().toISOString())}`;
                         ) : (
                           <>
                             <span className="text-blue-700">
-                              Previsto: <strong>{formatNumber(activeVals.bar1, 1)} unid.</strong>
+                              Previsto: <strong>{formatNumber(activeVals.val1, 1)} unid.</strong>
                             </span>
                             <span className="text-emerald-700">
-                              Executado: <strong>{formatNumber(activeVals.bar2, 1)} unid.</strong>
+                              Executado: <strong>{formatNumber(activeVals.val2, 1)} unid.</strong>
                             </span>
                           </>
                         )}
@@ -2016,21 +2049,21 @@ Atualizado em ${formatDateBR(new Date().toISOString())}`;
                     </div>
                   )}
 
-                  {/* Large High-Visibility SVG XY Bar Chart */}
+                  {/* Large High-Visibility Conventional Cartesian XY Chart */}
                   <div className="w-full overflow-x-auto pb-1 rounded-xl border border-slate-100 bg-slate-50/40 p-2 sm:p-3">
                     <svg
                       viewBox={`0 0 ${svgW} ${svgH}`}
                       style={{ minWidth: `${Math.max(580, items.length * 120)}px` }}
-                      className="w-full sm:min-w-0 h-[320px] sm:h-[380px] lg:h-[410px] overflow-visible select-none"
+                      className="w-full sm:min-w-0 h-[320px] sm:h-[380px] lg:h-[420px] overflow-visible select-none"
                       role="img"
-                      aria-label="Gráfico de barras XY ampliado indicando Valores por Tempo"
+                      aria-label="Gráfico XY convencional indicando Valores por Tempo"
                     >
-                      {/* Y Gridlines & Ticks */}
+                      {/* Horizontal Y Gridlines & Ticks */}
                       {[0, 0.25, 0.5, 0.75, 1].map((t) => {
                         const val = Math.round(maxY * (1 - t));
                         const y = padTop + plotH * t;
                         return (
-                          <g key={t}>
+                          <g key={`y-${t}`}>
                             <line
                               x1={padLeft}
                               y1={y}
@@ -2040,6 +2073,15 @@ Atualizado em ${formatDateBR(new Date().toISOString())}`;
                               stroke="currentColor"
                               strokeWidth="1.2"
                               strokeDasharray={t === 1 ? undefined : '4 4'}
+                            />
+                            <line
+                              x1={padLeft - 5}
+                              y1={y}
+                              x2={padLeft}
+                              y2={y}
+                              className="text-slate-500"
+                              stroke="currentColor"
+                              strokeWidth="1.4"
                             />
                             <text
                               x={padLeft - 10}
@@ -2053,129 +2095,257 @@ Atualizado em ${formatDateBR(new Date().toISOString())}`;
                         );
                       })}
 
+                      {/* Vertical Cartesian X Gridlines & Ticks */}
+                      {seriesPoints.map((pt) => (
+                        <g key={`xgrid-${pt.row.ym}`}>
+                          <line
+                            x1={pt.x}
+                            y1={padTop}
+                            x2={pt.x}
+                            y2={yBase}
+                            className="text-slate-200"
+                            stroke="currentColor"
+                            strokeWidth="1"
+                            strokeDasharray="4 4"
+                          />
+                          <line
+                            x1={pt.x}
+                            y1={yBase}
+                            x2={pt.x}
+                            y2={yBase + 6}
+                            className="text-slate-500"
+                            stroke="currentColor"
+                            strokeWidth="1.4"
+                          />
+                        </g>
+                      ))}
+
                       {/* Y Axis Title */}
                       <text
                         x={16}
                         y={padTop + plotH / 2}
                         textAnchor="middle"
                         transform={`rotate(-90, 16, ${padTop + plotH / 2})`}
-                        className="fill-current text-slate-600 text-[12px] font-bold"
+                        className="fill-current text-slate-700 text-[12px] font-bold"
                       >
                         {canSeeFinance ? 'Eixo Y — Valores (R$)' : 'Eixo Y — Execução'}
                       </text>
 
-                      {/* Primary XY Axes */}
+                      {/* Primary Cartesian XY Axes + Arrowheads */}
                       <line
                         x1={padLeft}
-                        y1={padTop}
+                        y1={padTop - 8}
                         x2={padLeft}
-                        y2={padTop + plotH}
-                        className="text-slate-400"
+                        y2={yBase}
+                        className="text-slate-500"
                         stroke="currentColor"
-                        strokeWidth="1.6"
+                        strokeWidth="1.8"
+                      />
+                      <polygon
+                        points={`${padLeft},${padTop - 13} ${padLeft - 4},${padTop - 5} ${padLeft + 4},${padTop - 5}`}
+                        className="fill-current text-slate-500"
                       />
                       <line
                         x1={padLeft}
-                        y1={padTop + plotH}
-                        x2={svgW - padRight}
-                        y2={padTop + plotH}
-                        className="text-slate-400"
+                        y1={yBase}
+                        x2={svgW - padRight + 8}
+                        y2={yBase}
+                        className="text-slate-500"
                         stroke="currentColor"
-                        strokeWidth="1.6"
+                        strokeWidth="1.8"
+                      />
+                      <polygon
+                        points={`${svgW - padRight + 13},${yBase} ${svgW - padRight + 5},${yBase - 4} ${svgW - padRight + 5},${yBase + 4}`}
+                        className="fill-current text-slate-500"
                       />
 
-                      {/* Grouped XY Bars per Time Period */}
-                      {items.map((row, idx) => {
-                        const cx = getCenterX(idx);
-                        const groupStartX = cx - totalGroupW / 2;
-                        const isActive = activeRow?.ym === row.ym;
-                        const vals = getVals(row);
+                      {/* Soft Area Fills under XY Curves (when 2+ points) */}
+                      {seriesPoints.length >= 2 && (
+                        <>
+                          <polygon points={areaPrev} fill="#1d4ed8" fillOpacity={0.07} />
+                          <polygon points={areaPago} fill="#059669" fillOpacity={0.11} />
+                        </>
+                      )}
 
-                        const bars = [
-                          { key: 'prev', val: vals.bar1, color: '#1d4ed8', x: groupStartX },
-                          {
-                            key: 'pago',
-                            val: vals.bar2,
-                            color: '#059669',
-                            x: groupStartX + singleBarW + groupInnerGap,
-                          },
-                          ...(showOpenBar
-                            ? [
-                                {
-                                  key: 'open',
-                                  val: vals.bar3,
-                                  color: '#d97706',
-                                  x: groupStartX + (singleBarW + groupInnerGap) * 2,
-                                },
-                              ]
-                            : []),
-                        ];
+                      {/* Active Coordinate Crosshair Guides */}
+                      {activeIdx >= 0 && seriesPoints[activeIdx] && (
+                        <g>
+                          <line
+                            x1={seriesPoints[activeIdx].x}
+                            y1={padTop}
+                            x2={seriesPoints[activeIdx].x}
+                            y2={yBase}
+                            stroke="#0f172a"
+                            strokeWidth="1.4"
+                            strokeDasharray="4 3"
+                            strokeOpacity={0.45}
+                          />
+                          <line
+                            x1={padLeft}
+                            y1={seriesPoints[activeIdx].y2}
+                            x2={seriesPoints[activeIdx].x}
+                            y2={seriesPoints[activeIdx].y2}
+                            stroke="#059669"
+                            strokeWidth="1.2"
+                            strokeDasharray="3 3"
+                            strokeOpacity={0.55}
+                          />
+                        </g>
+                      )}
 
-                        const showBarValue = isActive || items.length <= 8;
+                      {/* Single-point Horizontal Coordinate References (when block has 1 month) */}
+                      {seriesPoints.length === 1 && seriesPoints[0] && (
+                        <g>
+                          <line
+                            x1={padLeft}
+                            y1={seriesPoints[0].y1}
+                            x2={seriesPoints[0].x}
+                            y2={seriesPoints[0].y1}
+                            stroke="#1d4ed8"
+                            strokeWidth="2"
+                            strokeDasharray="5 4"
+                          />
+                          <line
+                            x1={padLeft}
+                            y1={seriesPoints[0].y2}
+                            x2={seriesPoints[0].x}
+                            y2={seriesPoints[0].y2}
+                            stroke="#059669"
+                            strokeWidth="2"
+                            strokeDasharray="5 4"
+                          />
+                        </g>
+                      )}
+
+                      {/* XY Polylines */}
+                      {seriesPoints.length >= 2 && (
+                        <>
+                          <polyline
+                            fill="none"
+                            stroke="#1d4ed8"
+                            strokeWidth="2.5"
+                            strokeDasharray="6 4"
+                            strokeLinecap="round"
+                            strokeLinejoin="round"
+                            points={polyPrev}
+                          />
+                          {showOpenSeries && (
+                            <polyline
+                              fill="none"
+                              stroke="#d97706"
+                              strokeWidth="2.2"
+                              strokeLinecap="round"
+                              strokeLinejoin="round"
+                              points={polyOpen}
+                            />
+                          )}
+                          <polyline
+                            fill="none"
+                            stroke="#059669"
+                            strokeWidth="3"
+                            strokeLinecap="round"
+                            strokeLinejoin="round"
+                            points={polyPago}
+                          />
+                        </>
+                      )}
+
+                      {/* Coordinate Vertices, Value Tags, X-Axis Labels & Interactive Hit Targets */}
+                      {seriesPoints.map((pt) => {
+                        const isActive = activeRow?.ym === pt.row.ym;
+                        const showTag = isActive || items.length <= 8;
+                        const closeDiff = Math.abs(pt.y1 - pt.y2) < 18;
+                        const prevAbove = !closeDiff || pt.y1 <= pt.y2;
+                        const pagoAbove = !closeDiff || pt.y2 < pt.y1;
+
+                        const prevTagY = prevAbove
+                          ? Math.max(padTop + 14, pt.y1 - 11)
+                          : Math.min(yBase - 8, pt.y1 + 19);
+                        const pagoTagY = pagoAbove
+                          ? Math.max(padTop + 14, pt.y2 - 12)
+                          : Math.min(yBase - 8, pt.y2 + 19);
+
+                        const hitLeft = Math.max(padLeft, pt.x - hitSpanW / 2);
+                        const hitRight = Math.min(padLeft + plotW, pt.x + hitSpanW / 2);
 
                         return (
                           <g
-                            key={row.ym}
+                            key={pt.row.ym}
                             className="cursor-pointer"
-                            onMouseEnter={() => setHoveredMonthYm(row.ym)}
-                            onClick={() => setHoveredMonthYm(row.ym)}
+                            onMouseEnter={() => setHoveredMonthYm(pt.row.ym)}
+                            onClick={() => setHoveredMonthYm(pt.row.ym)}
                           >
+                            {/* Previsto point */}
                             {isActive && (
-                              <rect
-                                x={cx - stepW * 0.44}
-                                y={padTop}
-                                width={stepW * 0.88}
-                                height={plotH}
-                                rx={8}
-                                fill="#0f172a"
-                                fillOpacity={0.055}
-                              />
+                              <circle cx={pt.x} cy={pt.y1} r={9.5} fill="#1d4ed8" fillOpacity={0.16} />
+                            )}
+                            <circle
+                              cx={pt.x}
+                              cy={pt.y1}
+                              r={isActive ? 6 : 4.5}
+                              fill="#1d4ed8"
+                              stroke="#ffffff"
+                              strokeWidth={2}
+                            />
+
+                            {/* Em Aberto point */}
+                            {showOpenSeries && (
+                              <>
+                                {isActive && (
+                                  <circle cx={pt.x} cy={pt.y3} r={8.5} fill="#d97706" fillOpacity={0.16} />
+                                )}
+                                <circle
+                                  cx={pt.x}
+                                  cy={pt.y3}
+                                  r={isActive ? 5.5 : 4}
+                                  fill="#d97706"
+                                  stroke="#ffffff"
+                                  strokeWidth={2}
+                                />
+                              </>
                             )}
 
-                            {bars.map((b) => {
-                              const yBar = getY(b.val);
-                              const hBar = Math.max(0, padTop + plotH - yBar);
-                              return (
-                                <g key={b.key}>
-                                  {hBar > 0 ? (
-                                    <rect
-                                      x={b.x}
-                                      y={yBar}
-                                      width={singleBarW}
-                                      height={hBar}
-                                      rx={4}
-                                      fill={b.color}
-                                      fillOpacity={isActive ? 1 : 0.86}
-                                    />
-                                  ) : (
-                                    <rect
-                                      x={b.x}
-                                      y={padTop + plotH - 3}
-                                      width={singleBarW}
-                                      height={3}
-                                      rx={1.5}
-                                      fill={b.color}
-                                      fillOpacity={0.22}
-                                    />
-                                  )}
-                                  {showBarValue && b.val > 0 && hBar >= 8 && (
-                                    <text
-                                      x={b.x + singleBarW / 2}
-                                      y={Math.max(padTop + 12, yBar - 6)}
-                                      textAnchor="middle"
-                                      className="fill-current font-mono text-[11px] font-bold text-slate-800"
-                                    >
-                                      {formatBarTag(b.val)}
-                                    </text>
-                                  )}
-                                </g>
-                              );
-                            })}
+                            {/* Pago / Executado point */}
+                            {isActive && (
+                              <circle cx={pt.x} cy={pt.y2} r={10.5} fill="#059669" fillOpacity={0.18} />
+                            )}
+                            <circle
+                              cx={pt.x}
+                              cy={pt.y2}
+                              r={isActive ? 6.5 : 5}
+                              fill="#059669"
+                              stroke="#ffffff"
+                              strokeWidth={2.2}
+                            />
+
+                            {/* Coordinate Value Labels */}
+                            {showTag && pt.v.val1 > 0 && (
+                              <text
+                                x={pt.x}
+                                y={prevTagY}
+                                textAnchor="middle"
+                                style={{ paintOrder: 'stroke', stroke: '#ffffff', strokeWidth: 3.5 }}
+                                className="fill-current font-mono text-[11px] font-bold text-blue-700"
+                              >
+                                {formatValueTag(pt.v.val1)}
+                              </text>
+                            )}
+                            {showTag && pt.v.val2 > 0 && (
+                              <text
+                                x={pt.x}
+                                y={pagoTagY}
+                                textAnchor="middle"
+                                style={{ paintOrder: 'stroke', stroke: '#ffffff', strokeWidth: 3.5 }}
+                                className="fill-current font-mono text-[11px] font-bold text-emerald-700"
+                              >
+                                {formatValueTag(pt.v.val2)}
+                              </text>
+                            )}
 
                             {/* X-axis Month Label */}
                             <text
-                              x={cx}
-                              y={padTop + plotH + 24}
+                              x={pt.x}
+                              y={yBase + 24}
                               textAnchor="middle"
                               className={`font-mono text-[13px] ${
                                 isActive
@@ -2183,21 +2353,21 @@ Atualizado em ${formatDateBR(new Date().toISOString())}`;
                                   : 'fill-current text-slate-700 font-semibold'
                               }`}
                             >
-                              {row.label}
+                              {pt.row.label}
                             </text>
 
-                            {/* Full-column hover/touch hit target */}
+                            {/* Column hover/tap hit target */}
                             <rect
-                              x={cx - stepW / 2}
+                              x={hitLeft}
                               y={padTop}
-                              width={stepW}
-                              height={plotH + 32}
+                              width={Math.max(24, hitRight - hitLeft)}
+                              height={plotH + 34}
                               fill="transparent"
                             >
                               <title>
                                 {canSeeFinance
-                                  ? `${row.label} (${isAcum ? 'Acumulado' : 'Mensal'}): Previsto ${formatCurrency(vals.bar1)} | Pago ${formatCurrency(vals.bar2)}${showOpenBar ? ` | Em aberto ${formatCurrency(vals.bar3)}` : ''}`
-                                  : `${row.label} (${isAcum ? 'Acumulado' : 'Mensal'}): Previsto ${formatNumber(vals.bar1, 1)} | Executado ${formatNumber(vals.bar2, 1)}`}
+                                  ? `${pt.row.label} (${isAcum ? 'Acumulado' : 'Mensal'}): Previsto ${formatCurrency(pt.v.val1)} | Pago ${formatCurrency(pt.v.val2)}${showOpenSeries ? ` | Em aberto ${formatCurrency(pt.v.val3)}` : ''}`
+                                  : `${pt.row.label} (${isAcum ? 'Acumulado' : 'Mensal'}): Previsto ${formatNumber(pt.v.val1, 1)} | Executado ${formatNumber(pt.v.val2, 1)}`}
                               </title>
                             </rect>
                           </g>
@@ -2210,7 +2380,7 @@ Atualizado em ${formatDateBR(new Date().toISOString())}`;
                         textAnchor="middle"
                         className="fill-current text-slate-600 text-[12px] font-semibold"
                       >
-                        Eixo X — Tempo (Meses) · use os botões acima para passar de bloco em bloco
+                        Eixo X — Tempo (Meses) · passe o cursor ou toque nos pontos e navegue por blocos
                       </text>
                     </svg>
                   </div>
