@@ -52,6 +52,7 @@ import { ProjectModal } from './components/ProjectModal';
 import { WhatsAppModal } from './components/WhatsAppModal';
 import { GaleriaObraModal } from './components/GaleriaObraModal';
 import { OfflineBanner, PWAInstallButton } from './components/PWAInstallBanner';
+import { PropagandaSlot } from './components/PropagandaSlot';
 import { formatDateBR, formatNumber, todayISO } from './utils/format';
 import { NAV_LABELS, ROLE_LABELS_I18N, UI_COPY } from './utils/i18n';
 import { getTabTopics, NavSignal, TopicItem } from './utils/navTopics';
@@ -335,6 +336,10 @@ export function App() {
             onUpdateEtapa={store.updateEtapa}
             onAddDiaParado={store.addDiaParado}
             onDeleteDiaParado={store.deleteDiaParado}
+            horizontalAd={store.appSettings.propagandaHorizontal}
+            onSaveHorizontalAd={(propagandaHorizontal) =>
+              store.updateAppSettings({ propagandaHorizontal })
+            }
           />
         );
       case 'cronograma':
@@ -600,7 +605,7 @@ export function App() {
               </div>
             </div>
 
-            <nav className="flex-1 overflow-y-auto p-3 space-y-4" aria-label="Tópicos da aba">
+            <nav className="flex-1 min-h-0 overflow-y-auto p-3 space-y-4" aria-label="Tópicos da aba">
               {topicGroups.map((group) => (
                 <div key={group.heading} className="space-y-1">
                   <p className="px-2 text-[11px] font-semibold uppercase tracking-wider text-slate-300">
@@ -637,6 +642,15 @@ export function App() {
                 </div>
               ))}
             </nav>
+
+            <div className="border-t border-slate-800 p-3 shrink-0">
+              <PropagandaSlot
+                variant="vertical"
+                ad={store.appSettings.propagandaVertical}
+                canEdit={store.activeRole === 'gestor'}
+                onSave={(propagandaVertical) => store.updateAppSettings({ propagandaVertical })}
+              />
+            </div>
           </div>
         </div>
       );
@@ -878,7 +892,7 @@ export function App() {
       </div>
 
       <nav
-        className="flex-1 overflow-y-auto p-3 space-y-4"
+        className="flex-1 min-h-0 overflow-y-auto p-3 space-y-4"
         aria-label={`Tópicos de ${currentTabItem.label}`}
       >
         {topicGroups.map((group) => (
@@ -918,6 +932,16 @@ export function App() {
           </div>
         ))}
       </nav>
+
+      {/* Campo Vertical de Propaganda nas abas laterais secundárias */}
+      <div className="border-t border-slate-800 p-3 shrink-0">
+        <PropagandaSlot
+          variant="vertical"
+          ad={store.appSettings.propagandaVertical}
+          canEdit={store.activeRole === 'gestor'}
+          onSave={(propagandaVertical) => store.updateAppSettings({ propagandaVertical })}
+        />
+      </div>
     </div>
   );
 

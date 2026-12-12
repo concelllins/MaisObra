@@ -495,6 +495,25 @@ export const DEFAULT_APP_SETTINGS: AppSettings = {
   accentColor: 'blue',
   fontFamily: 'jakarta',
   layoutMode: 'auto',
+  propagandaHorizontal: {
+    ativo: true,
+    badgeLabel: 'Publicidade',
+    titulo: 'Espaço para Propaganda Horizontal',
+    descricao:
+      'Divulgue parceiros, fornecedores da construção ou avisos estratégicos (recomendado: 1200×160 px).',
+    ctaLabel: 'Saiba mais',
+    linkUrl: '',
+    imageDataUrl: '',
+  },
+  propagandaVertical: {
+    ativo: true,
+    badgeLabel: 'Publicidade',
+    titulo: 'Espaço Vertical',
+    descricao: 'Anúncio lateral para parceiros e serviços (recomendado: 240×320 px).',
+    ctaLabel: 'Ver detalhes',
+    linkUrl: '',
+    imageDataUrl: '',
+  },
 };
 
 export const DEFAULT_GESTOR_PROFILE: UserProfile = {

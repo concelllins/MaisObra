@@ -114,12 +114,24 @@ export interface VisitanteEnvioItem {
   criadoEm: string;
 }
 
+export interface AdSlotConfig {
+  ativo: boolean;
+  badgeLabel?: string;
+  titulo: string;
+  descricao: string;
+  ctaLabel: string;
+  linkUrl: string;
+  imageDataUrl?: string;
+}
+
 export interface AppSettings {
   language: AppLanguage;
   themeMode: ThemeMode;
   accentColor: AccentColor;
   fontFamily: FontOption;
   layoutMode: LayoutMode;
+  propagandaHorizontal?: AdSlotConfig;
+  propagandaVertical?: AdSlotConfig;
 }
 
 export type UnitMeasure = 'm²' | 'm³' | 'm' | 'un' | 'vb' | 'kg' | 'sc' | 'L';

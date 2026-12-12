@@ -23,6 +23,7 @@ import {
   TrendingUp,
 } from 'lucide-react';
 import {
+  AdSlotConfig,
   CriticalAlert,
   DiaParadoItem,
   Etapa,
@@ -49,6 +50,7 @@ import { NavSignal } from '../utils/navTopics';
 import { FinanceiroView } from './FinanceiroView';
 import { ViabilidadeView } from './ViabilidadeView';
 import { ResumoView } from './ResumoView';
+import { PropagandaSlot } from './PropagandaSlot';
 
 type DashboardHubMode = 'geral' | 'financeiro' | 'viabilidade' | 'resumo';
 
@@ -77,6 +79,8 @@ interface DashboardViewProps {
   onUpdateEtapa?: (etapaId: string, patch: Partial<Etapa>) => void;
   onAddDiaParado?: (item: Omit<DiaParadoItem, 'id' | 'criadoEm'>) => void;
   onDeleteDiaParado?: (id: string) => void;
+  horizontalAd?: AdSlotConfig;
+  onSaveHorizontalAd?: (next: AdSlotConfig) => void;
 }
 
 function niceCurrencyMax(rawMax: number): number {
@@ -126,6 +130,8 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
   onUpdateEtapa,
   onAddDiaParado,
   onDeleteDiaParado,
+  horizontalAd,
+  onSaveHorizontalAd,
 }) => {
   const [hubMode, setHubMode] = useState<DashboardHubMode>('geral');
   const [imgError, setImgError] = useState(false);
@@ -769,6 +775,16 @@ Atualizado em ${formatDateBR(new Date().toISOString())}`;
               );
             })}
           </div>
+        </div>
+
+        {/* Campo Horizontal de Propaganda dentro da tag Painel Geral Unificado */}
+        <div className="border-t border-slate-800/90 bg-slate-950/60 px-4 py-3 sm:px-5">
+          <PropagandaSlot
+            variant="horizontal"
+            ad={horizontalAd}
+            canEdit={activeRole === 'gestor'}
+            onSave={onSaveHorizontalAd}
+          />
         </div>
       </section>
 
