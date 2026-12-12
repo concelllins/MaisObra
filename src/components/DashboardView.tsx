@@ -14,7 +14,9 @@ import {
   FileSignature,
   Images,
   LayoutDashboard,
+  Maximize2,
   MessageCircle,
+  Minimize2,
   Package,
   PieChart,
   Plus,
@@ -35,6 +37,7 @@ import {
 } from '../types';
 import { formatCurrency, formatDateBR, formatNumber } from '../utils/format';
 import {
+  buildMonthRange,
   buildProjectPatchFromPropertyField,
   computeLivePropertyMetricsPreview,
   computePhysicalProgress,
@@ -136,7 +139,8 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
   const [imgError, setImgError] = useState(false);
   const [hoveredMonthYm, setHoveredMonthYm] = useState<string | null>(null);
   const [chartScaleMode, setChartScaleMode] = useState<'mensal' | 'acumulado'>('mensal');
-  const [chartBlockSize, setChartBlockSize] = useState<4 | 6 | 0>(4);
+  const [chartZoomMode, setChartZoomMode] = useState<'overview_all' | 'zoom_fewer'>('overview_all');
+  const [chartBlockSize, setChartBlockSize] = useState<4 | 6>(4);
   const [chartBlockIdx, setChartBlockIdx] = useState<number>(0);
   const [editingField, setEditingField] = useState<PropertyEditableField | null>(null);
   const [draftValue, setDraftValue] = useState('');
@@ -269,10 +273,27 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
     const viabMap = new Map(viability.monthlySeries.map((m) => [m.ym, m]));
 
     const monthKeysSet = new Set<string>();
-    viability.monthlySeries.forEach((m) => monthKeysSet.add(m.ym));
-    finSummary.monthlySeries.forEach((m) => {
-      if (m.ym !== 'sem_data') monthKeysSet.add(m.ym);
+    viability.monthlySeries.forEach((m) => {
+      if (/^\d{4}-\d{2}$/.test(m.ym)) monthKeysSet.add(m.ym);
     });
+    finSummary.monthlySeries.forEach((m) => {
+      if (m.ym !== 'sem_data' && /^\d{4}-\d{2}$/.test(m.ym)) monthKeysSet.add(m.ym);
+    });
+    project.etapas.forEach((etp) => {
+      const sYm = (etp.dataInicio || '').slice(0, 7);
+      const eYm = (etp.dataFim || '').slice(0, 7);
+      if (/^\d{4}-\d{2}$/.test(sYm)) monthKeysSet.add(sYm);
+      if (/^\d{4}-\d{2}$/.test(eYm)) monthKeysSet.add(eYm);
+    });
+
+    const rawSortedBase = Array.from(monthKeysSet).sort();
+    if (rawSortedBase.length >= 2) {
+      const spanned = buildMonthRange(
+        `${rawSortedBase[0]}-01`,
+        `${rawSortedBase[rawSortedBase.length - 1]}-01`
+      );
+      spanned.forEach((ym) => monthKeysSet.add(ym));
+    }
 
     const sortedKeys = Array.from(monthKeysSet).sort();
     if (finMap.has('sem_data')) sortedKeys.push('sem_data');
@@ -1641,7 +1662,7 @@ Atualizado em ${formatDateBR(new Date().toISOString())}`;
         </div>
       </section>
 
-      {/* Full-Width Large Conventional XY Chart: Valores (R$) x Tempo (Meses) with Block Navigation */}
+      {/* Full-Width Conventional XY Chart: Full History + Zoom Scale Toggle */}
       <section aria-label="Gráfico XY Convencional de Valores por Tempo">
         <div
           id="sec-dash-chart"
@@ -1652,15 +1673,17 @@ Atualizado em ${formatDateBR(new Date().toISOString())}`;
               <div className="min-w-0">
                 <div className="inline-flex items-center gap-1.5 text-xs font-bold uppercase tracking-wider text-blue-700 mb-1">
                   <TrendingUp className="h-4 w-4" />
-                  Gráfico XY Convencional · Visão Ampliada por Blocos
+                  {chartZoomMode === 'overview_all'
+                    ? 'Gráfico XY · Todo o Histórico (Menor Escala · Todos Apontamentos)'
+                    : 'Gráfico XY · Visão Ampliada (Maior Escala · Menos Apontamentos)'}
                 </div>
                 <h2 className="font-display text-xl sm:text-2xl font-bold text-slate-900">
                   {canSeeFinance ? 'Valores × Tempo' : 'Execução × Tempo'}
                 </h2>
                 <p className="text-xs sm:text-sm text-slate-600 mt-0.5">
                   {canSeeFinance
-                    ? 'Eixo X: Tempo (Meses em blocos) · Eixo Y: Valores em R$ (Curvas Previsto, Pago e Em Aberto)'
-                    : 'Eixo X: Tempo (Meses em blocos) · Eixo Y: Metragem Prevista vs Executada'}
+                    ? 'Eixo X: Todo o histórico mensal · Eixo Y: Valores em R$ (Curvas Previsto, Pago e Em Aberto)'
+                    : 'Eixo X: Todo o histórico mensal · Eixo Y: Metragem Prevista vs Executada'}
                 </p>
               </div>
 
@@ -1721,34 +1744,38 @@ Atualizado em ${formatDateBR(new Date().toISOString())}`;
               </div>
 
               <div className="flex flex-wrap items-center gap-2.5">
-                <div
-                  className="inline-flex rounded-xl bg-slate-900 p-1 text-xs font-semibold"
-                  role="group"
-                  aria-label="Quantidade de meses por bloco"
+                <button
+                  type="button"
+                  onClick={() => {
+                    setChartZoomMode((prev) =>
+                      prev === 'overview_all' ? 'zoom_fewer' : 'overview_all'
+                    );
+                    setChartBlockIdx(0);
+                    setHoveredMonthYm(null);
+                  }}
+                  title={
+                    chartZoomMode === 'overview_all'
+                      ? 'Ampliar escala do gráfico exibindo menos apontamentos por bloco'
+                      : 'Reduzir escala para exibir todo o histórico com todos os apontamentos'
+                  }
+                  className={`inline-flex min-h-[38px] items-center gap-1.5 rounded-xl px-3.5 py-2 text-xs font-bold transition-colors shadow-xs ${
+                    chartZoomMode === 'overview_all'
+                      ? 'bg-slate-900 text-white hover:bg-slate-800'
+                      : 'bg-emerald-700 text-white hover:bg-emerald-800'
+                  }`}
                 >
-                  {[
-                    { value: 4 as const, label: '4 meses' },
-                    { value: 6 as const, label: '6 meses' },
-                    { value: 0 as const, label: 'Todos' },
-                  ].map((opt) => (
-                    <button
-                      key={opt.label}
-                      type="button"
-                      onClick={() => {
-                        setChartBlockSize(opt.value);
-                        setChartBlockIdx(0);
-                        setHoveredMonthYm(null);
-                      }}
-                      className={`rounded-lg px-2.5 py-1.5 transition-colors ${
-                        chartBlockSize === opt.value
-                          ? 'bg-slate-700 text-white shadow-sm'
-                          : 'text-slate-300 hover:text-white'
-                      }`}
-                    >
-                      {opt.label}
-                    </button>
-                  ))}
-                </div>
+                  {chartZoomMode === 'overview_all' ? (
+                    <>
+                      <Maximize2 className="h-3.5 w-3.5" />
+                      Maior Escala · Menos Apontamentos
+                    </>
+                  ) : (
+                    <>
+                      <Minimize2 className="h-3.5 w-3.5" />
+                      Menor Escala · Ver Todos Apontamentos
+                    </>
+                  )}
+                </button>
 
                 <div
                   className="inline-flex rounded-xl bg-slate-900 p-1 text-xs font-semibold"
@@ -1824,10 +1851,13 @@ Atualizado em ${formatDateBR(new Date().toISOString())}`;
             (() => {
               const allItems = xyTimeBarRows;
               const isAcum = chartScaleMode === 'acumulado';
+              const isZoomFewer = chartZoomMode === 'zoom_fewer';
               const showOpenSeries = canSeeFinance && metrics.totalEmAberto > 0;
+              const totalApontamentosHistorico = allItems.reduce((acc, r) => acc + (r.count || 0), 0);
 
-              const effectiveBlockSize =
-                chartBlockSize === 0 ? Math.max(1, allItems.length) : chartBlockSize;
+              const effectiveBlockSize = isZoomFewer
+                ? chartBlockSize
+                : Math.max(1, allItems.length);
               const totalBlocks = Math.max(1, Math.ceil(allItems.length / effectiveBlockSize));
               const safeBlockIdx = Math.min(Math.max(0, chartBlockIdx), totalBlocks - 1);
 
@@ -1843,7 +1873,7 @@ Atualizado em ${formatDateBR(new Date().toISOString())}`;
                 return { idx: bIdx, slice, rangeLabel };
               });
 
-              const items = blocks[safeBlockIdx]?.slice ?? allItems;
+              const items = isZoomFewer ? (blocks[safeBlockIdx]?.slice ?? allItems) : allItems;
 
               const getVals = (row: (typeof allItems)[number]) => {
                 if (!canSeeFinance) {
@@ -1860,10 +1890,11 @@ Atualizado em ${formatDateBR(new Date().toISOString())}`;
                 };
               };
 
-              // Keep consistent vertical scale across blocks so curves compare accurately
+              // In overview_all ("menor escala"), Y fits entire history at once; in zoom_fewer ("maior escala"), Y zooms to visible block
+              const scaleSource = isZoomFewer ? items : allItems;
               const rawMaxY = Math.max(
                 canSeeFinance ? 1000 : 10,
-                ...allItems.map((r) => {
+                ...scaleSource.map((r) => {
                   const v = getVals(r);
                   return Math.max(v.val1, v.val2, v.val3);
                 })
@@ -1872,17 +1903,24 @@ Atualizado em ${formatDateBR(new Date().toISOString())}`;
                 ? niceCurrencyMax(rawMaxY)
                 : Math.max(10, Math.ceil((rawMaxY * 1.15) / 10) * 10);
 
-              const svgW = Math.max(880, items.length * 145 + 110);
-              const svgH = 390;
+              const svgW = isZoomFewer
+                ? Math.max(900, items.length * 185 + 110)
+                : Math.max(760, items.length * (items.length > 14 ? 72 : 84) + 110);
+              const svgH = isZoomFewer ? 445 : 295;
               const padLeft = 82;
               const padRight = 36;
-              const padTop = 36;
-              const padBottom = 60;
+              const padTop = isZoomFewer ? 38 : 30;
+              const padBottom = !isZoomFewer && items.length > 14 ? 66 : 56;
               const plotW = svgW - padLeft - padRight;
               const plotH = svgH - padTop - padBottom;
               const yBase = padTop + plotH;
 
-              const xInset = items.length === 1 ? plotW / 2 : Math.min(54, Math.max(34, plotW * 0.065));
+              const xInset =
+                items.length === 1
+                  ? plotW / 2
+                  : isZoomFewer
+                    ? Math.min(58, Math.max(38, plotW * 0.07))
+                    : Math.min(44, Math.max(24, plotW * 0.04));
               const usableW = Math.max(1, plotW - xInset * 2);
               const getPointX = (idx: number) =>
                 items.length === 1
@@ -1944,59 +1982,108 @@ Atualizado em ${formatDateBR(new Date().toISOString())}`;
               const areaPrev = `${firstX},${yBase} ${polyPrev} ${lastX},${yBase}`;
               const areaPago = `${firstX},${yBase} ${polyPago} ${lastX},${yBase}`;
 
+              const historyRangeLabel =
+                allItems.length > 1
+                  ? `${allItems[0].label} – ${allItems[allItems.length - 1].label}`
+                  : (allItems[0]?.label ?? '');
+
               return (
                 <div className="mt-4 space-y-4">
-                  {/* Block Stepper Navigation Bar */}
-                  <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-slate-800 bg-slate-900 px-3.5 py-2.5 text-white">
-                    <div className="flex items-center gap-2">
-                      <button
-                        type="button"
-                        onClick={() => goToBlock(safeBlockIdx - 1)}
-                        disabled={safeBlockIdx === 0}
-                        className="inline-flex min-h-[38px] items-center gap-1 rounded-lg bg-slate-800 px-3 py-1.5 text-xs font-semibold text-white hover:bg-slate-700 disabled:opacity-40 disabled:cursor-not-allowed transition-colors"
-                      >
-                        <ChevronLeft className="h-4 w-4" />
-                        Bloco Anterior
-                      </button>
-                      <button
-                        type="button"
-                        onClick={() => goToBlock(safeBlockIdx + 1)}
-                        disabled={safeBlockIdx >= totalBlocks - 1}
-                        className="inline-flex min-h-[38px] items-center gap-1 rounded-lg bg-blue-600 px-3 py-1.5 text-xs font-semibold text-white hover:bg-blue-500 disabled:opacity-40 disabled:cursor-not-allowed transition-colors"
-                      >
-                        Próximo Bloco
-                        <ChevronRight className="h-4 w-4" />
-                      </button>
-                    </div>
+                  {/* Context Bar: Full History Overview OR Larger-Scale Block Navigation */}
+                  {isZoomFewer ? (
+                    <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-slate-800 bg-slate-900 px-3.5 py-2.5 text-white">
+                      <div className="flex flex-wrap items-center gap-2">
+                        <button
+                          type="button"
+                          onClick={() => goToBlock(safeBlockIdx - 1)}
+                          disabled={safeBlockIdx === 0}
+                          className="inline-flex min-h-[38px] items-center gap-1 rounded-lg bg-slate-800 px-3 py-1.5 text-xs font-semibold text-white hover:bg-slate-700 disabled:opacity-40 disabled:cursor-not-allowed transition-colors"
+                        >
+                          <ChevronLeft className="h-4 w-4" />
+                          Bloco Anterior
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => goToBlock(safeBlockIdx + 1)}
+                          disabled={safeBlockIdx >= totalBlocks - 1}
+                          className="inline-flex min-h-[38px] items-center gap-1 rounded-lg bg-blue-600 px-3 py-1.5 text-xs font-semibold text-white hover:bg-blue-500 disabled:opacity-40 disabled:cursor-not-allowed transition-colors"
+                        >
+                          Próximo Bloco
+                          <ChevronRight className="h-4 w-4" />
+                        </button>
 
-                    <div className="flex flex-wrap items-center gap-2">
-                      <span className="font-mono text-xs font-bold text-slate-200">
-                        Bloco {safeBlockIdx + 1} de {totalBlocks}
-                      </span>
-                      <span className="rounded-lg bg-slate-800 px-2.5 py-1 font-mono text-xs font-semibold text-blue-300">
-                        {blocks[safeBlockIdx]?.rangeLabel}
-                      </span>
-                    </div>
-
-                    {totalBlocks > 1 && (
-                      <div className="flex flex-wrap items-center gap-1.5">
-                        {blocks.map((b) => (
-                          <button
-                            key={b.idx}
-                            type="button"
-                            onClick={() => goToBlock(b.idx)}
-                            className={`rounded-lg px-2.5 py-1 font-mono text-[11px] font-semibold transition-colors ${
-                              b.idx === safeBlockIdx
-                                ? 'bg-blue-600 text-white'
-                                : 'bg-slate-800 text-slate-300 hover:bg-slate-700 hover:text-white'
-                            }`}
-                          >
-                            {b.idx + 1} · {b.rangeLabel}
-                          </button>
-                        ))}
+                        <div
+                          className="inline-flex rounded-lg bg-slate-800 p-0.5 text-[11px] font-semibold"
+                          role="group"
+                          aria-label="Quantidade de pontos por bloco ampliado"
+                        >
+                          {([4, 6] as const).map((sz) => (
+                            <button
+                              key={sz}
+                              type="button"
+                              onClick={() => {
+                                setChartBlockSize(sz);
+                                setChartBlockIdx(0);
+                                setHoveredMonthYm(null);
+                              }}
+                              className={`rounded-md px-2.5 py-1 transition-colors ${
+                                chartBlockSize === sz
+                                  ? 'bg-slate-600 text-white'
+                                  : 'text-slate-300 hover:text-white'
+                              }`}
+                            >
+                              {sz} meses
+                            </button>
+                          ))}
+                        </div>
                       </div>
-                    )}
-                  </div>
+
+                      <div className="flex flex-wrap items-center gap-2">
+                        <span className="font-mono text-xs font-bold text-slate-200">
+                          Bloco {safeBlockIdx + 1} de {totalBlocks}
+                        </span>
+                        <span className="rounded-lg bg-slate-800 px-2.5 py-1 font-mono text-xs font-semibold text-blue-300">
+                          {blocks[safeBlockIdx]?.rangeLabel}
+                        </span>
+                        <span className="rounded-lg bg-emerald-950 border border-emerald-700/60 px-2 py-1 text-[11px] font-semibold text-emerald-300">
+                          Escala Y ampliada
+                        </span>
+                      </div>
+
+                      {totalBlocks > 1 && (
+                        <div className="flex flex-wrap items-center gap-1.5">
+                          {blocks.map((b) => (
+                            <button
+                              key={b.idx}
+                              type="button"
+                              onClick={() => goToBlock(b.idx)}
+                              className={`rounded-lg px-2.5 py-1 font-mono text-[11px] font-semibold transition-colors ${
+                                b.idx === safeBlockIdx
+                                  ? 'bg-blue-600 text-white'
+                                  : 'bg-slate-800 text-slate-300 hover:bg-slate-700 hover:text-white'
+                              }`}
+                            >
+                              {b.idx + 1} · {b.rangeLabel}
+                            </button>
+                          ))}
+                        </div>
+                      )}
+                    </div>
+                  ) : (
+                    <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-slate-800 bg-slate-900 px-4 py-2.5 text-xs text-white">
+                      <div className="flex flex-wrap items-center gap-2">
+                        <span className="rounded-md bg-blue-600 px-2 py-0.5 font-mono text-[11px] font-bold text-white">
+                          HISTÓRICO COMPLETO
+                        </span>
+                        <span className="font-mono font-semibold text-slate-200">
+                          {historyRangeLabel} ({allItems.length} {allItems.length === 1 ? 'mês' : 'meses'})
+                        </span>
+                      </div>
+                      <span className="text-slate-300">
+                        Exibindo todos os apontamentos{totalApontamentosHistorico > 0 ? ` (${totalApontamentosHistorico} lançamentos)` : ''} em escala panorâmica
+                      </span>
+                    </div>
+                  )}
 
                   {/* Active Month Coordinate Readout */}
                   {activeRow && (
@@ -2007,6 +2094,7 @@ Atualizado em ${formatDateBR(new Date().toISOString())}`;
                         </span>
                         <span className="font-semibold text-slate-800">
                           {isAcum ? 'Acumulado até o mês' : 'Movimento do mês'}
+                          {activeRow.count > 0 ? ` (${activeRow.count} apont.)` : ''}
                         </span>
                       </div>
 
@@ -2049,14 +2137,26 @@ Atualizado em ${formatDateBR(new Date().toISOString())}`;
                     </div>
                   )}
 
-                  {/* Large High-Visibility Conventional Cartesian XY Chart */}
+                  {/* Conventional Cartesian XY Chart */}
                   <div className="w-full overflow-x-auto pb-1 rounded-xl border border-slate-100 bg-slate-50/40 p-2 sm:p-3">
                     <svg
                       viewBox={`0 0 ${svgW} ${svgH}`}
-                      style={{ minWidth: `${Math.max(580, items.length * 120)}px` }}
-                      className="w-full sm:min-w-0 h-[320px] sm:h-[380px] lg:h-[420px] overflow-visible select-none"
+                      style={
+                        isZoomFewer || items.length > 12
+                          ? { minWidth: `${Math.max(580, items.length * (isZoomFewer ? 130 : 62))}px` }
+                          : undefined
+                      }
+                      className={`w-full overflow-visible select-none ${
+                        isZoomFewer
+                          ? 'sm:min-w-0 h-[370px] sm:h-[430px] lg:h-[480px]'
+                          : 'h-[245px] sm:h-[275px] lg:h-[300px]'
+                      }`}
                       role="img"
-                      aria-label="Gráfico XY convencional indicando Valores por Tempo"
+                      aria-label={
+                        isZoomFewer
+                          ? 'Gráfico XY em maior escala com menos apontamentos'
+                          : 'Gráfico XY de todo o histórico em menor escala com todos os apontamentos'
+                      }
                     >
                       {/* Horizontal Y Gridlines & Ticks */}
                       {[0, 0.25, 0.5, 0.75, 1].map((t) => {
@@ -2193,7 +2293,7 @@ Atualizado em ${formatDateBR(new Date().toISOString())}`;
                         </g>
                       )}
 
-                      {/* Single-point Horizontal Coordinate References (when block has 1 month) */}
+                      {/* Single-point Horizontal Coordinate References (when view has 1 month) */}
                       {seriesPoints.length === 1 && seriesPoints[0] && (
                         <g>
                           <line
@@ -2223,7 +2323,7 @@ Atualizado em ${formatDateBR(new Date().toISOString())}`;
                           <polyline
                             fill="none"
                             stroke="#1d4ed8"
-                            strokeWidth="2.5"
+                            strokeWidth={isZoomFewer ? 3 : 2.2}
                             strokeDasharray="6 4"
                             strokeLinecap="round"
                             strokeLinejoin="round"
@@ -2233,7 +2333,7 @@ Atualizado em ${formatDateBR(new Date().toISOString())}`;
                             <polyline
                               fill="none"
                               stroke="#d97706"
-                              strokeWidth="2.2"
+                              strokeWidth={isZoomFewer ? 2.5 : 2}
                               strokeLinecap="round"
                               strokeLinejoin="round"
                               points={polyOpen}
@@ -2242,7 +2342,7 @@ Atualizado em ${formatDateBR(new Date().toISOString())}`;
                           <polyline
                             fill="none"
                             stroke="#059669"
-                            strokeWidth="3"
+                            strokeWidth={isZoomFewer ? 3.5 : 2.6}
                             strokeLinecap="round"
                             strokeLinejoin="round"
                             points={polyPago}
@@ -2253,20 +2353,23 @@ Atualizado em ${formatDateBR(new Date().toISOString())}`;
                       {/* Coordinate Vertices, Value Tags, X-Axis Labels & Interactive Hit Targets */}
                       {seriesPoints.map((pt) => {
                         const isActive = activeRow?.ym === pt.row.ym;
-                        const showTag = isActive || items.length <= 8;
+                        // In Menor Escala (overview_all): show ALL apontamentos across entire history;
+                        // In Maior Escala (zoom_fewer): fewer annotations (active point only)
+                        const showTag = isZoomFewer ? isActive : true;
                         const closeDiff = Math.abs(pt.y1 - pt.y2) < 18;
                         const prevAbove = !closeDiff || pt.y1 <= pt.y2;
                         const pagoAbove = !closeDiff || pt.y2 < pt.y1;
 
                         const prevTagY = prevAbove
-                          ? Math.max(padTop + 14, pt.y1 - 11)
-                          : Math.min(yBase - 8, pt.y1 + 19);
+                          ? Math.max(padTop + 13, pt.y1 - 10)
+                          : Math.min(yBase - 8, pt.y1 + 17);
                         const pagoTagY = pagoAbove
-                          ? Math.max(padTop + 14, pt.y2 - 12)
-                          : Math.min(yBase - 8, pt.y2 + 19);
+                          ? Math.max(padTop + 13, pt.y2 - 11)
+                          : Math.min(yBase - 8, pt.y2 + 17);
 
                         const hitLeft = Math.max(padLeft, pt.x - hitSpanW / 2);
                         const hitRight = Math.min(padLeft + plotW, pt.x + hitSpanW / 2);
+                        const rotateXLabel = !isZoomFewer && items.length > 14;
 
                         return (
                           <g
@@ -2277,12 +2380,12 @@ Atualizado em ${formatDateBR(new Date().toISOString())}`;
                           >
                             {/* Previsto point */}
                             {isActive && (
-                              <circle cx={pt.x} cy={pt.y1} r={9.5} fill="#1d4ed8" fillOpacity={0.16} />
+                              <circle cx={pt.x} cy={pt.y1} r={10} fill="#1d4ed8" fillOpacity={0.16} />
                             )}
                             <circle
                               cx={pt.x}
                               cy={pt.y1}
-                              r={isActive ? 6 : 4.5}
+                              r={isActive ? (isZoomFewer ? 7 : 6) : isZoomFewer ? 5 : 4}
                               fill="#1d4ed8"
                               stroke="#ffffff"
                               strokeWidth={2}
@@ -2292,30 +2395,30 @@ Atualizado em ${formatDateBR(new Date().toISOString())}`;
                             {showOpenSeries && (
                               <>
                                 {isActive && (
-                                  <circle cx={pt.x} cy={pt.y3} r={8.5} fill="#d97706" fillOpacity={0.16} />
+                                  <circle cx={pt.x} cy={pt.y3} r={9} fill="#d97706" fillOpacity={0.16} />
                                 )}
                                 <circle
                                   cx={pt.x}
                                   cy={pt.y3}
-                                  r={isActive ? 5.5 : 4}
+                                  r={isActive ? (isZoomFewer ? 6.5 : 5.5) : isZoomFewer ? 4.5 : 3.5}
                                   fill="#d97706"
                                   stroke="#ffffff"
-                                  strokeWidth={2}
+                                  strokeWidth={1.8}
                                 />
                               </>
                             )}
 
                             {/* Pago / Executado point */}
                             {isActive && (
-                              <circle cx={pt.x} cy={pt.y2} r={10.5} fill="#059669" fillOpacity={0.18} />
+                              <circle cx={pt.x} cy={pt.y2} r={11} fill="#059669" fillOpacity={0.18} />
                             )}
                             <circle
                               cx={pt.x}
                               cy={pt.y2}
-                              r={isActive ? 6.5 : 5}
+                              r={isActive ? (isZoomFewer ? 7.5 : 6.5) : isZoomFewer ? 5.5 : 4.5}
                               fill="#059669"
                               stroke="#ffffff"
-                              strokeWidth={2.2}
+                              strokeWidth={2}
                             />
 
                             {/* Coordinate Value Labels */}
@@ -2325,7 +2428,9 @@ Atualizado em ${formatDateBR(new Date().toISOString())}`;
                                 y={prevTagY}
                                 textAnchor="middle"
                                 style={{ paintOrder: 'stroke', stroke: '#ffffff', strokeWidth: 3.5 }}
-                                className="fill-current font-mono text-[11px] font-bold text-blue-700"
+                                className={`fill-current font-mono font-bold text-blue-700 ${
+                                  isZoomFewer ? 'text-[12px]' : 'text-[10px]'
+                                }`}
                               >
                                 {formatValueTag(pt.v.val1)}
                               </text>
@@ -2336,18 +2441,36 @@ Atualizado em ${formatDateBR(new Date().toISOString())}`;
                                 y={pagoTagY}
                                 textAnchor="middle"
                                 style={{ paintOrder: 'stroke', stroke: '#ffffff', strokeWidth: 3.5 }}
-                                className="fill-current font-mono text-[11px] font-bold text-emerald-700"
+                                className={`fill-current font-mono font-bold text-emerald-700 ${
+                                  isZoomFewer ? 'text-[12px]' : 'text-[10px]'
+                                }`}
                               >
                                 {formatValueTag(pt.v.val2)}
+                              </text>
+                            )}
+                            {!isZoomFewer && showOpenSeries && pt.v.val3 > 0 && isActive && (
+                              <text
+                                x={pt.x}
+                                y={Math.max(padTop + 13, pt.y3 - 10)}
+                                textAnchor="middle"
+                                style={{ paintOrder: 'stroke', stroke: '#ffffff', strokeWidth: 3.5 }}
+                                className="fill-current font-mono text-[10px] font-bold text-amber-700"
+                              >
+                                {formatValueTag(pt.v.val3)}
                               </text>
                             )}
 
                             {/* X-axis Month Label */}
                             <text
                               x={pt.x}
-                              y={yBase + 24}
-                              textAnchor="middle"
-                              className={`font-mono text-[13px] ${
+                              y={yBase + (rotateXLabel ? 20 : 23)}
+                              textAnchor={rotateXLabel ? 'end' : 'middle'}
+                              transform={
+                                rotateXLabel ? `rotate(-28, ${pt.x}, ${yBase + 20})` : undefined
+                              }
+                              className={`font-mono ${
+                                isZoomFewer ? 'text-[13px]' : 'text-[11px]'
+                              } ${
                                 isActive
                                   ? 'fill-current text-blue-700 font-bold'
                                   : 'fill-current text-slate-700 font-semibold'
@@ -2360,13 +2483,13 @@ Atualizado em ${formatDateBR(new Date().toISOString())}`;
                             <rect
                               x={hitLeft}
                               y={padTop}
-                              width={Math.max(24, hitRight - hitLeft)}
+                              width={Math.max(20, hitRight - hitLeft)}
                               height={plotH + 34}
                               fill="transparent"
                             >
                               <title>
                                 {canSeeFinance
-                                  ? `${pt.row.label} (${isAcum ? 'Acumulado' : 'Mensal'}): Previsto ${formatCurrency(pt.v.val1)} | Pago ${formatCurrency(pt.v.val2)}${showOpenSeries ? ` | Em aberto ${formatCurrency(pt.v.val3)}` : ''}`
+                                  ? `${pt.row.label} (${isAcum ? 'Acumulado' : 'Mensal'}): Previsto ${formatCurrency(pt.v.val1)} | Pago ${formatCurrency(pt.v.val2)}${showOpenSeries ? ` | Em aberto ${formatCurrency(pt.v.val3)}` : ''}${pt.row.count > 0 ? ` | ${pt.row.count} apont.` : ''}`
                                   : `${pt.row.label} (${isAcum ? 'Acumulado' : 'Mensal'}): Previsto ${formatNumber(pt.v.val1, 1)} | Executado ${formatNumber(pt.v.val2, 1)}`}
                               </title>
                             </rect>
@@ -2376,11 +2499,13 @@ Atualizado em ${formatDateBR(new Date().toISOString())}`;
 
                       <text
                         x={padLeft + plotW / 2}
-                        y={svgH - 8}
+                        y={svgH - 7}
                         textAnchor="middle"
                         className="fill-current text-slate-600 text-[12px] font-semibold"
                       >
-                        Eixo X — Tempo (Meses) · passe o cursor ou toque nos pontos e navegue por blocos
+                        {isZoomFewer
+                          ? 'Eixo X — Tempo (Meses do bloco ampliado) · use o botão acima para voltar a todo o histórico'
+                          : 'Eixo X — Tempo (Todo o histórico) · passe o cursor ou toque nos pontos para detalhar'}
                       </text>
                     </svg>
                   </div>
