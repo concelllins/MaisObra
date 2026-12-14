@@ -914,14 +914,6 @@ export function getTabTopics(params: {
           actionValue: 'aparencia',
           sectionId: 'sec-cfg-aparencia',
         },
-        {
-          id: 'sec:sec-cfg-cloud',
-          label: 'Banco de Dados (Nuvem)',
-          shortLabel: 'Nuvem',
-          actionType: 'section',
-          actionValue: 'cloud',
-          sectionId: 'sec-cfg-cloud',
-        },
       ];
       if (activeRole === 'gestor') {
         items.push(

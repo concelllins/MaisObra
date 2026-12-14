@@ -962,13 +962,10 @@ export function App() {
 
   const LateralTopicsPanel = () => (
     <div className="maisobra-rail-surface flex h-full flex-col border-r border-slate-800">
-      <div className="border-b border-slate-800 px-3.5 py-3.5 flex items-start justify-between gap-2">
-        <div className="min-w-0">
-          <span className="inline-flex items-center gap-1.5 text-[10px] font-bold uppercase tracking-wider text-slate-300">
-            <ListTree className="h-3.5 w-3.5 text-blue-400 shrink-0" />
-            Tópicos da aba
-          </span>
-          <p className="mt-1 font-display text-sm font-bold text-white truncate">
+      <div className="border-b border-slate-800 px-3.5 py-3.5 flex items-center justify-between gap-2">
+        <div className="min-w-0 flex items-center gap-2">
+          <ListTree className="h-4 w-4 text-blue-400 shrink-0" />
+          <p className="font-display text-sm font-bold text-white truncate">
             {currentTabItem.label}
           </p>
         </div>
@@ -1183,10 +1180,9 @@ export function App() {
                 </div>
               )}
 
-              <div className="flex items-center gap-1.5 sm:gap-2 text-xs text-slate-300 min-w-0">
-                {resolvedLayout === 'topbar' &&
+              {resolvedLayout === 'topbar' &&
                 effectiveDevice !== 'mobile' &&
-                store.loggedInRole === 'gestor' ? (
+                store.loggedInRole === 'gestor' && (
                   <select
                     value={store.activeProjectId}
                     onChange={(e) => store.setActiveProjectId(e.target.value)}
@@ -1199,36 +1195,7 @@ export function App() {
                       </option>
                     ))}
                   </select>
-                ) : (
-                  <span className="hidden sm:inline font-semibold text-slate-200 truncate max-w-[200px]">
-                    {store.activeProject.nome}
-                  </span>
                 )}
-                <span className="hidden sm:inline text-slate-500" aria-hidden="true">
-                  /
-                </span>
-                <span className="font-display text-sm sm:text-[15px] font-bold text-white truncate">
-                  {currentTabItem.label}
-                </span>
-                {activeTopicItem && (
-                  <>
-                    <span className="hidden lg:inline text-slate-500" aria-hidden="true">
-                      /
-                    </span>
-                    <span className="hidden lg:inline font-medium text-slate-300 truncate max-w-[220px]">
-                      {activeTopicItem.label}
-                    </span>
-                  </>
-                )}
-                <span className="hidden md:inline text-slate-500" aria-hidden="true">
-                  ·
-                </span>
-                <span className="hidden md:inline rounded-md border border-slate-700 bg-slate-800/90 px-2 py-0.5 text-[11px] font-semibold text-blue-300 whitespace-nowrap shrink-0">
-                  {store.activeUserProfile.nome
-                    ? `${store.activeUserProfile.nome} (${roleNames[store.activeRole]})`
-                    : roleNames[store.activeRole]}
-                </span>
-              </div>
             </div>
 
             <div className="flex items-center gap-1.5 sm:gap-2 shrink-0">
