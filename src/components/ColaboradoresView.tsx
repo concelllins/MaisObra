@@ -671,7 +671,7 @@ export const ColaboradoresView: React.FC<ColaboradoresViewProps> = ({
                   </span>
                 </div>
 
-                <div className="grid grid-cols-3 gap-2.5 text-xs">
+                <div className="grid grid-cols-1 min-[340px]:grid-cols-3 gap-2.5 text-xs">
                   <div className="rounded-lg border border-slate-200 bg-white p-2.5">
                     <span className="block text-[11px] text-slate-500">Entrada</span>
                     <span className="mt-0.5 block font-mono text-sm font-semibold text-slate-900 tabular-nums">
@@ -1043,7 +1043,7 @@ export const ColaboradoresView: React.FC<ColaboradoresViewProps> = ({
                 <label className="mb-1.5 block text-xs font-medium text-slate-700">
                   Regime / Modalidade de Trabalho *
                 </label>
-                <div className="grid grid-cols-3 gap-2">
+                <div className="grid grid-cols-1 min-[340px]:grid-cols-3 gap-2">
                   {(['contratado', 'diarista', 'empreita'] as ColaboradorModalidade[]).map(
                     (mod) => (
                       <button

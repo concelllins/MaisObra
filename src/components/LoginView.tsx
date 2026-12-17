@@ -163,6 +163,7 @@ interface LoginViewProps {
   themeMode?: ThemeMode;
   deviceType?: DeviceType;
   orientation?: 'portrait' | 'landscape';
+  viewportWidth?: number;
   onToggleTheme?: () => void;
   onChangeLanguage: (lang: AppLanguage) => void;
   onLogin: (
@@ -184,6 +185,7 @@ export const LoginView: React.FC<LoginViewProps> = ({
   themeMode = 'light',
   deviceType = 'desktop',
   orientation = 'landscape',
+  viewportWidth = 1440,
   onToggleTheme,
   onChangeLanguage,
   onLogin,
@@ -276,7 +278,8 @@ export const LoginView: React.FC<LoginViewProps> = ({
 
   const pillarIcons = [Ruler, FileSpreadsheet, Building2];
   const useSplitLayout =
-    deviceType === 'desktop' || (deviceType === 'tablet' && orientation === 'landscape');
+    viewportWidth >= 980 &&
+    (deviceType === 'desktop' || (deviceType === 'tablet' && orientation === 'landscape'));
 
   return (
     <div
@@ -356,14 +359,14 @@ export const LoginView: React.FC<LoginViewProps> = ({
             ? 'col-span-6 xl:col-span-5 px-8 py-8 xl:px-14'
             : deviceType === 'tablet'
               ? 'flex-1 px-8 py-6'
-              : 'flex-1 px-4 py-4 sm:px-6'
+              : 'flex-1 px-3 min-[360px]:px-4 py-3 min-[360px]:py-4 sm:px-6'
         }`}
       >
         {/* Top Utility Bar */}
-        <div className="flex items-center justify-between gap-3">
-          <div className={`flex items-center gap-2.5 ${useSplitLayout ? 'hidden' : 'flex'}`}>
-            <BrandMark className="h-7 w-7 shrink-0" />
-            <span className="font-display text-lg font-bold tracking-tight text-slate-900">
+        <div className="flex items-center justify-between gap-1.5 min-[360px]:gap-3">
+          <div className={`flex items-center gap-2 min-[360px]:gap-2.5 min-w-0 ${useSplitLayout ? 'hidden' : 'flex'}`}>
+            <BrandMark className="h-6 w-6 min-[360px]:h-7 min-[360px]:w-7 shrink-0" />
+            <span className="font-display text-base min-[360px]:text-lg font-bold tracking-tight text-slate-900 truncate">
               MaisObra
             </span>
           </div>
@@ -377,14 +380,14 @@ export const LoginView: React.FC<LoginViewProps> = ({
             <span>{heroCopy.portalContext}</span>
           </div>
 
-          <div className="flex items-center gap-2 shrink-0">
+          <div className="flex items-center gap-1 min-[360px]:gap-2 shrink-0">
             {onToggleTheme && (
               <button
                 type="button"
                 onClick={onToggleTheme}
                 aria-label={themeMode === 'dark' ? 'Ativar modo claro' : 'Ativar modo escuro'}
                 title={themeMode === 'dark' ? 'Modo Claro' : 'Modo Escuro'}
-                className="inline-flex h-10 w-10 sm:h-9 sm:w-9 items-center justify-center rounded-lg border border-slate-200 bg-white text-slate-600 transition-colors hover:bg-slate-50 hover:text-slate-900"
+                className="inline-flex h-9 w-9 min-[360px]:h-10 min-[360px]:w-10 sm:h-9 sm:w-9 items-center justify-center rounded-lg border border-slate-200 bg-white text-slate-600 transition-colors hover:bg-slate-50 hover:text-slate-900"
               >
                 {themeMode === 'dark' ? (
                   <Sun className="h-4 w-4 sm:h-3.5 sm:w-3.5" />
@@ -395,13 +398,13 @@ export const LoginView: React.FC<LoginViewProps> = ({
             )}
 
             <div className="inline-flex items-center gap-0.5 rounded-lg border border-slate-200 bg-slate-50 p-0.5">
-              <Globe className="ml-1.5 mr-1 h-3.5 w-3.5 text-slate-400" />
+              <Globe className="hidden min-[340px]:inline ml-1.5 mr-0.5 min-[360px]:mr-1 h-3.5 w-3.5 text-slate-400" />
               {(['pt', 'en', 'es'] as AppLanguage[]).map((l) => (
                 <button
                   key={l}
                   type="button"
                   onClick={() => onChangeLanguage(l)}
-                  className={`min-h-[36px] sm:min-h-0 rounded-md px-2.5 sm:px-2 py-1 text-[11px] font-semibold uppercase transition-colors ${
+                  className={`min-h-[34px] min-[360px]:min-h-[36px] sm:min-h-0 rounded-md px-1.5 min-[360px]:px-2.5 sm:px-2 py-1 text-[11px] font-semibold uppercase transition-colors ${
                     language === l
                       ? 'bg-blue-700 text-white'
                       : 'text-slate-600 hover:bg-white hover:text-slate-900'
@@ -416,7 +419,7 @@ export const LoginView: React.FC<LoginViewProps> = ({
 
         {/* Center Sign-In Form */}
         <div
-          className={`mx-auto my-auto w-full py-6 ${
+          className={`mx-auto my-auto w-full py-3 min-[360px]:py-6 ${
             useSplitLayout
               ? 'max-w-[390px]'
               : deviceType === 'tablet'
@@ -425,10 +428,10 @@ export const LoginView: React.FC<LoginViewProps> = ({
           }`}
         >
           {/* Architectural Preview on Mobile & Portrait Tablet */}
-          {!useSplitLayout && (
+          {!useSplitLayout && !(deviceType === 'mobile' && orientation === 'landscape') && (
             <div
-              className={`relative mb-6 overflow-hidden rounded-2xl border border-slate-200 bg-slate-900 ${
-                deviceType === 'tablet' ? 'h-52' : 'h-36'
+              className={`relative mb-4 min-[360px]:mb-6 overflow-hidden rounded-2xl border border-slate-200 bg-slate-900 ${
+                deviceType === 'tablet' ? 'h-52' : 'h-28 min-[380px]:h-36'
               }`}
             >
               <img
@@ -464,7 +467,7 @@ export const LoginView: React.FC<LoginViewProps> = ({
             <span className="block text-xs font-semibold text-slate-700">
               {selectorCopy.selectorLabel}
             </span>
-            <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
+            <div className="grid grid-cols-1 min-[300px]:grid-cols-2 sm:grid-cols-4 gap-2">
               {roleChoices.map((choice) => {
                 const Icon = choice.icon;
                 const active = selectedRole === choice.id;

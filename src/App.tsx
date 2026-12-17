@@ -109,17 +109,17 @@ export function App() {
 
   const effectiveDevice = mobilePreview ? 'mobile' : deviceProfile.deviceType;
   const resolvedLayout: 'mobile_app' | 'sidebar' | 'compact' | 'topbar' = useMemo(() => {
-    if (effectiveDevice === 'mobile') return 'mobile_app';
+    if (effectiveDevice === 'mobile' || (!mobilePreview && deviceProfile.width < 768)) {
+      return 'mobile_app';
+    }
     if (layoutMode === 'auto') {
-      if (effectiveDevice === 'tablet') {
-        return deviceProfile.orientation === 'landscape' && deviceProfile.width >= 1080
-          ? 'sidebar'
-          : 'compact';
+      if (effectiveDevice === 'tablet' || deviceProfile.width < 1320) {
+        return 'compact';
       }
       return 'sidebar';
     }
     return layoutMode;
-  }, [effectiveDevice, layoutMode, deviceProfile.orientation, deviceProfile.width]);
+  }, [effectiveDevice, layoutMode, mobilePreview, deviceProfile.width]);
 
   // Modals
   const [projectModal, setProjectModal] = useState<{ open: boolean; mode: 'create' | 'edit' }>({
@@ -1042,6 +1042,8 @@ export function App() {
         data-accent={store.appSettings.accentColor}
         data-font={store.appSettings.fontFamily}
         data-device={effectiveDevice}
+        data-orientation={deviceProfile.orientation}
+        data-res-tier={deviceProfile.resolutionTier}
         className="maisobra-shell min-h-dvh bg-[#eef2f7] text-slate-900"
       >
         <OfflineBanner />
@@ -1052,6 +1054,7 @@ export function App() {
           themeMode={store.appSettings.themeMode}
           deviceType={deviceProfile.deviceType}
           orientation={deviceProfile.orientation}
+          viewportWidth={deviceProfile.width}
           onToggleTheme={() =>
             store.updateAppSettings({
               themeMode: store.appSettings.themeMode === 'dark' ? 'light' : 'dark',
@@ -1077,6 +1080,20 @@ export function App() {
     );
   }
 
+  const showLateralTopicsRail =
+    !mobilePreview &&
+    (resolvedLayout === 'sidebar' || resolvedLayout === 'compact') &&
+    topicsOpen &&
+    flatTopics.length > 0 &&
+    deviceProfile.width >= 1024;
+
+  const showQuickTopicsStrip =
+    (effectiveDevice === 'mobile' ||
+      (!mobilePreview &&
+        (resolvedLayout === 'sidebar' || resolvedLayout === 'compact') &&
+        deviceProfile.width < 1024)) &&
+    flatTopics.length > 1;
+
   return (
     <div
       data-theme={store.appSettings.themeMode}
@@ -1084,6 +1101,8 @@ export function App() {
       data-font={store.appSettings.fontFamily}
       data-layout={resolvedLayout}
       data-device={effectiveDevice}
+      data-orientation={deviceProfile.orientation}
+      data-res-tier={mobilePreview ? 'mobile_standard' : deviceProfile.resolutionTier}
       className={`maisobra-shell min-h-dvh bg-[#eef2f7] text-slate-900 ${
         mobilePreview ? 'flex items-center justify-center bg-slate-300 p-4' : ''
       }`}
@@ -1099,16 +1118,16 @@ export function App() {
         {!mobilePreview && (resolvedLayout === 'sidebar' || resolvedLayout === 'compact') && (
           <div className="no-print flex shrink-0">
             <aside
-              className={`shrink-0 sticky top-0 h-screen transition-[width] duration-200 ${
-                effectivePrimaryMinimized ? 'w-[72px]' : 'w-64'
+              className={`shrink-0 sticky top-0 h-dvh transition-[width] duration-200 ${
+                effectivePrimaryMinimized ? 'w-[72px]' : 'w-60 xl:w-64'
               }`}
             >
               <SidebarBody compact={effectivePrimaryMinimized} />
             </aside>
-            {topicsOpen && flatTopics.length > 0 && (
+            {showLateralTopicsRail && (
               <aside
                 aria-label={`Painel lateral de tópicos de ${currentTabItem.label}`}
-                className="shrink-0 sticky top-0 h-screen w-52 lg:w-56 xl:w-60 transition-[width] duration-200"
+                className="shrink-0 sticky top-0 h-dvh w-48 xl:w-56 2xl:w-60 transition-[width] duration-200"
               >
                 <LateralTopicsPanel />
               </aside>
@@ -1132,8 +1151,14 @@ export function App() {
         {/* Main Workspace Column */}
         <div className="flex min-w-0 flex-1 flex-col">
           {/* Top Header (Unified Obsidian-Slate Rail Chrome) */}
-          <header className="maisobra-rail border-b-accent no-print sticky top-0 z-30 flex min-h-[58px] items-center justify-between gap-2 sm:gap-3 px-2.5 sm:px-5 lg:px-7 safe-pt shadow-sm">
-            <div className="flex items-center gap-2 min-w-0 flex-1">
+          <header
+            className={`maisobra-rail border-b-accent no-print sticky top-0 z-30 flex items-center justify-between gap-1 min-[360px]:gap-1.5 sm:gap-3 px-1.5 min-[360px]:px-2 sm:px-5 lg:px-7 safe-pt shadow-sm ${
+              effectiveDevice === 'mobile' && deviceProfile.orientation === 'landscape'
+                ? 'min-h-[42px]'
+                : 'min-h-[48px] min-[360px]:min-h-[50px] sm:min-h-[56px]'
+            }`}
+          >
+            <div className="flex items-center gap-1.5 sm:gap-2 min-w-0 flex-1">
               {(effectiveDevice === 'mobile' || resolvedLayout === 'topbar') && (
                 <button
                   type="button"
@@ -1141,7 +1166,7 @@ export function App() {
                     setMobileDrawerStep('primary');
                     setMobileMenuOpen(true);
                   }}
-                  className={`min-h-[40px] min-w-[40px] sm:min-h-[36px] sm:min-w-[36px] items-center justify-center rounded-lg border border-slate-700 bg-slate-800/90 p-2 text-slate-100 hover:bg-slate-700 shrink-0 ${
+                  className={`min-h-[38px] min-w-[38px] sm:min-h-[36px] sm:min-w-[36px] items-center justify-center rounded-lg border border-slate-700 bg-slate-800/90 p-1.5 sm:p-2 text-slate-100 hover:bg-slate-700 shrink-0 ${
                     resolvedLayout === 'topbar' && effectiveDevice !== 'mobile' ? 'lg:hidden inline-flex' : 'inline-flex'
                   }`}
                   aria-label="Abrir menu"
@@ -1153,6 +1178,7 @@ export function App() {
               {!mobilePreview &&
                 (resolvedLayout === 'sidebar' || resolvedLayout === 'compact') &&
                 !topicsOpen &&
+                deviceProfile.width >= 1024 &&
                 topicGroups.length > 0 && (
                   <button
                     type="button"
@@ -1198,8 +1224,10 @@ export function App() {
                 )}
             </div>
 
-            <div className="flex items-center gap-1.5 sm:gap-2 shrink-0">
-              <PWAInstallButton variant="header" />
+            <div className="flex items-center gap-1 min-[380px]:gap-1.5 sm:gap-2 shrink-0">
+              <div className="hidden min-[360px]:inline-flex">
+                <PWAInstallButton variant="header" />
+              </div>
 
               {/* Compact App Bug / Error Report Button */}
               <button
@@ -1207,7 +1235,7 @@ export function App() {
                 onClick={() => setBugModalOpen(true)}
                 title="Reportar bug ou erro do app"
                 aria-label="Reportar bug ou erro do app"
-                className="inline-flex min-h-[36px] items-center justify-center gap-1 rounded-lg border border-slate-700 bg-slate-800/90 px-2 py-1.5 text-[11px] font-semibold text-slate-200 hover:bg-slate-700 hover:text-white whitespace-nowrap shrink-0 transition-colors"
+                className="inline-flex min-h-[38px] min-w-[38px] sm:min-h-[36px] sm:min-w-0 items-center justify-center gap-1 rounded-lg border border-slate-700 bg-slate-800/90 px-2 py-1.5 text-[11px] font-semibold text-slate-200 hover:bg-slate-700 hover:text-white whitespace-nowrap shrink-0 transition-colors"
               >
                 <Bug className="h-3.5 w-3.5 text-red-400 shrink-0" />
                 <span className="hidden lg:inline">Reportar Bug</span>
@@ -1241,7 +1269,7 @@ export function App() {
                   <button
                     type="button"
                     onClick={() => setAlertsOpen((o) => !o)}
-                    className="relative inline-flex min-h-[40px] min-w-[40px] sm:min-h-[36px] sm:min-w-[36px] items-center justify-center rounded-lg border border-slate-700 bg-slate-800/90 p-2 text-slate-100 hover:bg-slate-700 hover:text-white transition-colors"
+                    className="relative inline-flex min-h-[38px] min-w-[38px] sm:min-h-[36px] sm:min-w-[36px] items-center justify-center rounded-lg border border-slate-700 bg-slate-800/90 p-1.5 sm:p-2 text-slate-100 hover:bg-slate-700 hover:text-white transition-colors"
                     aria-label={copy.criticalNotifications}
                   >
                     <Bell className="h-4 w-4" />
@@ -1318,7 +1346,7 @@ export function App() {
               <button
                 type="button"
                 onClick={() => openWhatsApp()}
-                className="inline-flex min-h-[40px] min-w-[40px] sm:min-h-[36px] sm:min-w-0 items-center justify-center gap-1.5 rounded-lg bg-emerald-700 px-2.5 sm:px-3 py-2 text-xs font-semibold text-white hover:bg-emerald-800 whitespace-nowrap shrink-0 shadow-xs transition-colors"
+                className="inline-flex min-h-[38px] min-w-[38px] sm:min-h-[36px] sm:min-w-0 items-center justify-center gap-1.5 rounded-lg bg-emerald-700 px-2 sm:px-3 py-1.5 sm:py-2 text-xs font-semibold text-white hover:bg-emerald-800 whitespace-nowrap shrink-0 shadow-xs transition-colors"
                 aria-label="Abrir WhatsApp"
               >
                 <MessageCircle className="h-4 w-4 sm:h-3.5 sm:w-3.5" />
@@ -1331,7 +1359,7 @@ export function App() {
                 onClick={store.logout}
                 title={copy.logoutBtn}
                 aria-label={copy.logoutBtn}
-                className="inline-flex min-h-[40px] min-w-[40px] sm:min-h-[36px] sm:min-w-[36px] items-center justify-center gap-1 rounded-lg border border-slate-700 bg-slate-800/90 px-2.5 py-2 text-xs font-semibold text-slate-100 hover:bg-slate-700 hover:text-white whitespace-nowrap shrink-0 transition-colors"
+                className="inline-flex min-h-[38px] min-w-[38px] sm:min-h-[36px] sm:min-w-[36px] items-center justify-center gap-1 rounded-lg border border-slate-700 bg-slate-800/90 px-2 sm:px-2.5 py-1.5 sm:py-2 text-xs font-semibold text-slate-100 hover:bg-slate-700 hover:text-white whitespace-nowrap shrink-0 transition-colors"
               >
                 <LogOut className="h-4 w-4 sm:h-3.5 sm:w-3.5" />
                 <span className="hidden xl:inline">{copy.logoutBtn}</span>
@@ -1419,11 +1447,11 @@ export function App() {
             </div>
           )}
 
-          {/* Mobile Quick Topics Sub-Bar (1-tap jump to stages/sections on smartphone) */}
-          {effectiveDevice === 'mobile' && flatTopics.length > 1 && (
+          {/* Quick Topics Sub-Bar (Smartphones + Portrait Tablets without side topics panel) */}
+          {showQuickTopicsStrip && (
             <nav
               aria-label={`Tópicos de ${currentTabItem.label}`}
-              className="maisobra-rail-surface no-print flex items-center gap-1.5 overflow-x-auto border-b border-slate-800 px-3 py-2"
+              className="maisobra-rail-surface no-print flex items-center gap-1.5 overflow-x-auto border-b border-slate-800 px-2.5 sm:px-4 py-1.5"
             >
               {flatTopics.map((topic) => {
                 const active = activeTopicItem?.id === topic.id;
@@ -1432,7 +1460,7 @@ export function App() {
                     key={topic.id}
                     type="button"
                     onClick={() => handleSelectTopic(topic)}
-                    className={`inline-flex min-h-[38px] items-center gap-1.5 rounded-lg px-2.5 py-1.5 text-xs transition-colors whitespace-nowrap shrink-0 ${
+                    className={`inline-flex min-h-[34px] items-center gap-1.5 rounded-lg px-2.5 py-1 text-xs transition-colors whitespace-nowrap shrink-0 ${
                       active
                         ? 'bg-blue-700 font-semibold text-white shadow-xs'
                         : 'border border-slate-700 bg-slate-900 font-medium text-slate-200 hover:text-white'
@@ -1454,20 +1482,24 @@ export function App() {
             </nav>
           )}
 
-          {/* Main Scrollable Viewport — 100% framed per device */}
+          {/* Main Scrollable Viewport — 100% framed per device & resolution tier */}
           <main
             className={`flex-1 min-w-0 overflow-y-auto safe-px ${
               effectiveDevice === 'mobile'
-                ? 'py-3.5 pb-24'
-                : effectiveDevice === 'tablet'
-                  ? 'py-4 md:px-6 md:py-5 pb-8'
-                  : 'py-5 lg:px-7 lg:py-6 pb-10'
+                ? deviceProfile.orientation === 'landscape' && deviceProfile.height <= 520
+                  ? 'py-2 pb-14'
+                  : 'py-3 pb-20'
+                : effectiveDevice === 'tablet' || deviceProfile.width < 1280
+                  ? 'py-4 md:px-5 md:py-5 pb-8'
+                  : 'py-5 lg:px-7 2xl:px-10 lg:py-6 pb-10'
             }`}
           >
             <div
               className={
                 effectiveDevice === 'desktop'
-                  ? 'mx-auto w-full min-w-0 max-w-[1680px]'
+                  ? deviceProfile.resolutionTier === 'ultrawide_4k'
+                    ? 'mx-auto w-full min-w-0 max-w-[1920px]'
+                    : 'mx-auto w-full min-w-0 max-w-[1680px]'
                   : 'w-full min-w-0'
               }
             >
@@ -1479,27 +1511,35 @@ export function App() {
           {effectiveDevice === 'mobile' && (
             <nav
               aria-label="Navegação rápida mobile"
-              className={`maisobra-rail border-t-accent no-print px-1.5 pt-1.5 safe-pb shadow-[0_-2px_10px_rgba(9,13,22,0.22)] ${
+              className={`maisobra-rail maisobra-mobile-nav border-t-accent no-print px-1 min-[360px]:px-1.5 pt-1 min-[360px]:pt-1.5 safe-pb shadow-[0_-2px_10px_rgba(9,13,22,0.22)] ${
                 mobilePreview
-                  ? 'sticky bottom-0 z-30 flex items-center justify-around'
-                  : 'fixed bottom-0 left-0 right-0 z-30 flex items-center justify-around'
+                  ? 'sticky bottom-0 z-30 flex items-center justify-around gap-0.5'
+                  : 'fixed bottom-0 left-0 right-0 z-30 flex items-center justify-around gap-0.5'
               }`}
             >
               {visibleNavItems.slice(0, 4).map((item) => {
                 const Icon = item.icon;
                 const active = currentTabItem.id === item.id;
+                const isLandscapeCompact =
+                  !mobilePreview &&
+                  deviceProfile.orientation === 'landscape' &&
+                  deviceProfile.height <= 520;
                 return (
                   <button
                     key={item.id}
                     type="button"
                     onClick={() => handleNavigate(item.id)}
-                    className={`flex min-h-[48px] min-w-0 flex-1 flex-col items-center justify-center gap-0.5 rounded-xl px-1 text-[10px] transition-colors ${
+                    className={`flex min-w-0 flex-1 items-center justify-center rounded-xl transition-colors ${
+                      isLandscapeCompact
+                        ? 'min-h-[38px] flex-row gap-1.5 px-1.5 text-[11px]'
+                        : 'min-h-[44px] min-[360px]:min-h-[48px] flex-col gap-0.5 px-0.5 min-[360px]:px-1 text-[10px]'
+                    } ${
                       active
                         ? 'bg-blue-700 text-white font-bold shadow-xs'
                         : 'font-medium text-slate-300 hover:bg-slate-800/80 hover:text-white'
                     }`}
                   >
-                    <Icon className="h-4 w-4 shrink-0" />
+                    <Icon className="h-3.5 w-3.5 min-[360px]:h-4 min-[360px]:w-4 shrink-0" />
                     <span className="truncate max-w-full">{item.shortLabel}</span>
                   </button>
                 );
@@ -1510,9 +1550,15 @@ export function App() {
                   setMobileDrawerStep('primary');
                   setMobileMenuOpen(true);
                 }}
-                className="flex min-h-[48px] min-w-0 flex-1 flex-col items-center justify-center gap-0.5 rounded-xl px-1 text-[10px] font-semibold text-slate-200 hover:bg-slate-800/80 hover:text-white"
+                className={`flex min-w-0 flex-1 items-center justify-center rounded-xl font-semibold text-slate-200 hover:bg-slate-800/80 hover:text-white ${
+                  !mobilePreview &&
+                  deviceProfile.orientation === 'landscape' &&
+                  deviceProfile.height <= 520
+                    ? 'min-h-[38px] flex-row gap-1.5 px-1.5 text-[11px]'
+                    : 'min-h-[44px] min-[360px]:min-h-[48px] flex-col gap-0.5 px-0.5 min-[360px]:px-1 text-[10px]'
+                }`}
               >
-                <Menu className="h-4 w-4 shrink-0" />
+                <Menu className="h-3.5 w-3.5 min-[360px]:h-4 min-[360px]:w-4 shrink-0" />
                 <span>Menu</span>
               </button>
             </nav>

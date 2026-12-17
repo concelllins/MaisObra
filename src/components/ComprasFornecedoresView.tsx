@@ -1194,7 +1194,7 @@ export const ComprasFornecedoresView: React.FC<ComprasFornecedoresViewProps> = (
                 <label className="mb-1.5 block text-xs font-medium text-slate-700">
                   Tipo de Documento
                 </label>
-                <div className="grid grid-cols-3 gap-2">
+                <div className="grid grid-cols-1 min-[360px]:grid-cols-3 gap-2">
                   {(
                     [
                       { id: 'nota_fiscal', label: 'Nota Fiscal' },

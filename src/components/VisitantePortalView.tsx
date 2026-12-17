@@ -334,7 +334,7 @@ export const VisitantePortalView: React.FC<VisitantePortalViewProps> = ({
 
           <form onSubmit={handleSubmitEnvio} className="mt-4 space-y-4">
             {/* Tipo selector */}
-            <div className="grid grid-cols-2 gap-2 sm:grid-cols-4">
+            <div className="grid grid-cols-1 min-[340px]:grid-cols-2 gap-2 sm:grid-cols-4">
               {(
                 [
                   { id: 'proposta', label: 'Proposta', icon: FileText },
@@ -515,7 +515,7 @@ export const VisitantePortalView: React.FC<VisitantePortalViewProps> = ({
             </div>
 
             {fotosUrls.length > 0 && (
-              <div className="grid grid-cols-3 gap-2 sm:grid-cols-6">
+              <div className="grid grid-cols-2 min-[380px]:grid-cols-3 gap-2 sm:grid-cols-6">
                 {fotosUrls.map((url, idx) => (
                   <div
                     key={idx}

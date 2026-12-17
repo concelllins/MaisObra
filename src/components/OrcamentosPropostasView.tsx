@@ -327,7 +327,7 @@ export const OrcamentosPropostasView: React.FC<OrcamentosPropostasViewProps> = (
       </div>
 
       {/* KPI Strip */}
-      <section className="grid grid-cols-2 gap-4 lg:grid-cols-4">
+      <section className="grid grid-cols-1 min-[420px]:grid-cols-2 gap-3 sm:gap-4 lg:grid-cols-4">
         <div className="rounded-xl border border-slate-200 bg-white p-4">
           <span className="text-xs text-slate-500">Propostas & Orçamentos</span>
           <p className="mt-1.5 font-mono text-2xl font-semibold text-slate-900 tabular-nums">

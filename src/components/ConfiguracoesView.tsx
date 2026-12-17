@@ -45,7 +45,11 @@ import {
 } from '../types';
 import { ROLE_LABELS_I18N, UI_COPY } from '../utils/i18n';
 import { formatCurrency, formatNumber } from '../utils/format';
-import { DeviceProfile, getDeviceLabel } from '../hooks/useDeviceProfile';
+import {
+  DeviceProfile,
+  getDeviceLabel,
+  getRecommendedScreenProfile,
+} from '../hooks/useDeviceProfile';
 import { SupabaseCloudStatus } from '../store/useObraStore';
 import { SUPABASE_SCHEMA_SQL, SupabaseHealthResult, SupabaseSyncResult } from '../lib/supabaseRepository';
 import { computeProjectLaborSummary } from '../utils/viability';
@@ -222,6 +226,7 @@ export const ConfiguracoesView: React.FC<ConfiguracoesViewProps> = ({
 }) => {
   const lang = appSettings.language;
   const copy = UI_COPY[lang];
+  const recommendedScreen = getRecommendedScreenProfile(deviceProfile, lang);
   const [confirmDeleteTarget, setConfirmDeleteTarget] = useState<ObraProject | null>(null);
   const archivedProjects = projects.filter((p) => p.arquivada);
   const isGestor = loggedInRole === 'gestor';
@@ -1271,7 +1276,7 @@ export const ConfiguracoesView: React.FC<ConfiguracoesViewProps> = ({
           </div>
 
           {/* Quick Project Metrics Strip */}
-          <div className="mt-4 grid grid-cols-3 gap-2 rounded-lg border border-slate-200 bg-slate-50 p-3 text-center sm:grid-cols-5">
+          <div className="mt-4 grid grid-cols-2 min-[340px]:grid-cols-3 gap-2 rounded-lg border border-slate-200 bg-slate-50 p-3 text-center sm:grid-cols-5">
             <div>
               <span className="block font-mono text-sm font-bold text-slate-900 tabular-nums">
                 {project.etapas.length}
@@ -1940,13 +1945,80 @@ export const ConfiguracoesView: React.FC<ConfiguracoesViewProps> = ({
                 <Monitor className="h-3.5 w-3.5 text-blue-700 shrink-0" />
               )}
               <span>
-                Detectado: <strong className="font-semibold text-slate-900">{getDeviceLabel(deviceProfile.deviceType, lang)}</strong>
+                Detectado:{' '}
+                <strong className="font-semibold text-slate-900">
+                  {recommendedScreen.deviceClassification}
+                </strong>
                 <span className="font-mono text-[11px] text-slate-500 ml-1.5 tabular-nums">
                   ({deviceProfile.width}×{deviceProfile.height})
                 </span>
               </span>
             </div>
             <PWAInstallButton variant="card" />
+          </div>
+        </div>
+
+        {/* Diagnóstico de Dispositivo, Resolução & Enquadramento Adequado */}
+        <div className="grid grid-cols-1 gap-3 rounded-xl border border-slate-200 bg-slate-50 p-4 md:grid-cols-3">
+          <div className="space-y-1">
+            <span className="block text-[11px] font-medium text-slate-500">
+              Dispositivo Identificado
+            </span>
+            <p className="text-xs font-semibold text-slate-900">
+              {recommendedScreen.deviceClassification}
+            </p>
+            <p className="text-[11px] text-slate-600">
+              {getDeviceLabel(deviceProfile.deviceType, lang)} ·{' '}
+              {deviceProfile.orientation === 'landscape' ? 'Paisagem' : 'Retrato'} ·{' '}
+              {deviceProfile.isTouch ? 'Toque (Touch)' : 'Mouse / Teclado'}
+            </p>
+          </div>
+
+          <div className="space-y-1">
+            <span className="block text-[11px] font-medium text-slate-500">
+              Resolução Atual &amp; Tela Física
+            </span>
+            <p className="font-mono text-xs font-semibold text-slate-900 tabular-nums">
+              Janela: {deviceProfile.width} × {deviceProfile.height} px ({deviceProfile.aspectRatioLabel})
+            </p>
+            <p className="font-mono text-[11px] text-slate-600 tabular-nums">
+              Tela: {deviceProfile.screenWidth} × {deviceProfile.screenHeight} px · Escala{' '}
+              {Math.round(deviceProfile.dpr * 100)}%
+            </p>
+          </div>
+
+          <div className="space-y-1">
+            <div className="flex items-center justify-between gap-2">
+              <span className="block text-[11px] font-medium text-slate-500">
+                Resolução Adequada Recomendada
+              </span>
+              <span
+                className={`text-[11px] font-semibold whitespace-nowrap ${
+                  recommendedScreen.adequacyStatus === 'ideal'
+                    ? 'text-emerald-700'
+                    : recommendedScreen.adequacyStatus === 'janela_reduzida'
+                      ? 'text-amber-700'
+                      : 'text-blue-700'
+                }`}
+              >
+                {recommendedScreen.adequacyLabel}
+              </span>
+            </div>
+            <p className="font-mono text-xs font-semibold text-slate-900 tabular-nums">
+              {recommendedScreen.recommendedResolution}
+            </p>
+            <p className="text-[11px] text-slate-600">
+              {recommendedScreen.recommendedLayoutLabel} — {recommendedScreen.adequacyMessage}
+            </p>
+            {appSettings.layoutMode !== 'auto' && (
+              <button
+                type="button"
+                onClick={() => onUpdateAppSettings({ layoutMode: 'auto' })}
+                className="mt-1 inline-flex items-center gap-1 rounded-md border border-blue-200 bg-blue-50 px-2.5 py-1 text-[11px] font-semibold text-blue-700 hover:bg-blue-100 whitespace-nowrap"
+              >
+                Aplicar Enquadramento Automático
+              </button>
+            )}
           </div>
         </div>
 

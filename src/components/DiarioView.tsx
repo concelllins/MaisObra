@@ -1896,7 +1896,7 @@ Atividades: ${entry.atividades}${
                 </div>
               </div>
 
-              <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">
+              <div className="grid grid-cols-1 min-[340px]:grid-cols-2 gap-3 sm:grid-cols-4">
                 <div>
                   <label className="mb-1 block text-xs font-medium text-slate-700">
                     Equipe Própria

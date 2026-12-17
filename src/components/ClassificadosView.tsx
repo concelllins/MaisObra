@@ -618,7 +618,7 @@ export const ClassificadosView: React.FC<ClassificadosViewProps> = ({
       )}
 
       {/* 4-Card KPI Strip */}
-      <div className="grid grid-cols-2 lg:grid-cols-4 gap-3 sm:gap-4">
+      <div className="grid grid-cols-1 min-[420px]:grid-cols-2 lg:grid-cols-4 gap-3 sm:gap-4">
         <div className="rounded-xl border border-slate-200 bg-white p-4">
           <span className="text-[11px] font-semibold uppercase tracking-wider text-slate-500">
             Anúncios Disponíveis
