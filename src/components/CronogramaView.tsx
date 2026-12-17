@@ -143,6 +143,7 @@ export const CronogramaView: React.FC<CronogramaViewProps> = ({
   });
   const [modalOpen, setModalOpen] = useState(false);
   const [editingEtapa, setEditingEtapa] = useState<Etapa | null>(null);
+  const [confirmDeleteEtapa, setConfirmDeleteEtapa] = useState<Etapa | null>(null);
 
   // Modal Form fields
   const [nome, setNome] = useState('');
@@ -882,7 +883,18 @@ export const CronogramaView: React.FC<CronogramaViewProps> = ({
                       }`}
                     >
                       <Edit2 className="h-4 w-4" />
-                      {isTagEditing ? 'Fechar Edição' : 'Editar Etapa'}
+                      {isTagEditing ? 'Fechar Alteração' : 'Alterar Etapa'}
+                    </button>
+                  )}
+
+                  {canEdit && (
+                    <button
+                      type="button"
+                      onClick={() => setConfirmDeleteEtapa(maximizedEtapa)}
+                      className="inline-flex items-center gap-1.5 rounded-lg border border-red-200 bg-red-50 px-4 py-2 text-xs font-semibold text-red-700 hover:bg-red-100 whitespace-nowrap shrink-0"
+                    >
+                      <Trash2 className="h-4 w-4" />
+                      Excluir Etapa
                     </button>
                   )}
 
@@ -1628,11 +1640,18 @@ export const CronogramaView: React.FC<CronogramaViewProps> = ({
                 const totalVal = getStageTotalValue(etp);
 
                 return (
-                  <button
+                  <div
                     key={etp.id}
-                    type="button"
+                    role="button"
+                    tabIndex={0}
                     onClick={() => setMaximizedEtapaId(etp.id)}
-                    className="group flex flex-col justify-between gap-2.5 rounded-xl border border-slate-200 bg-slate-50/70 p-4 text-left transition-all hover:border-blue-700 hover:bg-blue-50/50"
+                    onKeyDown={(e) => {
+                      if (e.key === 'Enter' || e.key === ' ') {
+                        e.preventDefault();
+                        setMaximizedEtapaId(etp.id);
+                      }
+                    }}
+                    className="group flex cursor-pointer flex-col justify-between gap-2.5 rounded-xl border border-slate-200 bg-slate-50/70 p-4 text-left transition-all hover:border-blue-700 hover:bg-blue-50/50 focus:outline-none focus:ring-2 focus:ring-blue-600/30"
                     title="Clique para maximizar esta etapa"
                   >
                     <div className="flex items-start justify-between gap-2 w-full">
@@ -1754,7 +1773,36 @@ export const CronogramaView: React.FC<CronogramaViewProps> = ({
                         {STATUS_LABELS[etp.status]}
                       </span>
                     </div>
-                  </button>
+
+                    {canEdit && (
+                      <div className="flex items-center justify-end gap-1.5 w-full border-t border-slate-200/60 pt-2">
+                        <button
+                          type="button"
+                          onClick={(e) => {
+                            e.stopPropagation();
+                            openEditModal(etp);
+                          }}
+                          className="inline-flex items-center gap-1 rounded-md border border-slate-200 bg-white px-2.5 py-1 text-[11px] font-medium text-slate-700 hover:border-blue-300 hover:bg-blue-50 hover:text-blue-700 whitespace-nowrap shrink-0"
+                          title="Alterar etapa"
+                        >
+                          <Edit2 className="h-3 w-3" />
+                          Alterar
+                        </button>
+                        <button
+                          type="button"
+                          onClick={(e) => {
+                            e.stopPropagation();
+                            setConfirmDeleteEtapa(etp);
+                          }}
+                          className="inline-flex items-center gap-1 rounded-md border border-slate-200 bg-white px-2.5 py-1 text-[11px] font-medium text-slate-600 hover:border-red-300 hover:bg-red-50 hover:text-red-700 whitespace-nowrap shrink-0"
+                          title="Excluir etapa"
+                        >
+                          <Trash2 className="h-3 w-3" />
+                          Excluir
+                        </button>
+                      </div>
+                    )}
+                  </div>
                 );
               })}
             </div>
@@ -2431,7 +2479,7 @@ export const CronogramaView: React.FC<CronogramaViewProps> = ({
                           </td>
                           {canEdit && (
                             <td className="px-4 py-3 text-right whitespace-nowrap">
-                              <div className="inline-flex items-center gap-0.5">
+                              <div className="inline-flex items-center gap-1">
                                 <button
                                   type="button"
                                   onClick={() => onMoveEtapa(etp.id, 'up')}
@@ -2451,18 +2499,20 @@ export const CronogramaView: React.FC<CronogramaViewProps> = ({
                                 <button
                                   type="button"
                                   onClick={() => openEditModal(etp)}
-                                  className="rounded p-1.5 text-slate-500 hover:bg-slate-100 hover:text-slate-900"
-                                  title="Editar detalhes da etapa"
+                                  className="inline-flex items-center gap-1 rounded-md border border-slate-200 bg-white px-2 py-1 text-[11px] font-medium text-slate-700 hover:border-blue-300 hover:bg-blue-50 hover:text-blue-700 whitespace-nowrap shrink-0"
+                                  title="Alterar etapa"
                                 >
-                                  <Edit2 className="h-3.5 w-3.5" />
+                                  <Edit2 className="h-3 w-3" />
+                                  Alterar
                                 </button>
                                 <button
                                   type="button"
-                                  onClick={() => onDeleteEtapa(etp.id)}
-                                  className="rounded p-1.5 text-slate-500 hover:bg-red-50 hover:text-red-600"
-                                  title="Remover etapa"
+                                  onClick={() => setConfirmDeleteEtapa(etp)}
+                                  className="inline-flex items-center gap-1 rounded-md border border-slate-200 bg-white px-2 py-1 text-[11px] font-medium text-slate-600 hover:border-red-300 hover:bg-red-50 hover:text-red-700 whitespace-nowrap shrink-0"
+                                  title="Excluir etapa"
                                 >
-                                  <Trash2 className="h-3.5 w-3.5" />
+                                  <Trash2 className="h-3 w-3" />
+                                  Excluir
                                 </button>
                               </div>
                             </td>
@@ -2513,7 +2563,7 @@ export const CronogramaView: React.FC<CronogramaViewProps> = ({
           <div className="max-h-[90vh] w-full max-w-lg overflow-y-auto rounded-xl border border-slate-200 bg-white shadow-xl">
             <div className="flex items-center justify-between border-b border-slate-200 px-6 py-4">
               <h3 className="text-base font-semibold text-slate-900">
-                {editingEtapa ? 'Editar Etapa da Obra' : 'Nova Etapa Editável'}
+                {editingEtapa ? 'Alterar Etapa da Obra' : 'Nova Etapa Editável'}
               </h3>
               <button
                 type="button"
@@ -2767,22 +2817,92 @@ export const CronogramaView: React.FC<CronogramaViewProps> = ({
                 />
               </div>
 
-              <div className="flex items-center justify-end gap-2 border-t border-slate-200 pt-4">
-                <button
-                  type="button"
-                  onClick={() => setModalOpen(false)}
-                  className="rounded-lg px-4 py-2 text-xs font-medium text-slate-600 hover:bg-slate-100"
-                >
-                  Cancelar
-                </button>
-                <button
-                  type="submit"
-                  className="rounded-lg bg-blue-700 px-4 py-2 text-xs font-semibold text-white hover:bg-blue-800"
-                >
-                  {editingEtapa ? 'Salvar Etapa' : 'Adicionar Etapa'}
-                </button>
+              <div className="flex flex-wrap items-center justify-between gap-2 border-t border-slate-200 pt-4">
+                <div>
+                  {editingEtapa && canEdit && (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setModalOpen(false);
+                        setConfirmDeleteEtapa(editingEtapa);
+                      }}
+                      className="inline-flex items-center gap-1.5 rounded-lg border border-red-200 bg-red-50 px-3.5 py-2 text-xs font-semibold text-red-700 hover:bg-red-100 whitespace-nowrap"
+                    >
+                      <Trash2 className="h-3.5 w-3.5" />
+                      Excluir Etapa
+                    </button>
+                  )}
+                </div>
+                <div className="flex items-center gap-2">
+                  <button
+                    type="button"
+                    onClick={() => setModalOpen(false)}
+                    className="rounded-lg px-4 py-2 text-xs font-medium text-slate-600 hover:bg-slate-100"
+                  >
+                    Cancelar
+                  </button>
+                  <button
+                    type="submit"
+                    className="rounded-lg bg-blue-700 px-4 py-2 text-xs font-semibold text-white hover:bg-blue-800 whitespace-nowrap"
+                  >
+                    {editingEtapa ? 'Salvar Alterações' : 'Adicionar Etapa'}
+                  </button>
+                </div>
               </div>
             </form>
+          </div>
+        </div>
+      )}
+
+      {/* Stage Delete Confirmation Modal */}
+      {confirmDeleteEtapa && (
+        <div
+          className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/50 p-4"
+          role="dialog"
+          aria-modal="true"
+        >
+          <div className="w-full max-w-md rounded-xl border border-slate-200 bg-white p-6 shadow-xl space-y-4">
+            <div className="flex items-start gap-3">
+              <div className="rounded-lg bg-red-50 p-2 text-red-600 shrink-0">
+                <Trash2 className="h-5 w-5" />
+              </div>
+              <div className="min-w-0">
+                <h3 className="text-sm font-semibold text-slate-900">
+                  Excluir Etapa do Cronograma
+                </h3>
+                <p className="mt-1 text-xs font-semibold text-slate-800 break-words">
+                  {confirmDeleteEtapa.nome}
+                </p>
+                <p className="mt-1 text-xs text-slate-500">
+                  Esta etapa será removida do cronograma e do cálculo de orçamento da obra. Essa ação não pode ser desfeita.
+                </p>
+              </div>
+            </div>
+
+            <div className="flex items-center justify-end gap-2 border-t border-slate-100 pt-4">
+              <button
+                type="button"
+                onClick={() => setConfirmDeleteEtapa(null)}
+                className="rounded-lg px-4 py-2 text-xs font-medium text-slate-600 hover:bg-slate-100"
+              >
+                Cancelar
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  const idToRemove = confirmDeleteEtapa.id;
+                  onDeleteEtapa(idToRemove);
+                  setConfirmDeleteEtapa(null);
+                  if (maximizedEtapaId === idToRemove) {
+                    setMaximizedEtapaId(null);
+                  }
+                }}
+                className="inline-flex items-center gap-1.5 rounded-lg bg-red-600 px-4 py-2 text-xs font-semibold text-white hover:bg-red-700 whitespace-nowrap"
+              >
+                <Trash2 className="h-3.5 w-3.5" />
+                Excluir Etapa
+              </button>
+            </div>
           </div>
         </div>
       )}
