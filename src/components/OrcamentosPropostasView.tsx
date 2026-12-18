@@ -6,6 +6,7 @@ import {
   CheckCircle2,
   Clock,
   Download,
+  FileSignature,
   FileSpreadsheet,
   FileText,
   FolderOpen,
@@ -19,8 +20,10 @@ import {
   XCircle,
 } from 'lucide-react';
 import {
+  DocumentoAssinatura,
   Fornecedor,
   ObraProject,
+  UserRole,
   VisitanteEmpresaCadastro,
   VisitanteEnvioItem,
   VisitanteEnvioStatus,
@@ -29,18 +32,33 @@ import {
 import { PROPOSTA_CATEGORIAS } from '../utils/categories';
 import { formatCurrency, formatDateBR } from '../utils/format';
 import { NavSignal } from '../utils/navTopics';
+import { AssinaturasView } from './AssinaturasView';
 
 interface OrcamentosPropostasViewProps {
   project: ObraProject;
   fornecedores: Fornecedor[];
+  activeRole: UserRole;
   canManage: boolean;
   canManageSuppliers: boolean;
+  canSign: boolean;
   navSignal?: NavSignal | null;
   onTopicSync?: (topicId: string) => void;
   onAddEnvio: (item: Omit<VisitanteEnvioItem, 'id' | 'criadoEm'>) => VisitanteEnvioItem;
   onUpdateEnvio: (id: string, patch: Partial<VisitanteEnvioItem>) => void;
   onDeleteEnvio: (id: string) => void;
   onAddFornecedor: (forn: Omit<Fornecedor, 'id'>) => void;
+  onAddSignatureDoc: (doc: Omit<DocumentoAssinatura, 'id'>) => void;
+  onSignDoc: (
+    id: string,
+    payload: {
+      assinanteNome: string;
+      assinanteDocumento: string;
+      assinantePerfil: UserRole;
+      assinaturaDataUrl: string;
+      hashVerificacao: string;
+    }
+  ) => void;
+  onDeleteSignatureDoc: (id: string) => void;
   onOpenWhatsApp: (message: string, phone?: string, label?: string) => void;
 }
 
@@ -84,14 +102,19 @@ const STATUS_META: Record<
 export const OrcamentosPropostasView: React.FC<OrcamentosPropostasViewProps> = ({
   project,
   fornecedores,
+  activeRole,
   canManage,
   canManageSuppliers,
+  canSign,
   navSignal,
   onTopicSync,
   onAddEnvio,
   onUpdateEnvio,
   onDeleteEnvio,
   onAddFornecedor,
+  onAddSignatureDoc,
+  onSignDoc,
+  onDeleteSignatureDoc,
   onOpenWhatsApp,
 }) => {
   const [searchTerm, setSearchTerm] = useState('');
@@ -314,16 +337,31 @@ export const OrcamentosPropostasView: React.FC<OrcamentosPropostasViewProps> = (
           </p>
         </div>
 
-        {canManage && (
+        <div className="flex flex-wrap items-center gap-2 shrink-0">
           <button
             type="button"
-            onClick={() => setCreateOpen(true)}
-            className="inline-flex items-center gap-1.5 rounded-lg bg-blue-700 px-4 py-2 text-xs font-semibold text-white hover:bg-blue-800 whitespace-nowrap shrink-0"
+            onClick={() =>
+              document
+                .getElementById('sec-orc-assinaturas')
+                ?.scrollIntoView({ behavior: 'smooth', block: 'start' })
+            }
+            className="inline-flex items-center gap-1.5 rounded-lg border border-slate-200 bg-white px-3.5 py-2 text-xs font-semibold text-slate-700 hover:bg-slate-50 whitespace-nowrap"
           >
-            <Plus className="h-3.5 w-3.5" />
-            Registrar Orçamento / Proposta
+            <FileSignature className="h-3.5 w-3.5 text-blue-700" />
+            Assinatura Digital ({project.assinaturas.length})
           </button>
-        )}
+
+          {canManage && (
+            <button
+              type="button"
+              onClick={() => setCreateOpen(true)}
+              className="inline-flex items-center gap-1.5 rounded-lg bg-blue-700 px-4 py-2 text-xs font-semibold text-white hover:bg-blue-800 whitespace-nowrap"
+            >
+              <Plus className="h-3.5 w-3.5" />
+              Registrar Orçamento / Proposta
+            </button>
+          )}
+        </div>
       </div>
 
       {/* KPI Strip */}
@@ -565,6 +603,19 @@ export const OrcamentosPropostasView: React.FC<OrcamentosPropostasViewProps> = (
           })}
         </div>
       )}
+
+      {/* Assinatura Digital & Aprovações integrada em Orçamentos & Propostas */}
+      <section id="sec-orc-assinaturas" className="scroll-mt-20 pt-2">
+        <AssinaturasView
+          embedded
+          project={project}
+          activeRole={activeRole}
+          canSign={canSign}
+          onAddDoc={onAddSignatureDoc}
+          onSignDoc={onSignDoc}
+          onDeleteDoc={onDeleteSignatureDoc}
+        />
+      </section>
 
       {/* Modal: Detalhamento Completo da Proposta */}
       {selectedItem && (

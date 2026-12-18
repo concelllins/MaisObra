@@ -503,9 +503,19 @@ export const DEFAULT_APP_SETTINGS: AppSettings = {
   propagandaHorizontal: {
     ativo: true,
     badgeLabel: 'Publicidade',
-    titulo: 'Espaço para Propaganda Horizontal',
+    titulo: 'Banner 1 — Espaço Horizontal',
     descricao:
-      'Divulgue parceiros, fornecedores da construção ou avisos estratégicos (recomendado: 1200×160 px).',
+      'Divulgue parceiros, fornecedores da construção ou avisos estratégicos (recomendado: 728×90 px).',
+    ctaLabel: 'Saiba mais',
+    linkUrl: '',
+    imageDataUrl: '',
+  },
+  propagandaHorizontal2: {
+    ativo: true,
+    badgeLabel: 'Publicidade',
+    titulo: 'Banner 2 — Espaço Horizontal',
+    descricao:
+      'Segundo espaço promocional para parceiros, marcas ou avisos da obra (recomendado: 728×90 px).',
     ctaLabel: 'Saiba mais',
     linkUrl: '',
     imageDataUrl: '',

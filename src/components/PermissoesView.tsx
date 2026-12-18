@@ -17,6 +17,7 @@ interface PermissoesViewProps {
   onResetPermissions: () => void;
   onUpdatePushPrefs: (patch: Partial<PushPreferences>) => void;
   onTestPush: (title: string, body: string) => void;
+  embedded?: boolean;
 }
 
 const PERMISSION_LABELS: { key: PermissionKey; label: string; desc: string }[] = [
@@ -77,6 +78,7 @@ export const PermissoesView: React.FC<PermissoesViewProps> = ({
   onResetPermissions,
   onUpdatePushPrefs,
   onTestPush,
+  embedded = false,
 }) => {
   const [pushStatusMsg, setPushStatusMsg] = useState('');
   const gestorOnlyDiario = project.apenasGestorEditaDiario !== false;
@@ -102,20 +104,33 @@ export const PermissoesView: React.FC<PermissoesViewProps> = ({
 
   return (
     <div className="space-y-6">
-      <div className="flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
-        <div>
-          <h1 className="text-xl font-bold text-slate-900">
-            Portais de Acesso, Permissões & Push
-          </h1>
-          <p className="text-xs text-slate-500">
-            Cada perfil entra exclusivamente por seu próprio login e senha vinculados à obra. Configure abaixo o escopo de permissões e notificações críticas.
-          </p>
+      <div
+        className={`flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between ${
+          embedded ? 'rounded-xl border border-slate-200 bg-white p-6' : ''
+        }`}
+      >
+        <div className="flex items-start gap-2.5">
+          {embedded && <Shield className="mt-0.5 h-5 w-5 text-blue-700 shrink-0" />}
+          <div>
+            {embedded ? (
+              <h2 className="text-sm font-semibold text-slate-900">
+                Portais de Acesso, Permissões &amp; Push
+              </h2>
+            ) : (
+              <h1 className="text-xl font-bold text-slate-900">
+                Portais de Acesso, Permissões &amp; Push
+              </h1>
+            )}
+            <p className="text-xs text-slate-500">
+              Cada perfil entra exclusivamente por seu próprio login e senha vinculados à obra. Configure abaixo o escopo de permissões e notificações críticas.
+            </p>
+          </div>
         </div>
 
         <button
           type="button"
           onClick={onResetPermissions}
-          className="inline-flex items-center gap-1.5 rounded-lg border border-slate-200 bg-white px-3.5 py-2 text-xs font-medium text-slate-700 hover:bg-slate-50 whitespace-nowrap shrink-0"
+          className="inline-flex items-center gap-1.5 rounded-lg border border-slate-200 bg-white px-3.5 py-2 text-xs font-medium text-slate-700 hover:bg-slate-50 whitespace-nowrap shrink-0 self-start sm:self-auto"
         >
           <RotateCcw className="h-3.5 w-3.5" />
           Restaurar Padrão

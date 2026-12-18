@@ -40,6 +40,9 @@ import {
   FontOption,
   LayoutMode,
   ObraProject,
+  PermissionKey,
+  PushPreferences,
+  RolePermissions,
   UserProfile,
   UserRole,
 } from '../types';
@@ -54,6 +57,7 @@ import { SupabaseCloudStatus } from '../store/useObraStore';
 import { SUPABASE_SCHEMA_SQL, SupabaseHealthResult, SupabaseSyncResult } from '../lib/supabaseRepository';
 import { computeProjectLaborSummary } from '../utils/viability';
 import { PWAInstallButton } from './PWAInstallBanner';
+import { PermissoesView } from './PermissoesView';
 
 interface ConfiguracoesViewProps {
   project: ObraProject;
@@ -100,6 +104,13 @@ interface ConfiguracoesViewProps {
   onResetAppSettings: () => void;
   onOpenFullProjectEdit: () => void;
   onOpenWhatsApp: (message: string, phone?: string, label?: string) => void;
+  permissions: RolePermissions;
+  canManagePermissions: boolean;
+  onTogglePermission: (role: UserRole, perm: PermissionKey) => void;
+  onToggleGestorOnlyDiario: (enabled: boolean) => void;
+  onResetPermissions: () => void;
+  onUpdatePushPrefs: (patch: Partial<PushPreferences>) => void;
+  onTestPush: (title: string, body: string) => void;
 }
 
 const LANGUAGE_OPTIONS: { id: AppLanguage; label: string; native: string }[] = [
@@ -223,6 +234,13 @@ export const ConfiguracoesView: React.FC<ConfiguracoesViewProps> = ({
   onResetAppSettings,
   onOpenFullProjectEdit,
   onOpenWhatsApp,
+  permissions,
+  canManagePermissions,
+  onTogglePermission,
+  onToggleGestorOnlyDiario,
+  onResetPermissions,
+  onUpdatePushPrefs,
+  onTestPush,
 }) => {
   const lang = appSettings.language;
   const copy = UI_COPY[lang];
@@ -2389,6 +2407,23 @@ export const ConfiguracoesView: React.FC<ConfiguracoesViewProps> = ({
               </button>
             </div>
           </form>
+        </section>
+      )}
+
+      {/* Portais de Acesso, Matriz de Permissões & Push (Integrado em Configurações) */}
+      {(canManagePermissions || isGestor) && (
+        <section id="sec-cfg-permissoes" className="scroll-mt-20">
+          <PermissoesView
+            embedded
+            project={project}
+            activeRole={activeRole}
+            permissions={permissions}
+            onTogglePermission={onTogglePermission}
+            onToggleGestorOnlyDiario={onToggleGestorOnlyDiario}
+            onResetPermissions={onResetPermissions}
+            onUpdatePushPrefs={onUpdatePushPrefs}
+            onTestPush={onTestPush}
+          />
         </section>
       )}
 

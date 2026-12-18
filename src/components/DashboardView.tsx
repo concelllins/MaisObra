@@ -13,7 +13,6 @@ import {
   Edit3,
   FileSignature,
   Images,
-  LayoutDashboard,
   Maximize2,
   MessageCircle,
   Minimize2,
@@ -83,6 +82,8 @@ interface DashboardViewProps {
   onDeleteDiaParado?: (id: string) => void;
   horizontalAd?: AdSlotConfig;
   onSaveHorizontalAd?: (next: AdSlotConfig) => void;
+  horizontalAd2?: AdSlotConfig;
+  onSaveHorizontalAd2?: (next: AdSlotConfig) => void;
 }
 
 function niceCurrencyMax(rawMax: number): number {
@@ -134,6 +135,8 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
   onDeleteDiaParado,
   horizontalAd,
   onSaveHorizontalAd,
+  horizontalAd2,
+  onSaveHorizontalAd2,
 }) => {
   const [hubMode, setHubMode] = useState<DashboardHubMode>('geral');
   const [imgError, setImgError] = useState(false);
@@ -696,117 +699,50 @@ Atualizado em ${formatDateBR(new Date().toISOString())}`;
   const diasParadosCount = (project.diasParados ?? []).length;
   const saldoCaixaAportes = finSummary.aportesRecebidos - metrics.totalPago;
 
-  const hubTabs: {
-    id: DashboardHubMode;
-    label: string;
-    meta: string;
-    icon: React.ComponentType<{ className?: string }>;
-  }[] = [
-    {
-      id: 'geral',
-      label: 'Visão Geral',
-      meta: `${formatNumber(metrics.avancoFisico, 1)}% físico`,
-      icon: LayoutDashboard,
-    },
-    ...(canSeeFinance
-      ? [
-          {
-            id: 'financeiro' as const,
-            label: 'Financeiro',
-            meta: `${formatNumber(metrics.pctPago, 0)}% pago`,
-            icon: DollarSign,
-          },
-          {
-            id: 'viabilidade' as const,
-            label: 'Viabilidade',
-            meta: `Lucro ${formatCompactBRL(viability.lucroMoTotal)}`,
-            icon: TrendingUp,
-          },
-        ]
-      : []),
-    {
-      id: 'resumo',
-      label: 'Resumo da Obra',
-      meta: `${etapasConcluidasCount}/${project.etapas.length} etapas`,
-      icon: PieChart,
-    },
-  ];
+  const showBannerArea =
+    activeRole === 'gestor' ||
+    horizontalAd?.ativo !== false ||
+    horizontalAd2?.ativo !== false;
 
   return (
     <div className="space-y-6">
-      {/* Unified Executive Hub Switcher inside Painel Geral */}
-      <section
-        aria-label="Central integrada do Painel Geral"
-        className="maisobra-rail border-b-accent overflow-hidden rounded-2xl border border-slate-800 shadow-sm"
-      >
-        <div className="flex flex-col gap-3 px-4 py-3.5 sm:px-5 lg:flex-row lg:items-center lg:justify-between">
-          <div className="min-w-0">
-            <div className="flex flex-wrap items-center gap-2">
-              <span className="text-[10px] font-bold uppercase tracking-wider text-blue-300">
-                Painel Geral Unificado
-              </span>
-              <span className="text-slate-500" aria-hidden="true">
-                ·
-              </span>
-              <span className="text-xs font-semibold text-slate-200 truncate">
-                {project.nome}
-              </span>
-            </div>
-            <p className="mt-0.5 text-xs text-slate-300">
-              Alterne rapidamente entre a visão executiva e o trabalho completo em Financeiro, Viabilidade e Resumo.
-            </p>
+      {/* Two Banners in the Painel Geral Unificado Space */}
+      {showBannerArea && (
+        <section
+          aria-label="Espaço de Banners no Painel Geral"
+          className="maisobra-rail border-b-accent overflow-hidden rounded-2xl border border-slate-800 p-3 sm:p-4 shadow-sm"
+        >
+          <div className="grid grid-cols-1 gap-3 lg:grid-cols-2">
+            <PropagandaSlot
+              variant="horizontal"
+              slotLabel="Banner 1"
+              ad={horizontalAd}
+              canEdit={activeRole === 'gestor'}
+              onSave={onSaveHorizontalAd}
+            />
+            <PropagandaSlot
+              variant="horizontal"
+              slotLabel="Banner 2"
+              ad={horizontalAd2}
+              canEdit={activeRole === 'gestor'}
+              onSave={onSaveHorizontalAd2}
+            />
           </div>
+        </section>
+      )}
 
-          <div className="flex flex-wrap items-center gap-1.5 sm:gap-2">
-            {hubMode !== 'geral' && (
-              <button
-                type="button"
-                onClick={() => switchHubMode('geral')}
-                className="inline-flex min-h-[40px] items-center gap-1.5 rounded-xl border border-slate-700 bg-slate-900 px-3 py-1.5 text-xs font-semibold text-slate-200 hover:bg-slate-800 hover:text-white transition-colors whitespace-nowrap shrink-0"
-              >
-                <ArrowLeft className="h-3.5 w-3.5" />
-                Visão Geral
-              </button>
-            )}
-            {hubTabs.map((tab) => {
-              const Icon = tab.icon;
-              const active = hubMode === tab.id;
-              return (
-                <button
-                  key={tab.id}
-                  type="button"
-                  onClick={() => switchHubMode(tab.id)}
-                  className={`inline-flex min-h-[42px] items-center gap-2 rounded-xl px-3.5 py-2 text-xs transition-all duration-150 whitespace-nowrap shrink-0 ${
-                    active
-                      ? 'bg-blue-700 font-bold text-white shadow-sm'
-                      : 'border border-slate-700 bg-[#131d33] font-semibold text-slate-200 hover:border-slate-500 hover:bg-slate-800 hover:text-white'
-                  }`}
-                >
-                  <Icon className="h-3.5 w-3.5 shrink-0" />
-                  <span>{tab.label}</span>
-                  <span
-                    className={`font-mono text-[10px] tabular-nums ${
-                      active ? 'text-white/90' : 'text-slate-300'
-                    }`}
-                  >
-                    {tab.meta}
-                  </span>
-                </button>
-              );
-            })}
-          </div>
+      {hubMode !== 'geral' && (
+        <div className="flex items-center justify-between gap-3">
+          <button
+            type="button"
+            onClick={() => switchHubMode('geral')}
+            className="inline-flex min-h-[40px] items-center gap-1.5 rounded-xl border border-slate-200 bg-white px-3.5 py-2 text-xs font-semibold text-slate-700 hover:bg-slate-50 transition-colors"
+          >
+            <ArrowLeft className="h-3.5 w-3.5" />
+            Voltar para Visão Geral
+          </button>
         </div>
-
-        {/* Campo Horizontal de Propaganda dentro da tag Painel Geral Unificado */}
-        <div className="border-t border-slate-800/90 bg-slate-950/60 px-4 py-3 sm:px-5">
-          <PropagandaSlot
-            variant="horizontal"
-            ad={horizontalAd}
-            canEdit={activeRole === 'gestor'}
-            onSave={onSaveHorizontalAd}
-          />
-        </div>
-      </section>
+      )}
 
       {hubMode === 'financeiro' && canSeeFinance && (
         <FinanceiroView
@@ -2653,7 +2589,7 @@ Atualizado em ${formatDateBR(new Date().toISOString())}`;
           <div id="sec-dash-actions" className="h-full rounded-2xl border border-slate-200 bg-white p-6 scroll-mt-20">
             <h2 className="font-display text-lg font-bold text-slate-900">Ações Rápidas de Campo</h2>
             <p className="mt-0.5 text-xs text-slate-600">
-              Acesso direto para diário, relatório fotográfico e assinaturas
+              Acesso direto para diário, cronograma, assinaturas e estoque
             </p>
             <div className="mt-4 grid grid-cols-2 gap-2.5">
               <button
@@ -2666,11 +2602,11 @@ Atualizado em ${formatDateBR(new Date().toISOString())}`;
               </button>
               <button
                 type="button"
-                onClick={() => onNavigate('fotos')}
+                onClick={() => onNavigate('cronograma')}
                 className="flex items-center gap-2.5 rounded-xl border border-slate-200 bg-slate-50/70 px-3.5 py-3 text-xs font-semibold text-slate-900 hover:bg-white hover:border-blue-600 hover:shadow-xs transition-all"
               >
-                <Camera className="h-4 w-4 text-blue-700 shrink-0" />
-                <span className="truncate">Relatório Fotográfico</span>
+                <Calendar className="h-4 w-4 text-blue-700 shrink-0" />
+                <span className="truncate">Cronograma</span>
               </button>
               <button
                 type="button"

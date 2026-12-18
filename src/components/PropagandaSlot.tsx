@@ -13,6 +13,7 @@ interface PropagandaSlotProps {
   variant: 'horizontal' | 'vertical';
   ad?: AdSlotConfig;
   canEdit: boolean;
+  slotLabel?: string;
   onSave?: (next: AdSlotConfig) => void;
 }
 
@@ -49,9 +50,16 @@ export const PropagandaSlot: React.FC<PropagandaSlotProps> = ({
   variant,
   ad,
   canEdit,
+  slotLabel,
   onSave,
 }) => {
-  const baseDefault = variant === 'horizontal' ? DEFAULT_HORIZONTAL : DEFAULT_VERTICAL;
+  const baseDefault =
+    variant === 'horizontal'
+      ? {
+          ...DEFAULT_HORIZONTAL,
+          ...(slotLabel ? { titulo: `Espaço para ${slotLabel}` } : {}),
+        }
+      : DEFAULT_VERTICAL;
   const resolved: AdSlotConfig = {
     ...baseDefault,
     ...(ad || {}),
@@ -109,12 +117,12 @@ export const PropagandaSlot: React.FC<PropagandaSlotProps> = ({
             <div>
               <h3 className="font-display text-sm font-bold">
                 {variant === 'horizontal'
-                  ? 'Configurar Propaganda Horizontal (Painel Geral)'
+                  ? `Configurar ${slotLabel || 'Banner Horizontal'} (Painel Geral)`
                   : 'Configurar Propaganda Vertical (Abas Laterais)'}
               </h3>
               <p className="text-[11px] text-slate-300">
                 {variant === 'horizontal'
-                  ? 'Tamanho recomendado: 1200×160 px ou 728×90 px'
+                  ? 'Tamanho recomendado: 728×90 px ou 1200×160 px'
                   : 'Tamanho recomendado: 240×320 px ou 300×400 px'}
               </p>
             </div>
@@ -288,7 +296,9 @@ export const PropagandaSlot: React.FC<PropagandaSlotProps> = ({
           className="inline-flex w-full items-center justify-between gap-2 rounded-lg border border-dashed border-slate-700 bg-slate-900/60 px-3 py-1.5 text-[11px] font-medium text-slate-400 hover:border-slate-500 hover:text-slate-200 transition-colors"
         >
           <span className="truncate">
-            Propaganda {variant === 'horizontal' ? 'horizontal' : 'vertical'} oculta
+            {slotLabel
+              ? `${slotLabel} oculto`
+              : `Propaganda ${variant === 'horizontal' ? 'horizontal' : 'vertical'} oculta`}
           </span>
           <span className="font-semibold text-blue-300 shrink-0">Configurar</span>
         </button>
@@ -384,7 +394,7 @@ export const PropagandaSlot: React.FC<PropagandaSlotProps> = ({
                     className="inline-flex min-h-[36px] items-center gap-1.5 rounded-lg border border-slate-700 bg-slate-800/90 px-3 py-1.5 text-xs font-semibold text-slate-100 hover:bg-slate-700 transition-colors whitespace-nowrap"
                   >
                     <Edit3 className="h-3.5 w-3.5 text-blue-300" />
-                    Configurar Propaganda
+                    {slotLabel ? `Configurar ${slotLabel}` : 'Configurar Banner'}
                   </button>
                 )}
               </div>

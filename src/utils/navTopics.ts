@@ -36,6 +36,7 @@ export function getTabTopics(params: {
   activeRole: UserRole;
   canSeeFinance: boolean;
   canManageSuppliers: boolean;
+  canManagePermissions?: boolean;
   classificados?: ClassificadoItem[];
 }): TopicGroup[] {
   const {
@@ -44,6 +45,7 @@ export function getTabTopics(params: {
     activeRole,
     canSeeFinance,
     canManageSuppliers,
+    canManagePermissions = activeRole === 'gestor',
     classificados = [],
   } = params;
 
@@ -465,6 +467,7 @@ export function getTabTopics(params: {
     }
 
     case 'orcamentos': {
+      const pendentesAssinatura = project.assinaturas.filter((a) => a.status === 'pendente').length;
       return [
         {
           heading: 'Tipo de Envio',
@@ -522,6 +525,21 @@ export function getTabTopics(params: {
               label: 'Aprovadas',
               actionType: 'status',
               actionValue: 'aprovada',
+            },
+          ],
+        },
+        {
+          heading: 'Aprovações & Contratos',
+          items: [
+            {
+              id: 'sec:sec-orc-assinaturas',
+              label: 'Assinatura Digital',
+              shortLabel: 'Assinaturas',
+              meta: `${pendentesAssinatura > 0 ? `${pendentesAssinatura} pend.` : project.assinaturas.length}`,
+              metaTone: pendentesAssinatura > 0 ? 'amber' : 'emerald',
+              actionType: 'section',
+              actionValue: 'assinaturas',
+              sectionId: 'sec-orc-assinaturas',
             },
           ],
         },
@@ -916,24 +934,52 @@ export function getTabTopics(params: {
         },
       ];
       if (activeRole === 'gestor') {
+        items.push({
+          id: 'sec:sec-cfg-visitante',
+          label: 'Login do Visitante',
+          shortLabel: 'Visitante',
+          actionType: 'section',
+          actionValue: 'visitante',
+          sectionId: 'sec-cfg-visitante',
+        });
+      }
+      if (canManagePermissions || activeRole === 'gestor') {
         items.push(
           {
-            id: 'sec:sec-cfg-visitante',
-            label: 'Login do Visitante',
-            shortLabel: 'Visitante',
+            id: 'sec:sec-cfg-permissoes',
+            label: 'Portais & Permissões',
+            shortLabel: 'Portais',
             actionType: 'section',
-            actionValue: 'visitante',
-            sectionId: 'sec-cfg-visitante',
+            actionValue: 'permissoes',
+            sectionId: 'sec-cfg-permissoes',
           },
           {
-            id: 'sec:sec-cfg-ciclo',
-            label: 'Arquivar ou Excluir Obra',
-            shortLabel: 'Arquivar',
+            id: 'sec:sec-perm-matriz',
+            label: 'Matriz de Permissões',
+            shortLabel: 'Permissões',
             actionType: 'section',
-            actionValue: 'ciclo',
-            sectionId: 'sec-cfg-ciclo',
+            actionValue: 'matriz',
+            sectionId: 'sec-perm-matriz',
+          },
+          {
+            id: 'sec:sec-perm-push',
+            label: 'Notificações Push',
+            shortLabel: 'Push',
+            actionType: 'section',
+            actionValue: 'push',
+            sectionId: 'sec-perm-push',
           }
         );
+      }
+      if (activeRole === 'gestor') {
+        items.push({
+          id: 'sec:sec-cfg-ciclo',
+          label: 'Arquivar ou Excluir Obra',
+          shortLabel: 'Arquivar',
+          actionType: 'section',
+          actionValue: 'ciclo',
+          sectionId: 'sec-cfg-ciclo',
+        });
       }
       return [{ heading: 'Configurações', items }];
     }

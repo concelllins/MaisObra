@@ -201,6 +201,7 @@ export interface AppSettings {
   fontFamily: FontOption;
   layoutMode: LayoutMode;
   propagandaHorizontal?: AdSlotConfig;
+  propagandaHorizontal2?: AdSlotConfig;
   propagandaVertical?: AdSlotConfig;
 }
 
@@ -226,6 +227,10 @@ export interface Etapa {
   valorMaoDeObra?: number;
   valorMaterial?: number;
   valorOutrosCustos?: number;
+  valorMaoDeObraEfetivo?: number;
+  valorMaterialEfetivo?: number;
+  tempoPrevistoDias?: number;
+  tempoEfetivoDias?: number;
   percentualOrcamento?: number;
   dataInicio: string;
   dataFim: string;

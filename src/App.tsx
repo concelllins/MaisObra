@@ -6,11 +6,9 @@ import {
   Bell,
   Bug,
   Calendar,
-  Camera,
   Check,
   ChevronRight,
   ClipboardList,
-  FileSignature,
   FileSpreadsheet,
   Headphones,
   LayoutDashboard,
@@ -25,7 +23,6 @@ import {
   Plus,
   Send,
   Settings,
-  Shield,
   ShoppingCart,
   Smartphone,
   Tag,
@@ -40,13 +37,10 @@ import { DashboardView } from './components/DashboardView';
 import { CronogramaView } from './components/CronogramaView';
 import { DiarioView } from './components/DiarioView';
 import { ColaboradoresView } from './components/ColaboradoresView';
-import { FotosView } from './components/FotosView';
-import { AssinaturasView } from './components/AssinaturasView';
 import { ComprasFornecedoresView } from './components/ComprasFornecedoresView';
 import { OrcamentosPropostasView } from './components/OrcamentosPropostasView';
 import { EstoqueView } from './components/EstoqueView';
 import { PerdasView } from './components/PerdasView';
-import { PermissoesView } from './components/PermissoesView';
 import { ClassificadosView } from './components/ClassificadosView';
 import { ConfiguracoesView } from './components/ConfiguracoesView';
 import { VisitantePortalView } from './components/VisitantePortalView';
@@ -75,13 +69,10 @@ const NAV_ITEM_DEFS: NavItemDef[] = [
   { id: 'cronograma', icon: Calendar, permission: 'verCronograma' },
   { id: 'diario', icon: ClipboardList, permission: 'registrarDiario' },
   { id: 'colaboradores', icon: Users, permission: 'gerenciarEquipe' },
-  { id: 'fotos', icon: Camera, permission: 'verFotos' },
-  { id: 'assinaturas', icon: FileSignature, permission: 'assinarDocumentos' },
   { id: 'compras', icon: ShoppingCart, permission: 'verCompras' },
   { id: 'orcamentos', icon: FileSpreadsheet, permission: 'verCompras' },
   { id: 'estoque', icon: Package, permission: 'gerenciarEstoque' },
   { id: 'perdas', icon: BarChart3, permission: 'registrarPerdas' },
-  { id: 'permissoes', icon: Shield, permission: 'gerenciarPermissoes' },
   { id: 'classificados', icon: Tag, permission: 'verDashboard' },
   { id: 'configuracoes', icon: Settings, permission: 'verDashboard' },
 ];
@@ -170,8 +161,8 @@ export function App() {
       if (item.id === 'diario') {
         return store.hasPermission('registrarDiario') || store.activeRole === 'cliente';
       }
-      if (item.id === 'permissoes') {
-        return store.hasPermission('gerenciarPermissoes') || store.activeRole === 'gestor';
+      if (item.id === 'orcamentos') {
+        return store.hasPermission('verCompras') || store.hasPermission('assinarDocumentos');
       }
       if (item.id === 'classificados' || item.id === 'configuracoes') {
         return true;
@@ -191,6 +182,8 @@ export function App() {
         activeRole: store.activeRole,
         canSeeFinance: store.hasPermission('verFinanceiro'),
         canManageSuppliers: store.hasPermission('gerenciarFornecedores'),
+        canManagePermissions:
+          store.hasPermission('gerenciarPermissoes') || store.activeRole === 'gestor',
         classificados: store.classificados,
       }),
     [currentTabItem.id, store.activeProject, store.activeRole, store]
@@ -227,7 +220,15 @@ export function App() {
 
   const handleNavigate = (tab: TabId, options?: { fromDrawer?: boolean }) => {
     const isHubModule = tab === 'financeiro' || tab === 'viabilidade' || tab === 'resumo';
-    const targetTab: TabId = isHubModule ? 'dashboard' : tab;
+    const targetTab: TabId = isHubModule
+      ? 'dashboard'
+      : tab === 'permissoes'
+        ? 'configuracoes'
+        : tab === 'assinaturas'
+          ? 'orcamentos'
+          : tab === 'fotos'
+            ? 'dashboard'
+            : tab;
     setActiveTab(targetTab);
     setTopicsOpen(true);
     setAlertsOpen(false);
@@ -246,6 +247,20 @@ export function App() {
           value: targetHub,
         },
       }));
+    } else if (tab === 'permissoes') {
+      setActiveTopicByTab((prev) => ({ ...prev, configuracoes: 'sec:sec-cfg-permissoes' }));
+      window.setTimeout(() => {
+        document
+          .getElementById('sec-cfg-permissoes')
+          ?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+      }, 80);
+    } else if (tab === 'assinaturas') {
+      setActiveTopicByTab((prev) => ({ ...prev, orcamentos: 'sec:sec-orc-assinaturas' }));
+      window.setTimeout(() => {
+        document
+          .getElementById('sec-orc-assinaturas')
+          ?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+      }, 80);
     }
 
     if (options?.fromDrawer) {
@@ -255,6 +270,8 @@ export function App() {
         activeRole: store.activeRole,
         canSeeFinance: store.hasPermission('verFinanceiro'),
         canManageSuppliers: store.hasPermission('gerenciarFornecedores'),
+        canManagePermissions:
+          store.hasPermission('gerenciarPermissoes') || store.activeRole === 'gestor',
         classificados: store.classificados,
       }).flatMap((g) => g.items);
       if (nextTopics.length > 0) {
@@ -355,6 +372,10 @@ export function App() {
             onSaveHorizontalAd={(propagandaHorizontal) =>
               store.updateAppSettings({ propagandaHorizontal })
             }
+            horizontalAd2={store.appSettings.propagandaHorizontal2}
+            onSaveHorizontalAd2={(propagandaHorizontal2) =>
+              store.updateAppSettings({ propagandaHorizontal2 })
+            }
           />
         );
       case 'cronograma':
@@ -401,7 +422,7 @@ export function App() {
             onOpenWhatsApp={(msg) => openWhatsApp(msg)}
             onRequestSignature={(doc) => {
               store.addAssinaturaDoc(doc);
-              setActiveTab('assinaturas');
+              handleNavigate('assinaturas');
             }}
           />
         );
@@ -418,35 +439,6 @@ export function App() {
             onAddFalta={store.addColaboradorFalta}
             onDeleteFalta={store.deleteColaboradorFalta}
             onOpenWhatsApp={(msg, phone, label) => openWhatsApp(msg, phone, label)}
-          />
-        );
-      case 'fotos':
-        return (
-          <FotosView
-            project={store.activeProject}
-            canUpload={store.hasPermission('enviarRelatorios') || store.hasPermission('registrarDiario')}
-            canSendReports={store.hasPermission('enviarRelatorios')}
-            onAddFoto={store.addFoto}
-            onDeleteFoto={store.deleteFoto}
-            onUpdateAutoConfig={store.updateAutoReportConfig}
-            onOpenWhatsApp={(msg) => openWhatsApp(msg)}
-            onRequestSignature={(doc) => {
-              store.addAssinaturaDoc(doc);
-              setActiveTab('assinaturas');
-            }}
-          />
-        );
-      case 'assinaturas':
-        return (
-          <AssinaturasView
-            project={store.activeProject}
-            activeRole={store.activeRole}
-            canSign={store.hasPermission('assinarDocumentos')}
-            navSignal={activeNavSignal}
-            onTopicSync={topicSyncHandlers.assinaturas}
-            onAddDoc={store.addAssinaturaDoc}
-            onSignDoc={store.signDocumento}
-            onDeleteDoc={store.deleteAssinaturaDoc}
           />
         );
       case 'compras':
@@ -473,14 +465,19 @@ export function App() {
           <OrcamentosPropostasView
             project={store.activeProject}
             fornecedores={store.fornecedores}
+            activeRole={store.activeRole}
             canManage={store.activeRole === 'gestor' || store.activeRole === 'construtor'}
             canManageSuppliers={store.hasPermission('gerenciarFornecedores')}
+            canSign={store.hasPermission('assinarDocumentos')}
             navSignal={activeNavSignal}
             onTopicSync={topicSyncHandlers.orcamentos}
             onAddEnvio={store.addVisitanteEnvio}
             onUpdateEnvio={store.updateVisitanteEnvio}
             onDeleteEnvio={store.deleteVisitanteEnvio}
             onAddFornecedor={store.addFornecedor}
+            onAddSignatureDoc={store.addAssinaturaDoc}
+            onSignDoc={store.signDocumento}
+            onDeleteSignatureDoc={store.deleteAssinaturaDoc}
             onOpenWhatsApp={(msg, phone, label) => openWhatsApp(msg, phone, label)}
           />
         );
@@ -515,21 +512,6 @@ export function App() {
             onUpdateEmpresa={store.updateVisitanteEmpresa}
             onAddEnvio={store.addVisitanteEnvio}
             onDeleteEnvio={store.deleteVisitanteEnvio}
-          />
-        );
-      case 'permissoes':
-        return (
-          <PermissoesView
-            project={store.activeProject}
-            activeRole={store.activeRole}
-            permissions={store.permissions}
-            onTogglePermission={store.togglePermission}
-            onToggleGestorOnlyDiario={(enabled) =>
-              store.updateProjectDetails({ apenasGestorEditaDiario: enabled })
-            }
-            onResetPermissions={store.resetPermissions}
-            onUpdatePushPrefs={store.updatePushPreferences}
-            onTestPush={store.triggerBrowserPush}
           />
         );
       case 'classificados':
@@ -593,6 +575,15 @@ export function App() {
             onResetAppSettings={store.resetAppSettings}
             onOpenFullProjectEdit={() => setProjectModal({ open: true, mode: 'edit' })}
             onOpenWhatsApp={(msg, phone, label) => openWhatsApp(msg, phone, label)}
+            permissions={store.permissions}
+            canManagePermissions={store.hasPermission('gerenciarPermissoes')}
+            onTogglePermission={store.togglePermission}
+            onToggleGestorOnlyDiario={(enabled) =>
+              store.updateProjectDetails({ apenasGestorEditaDiario: enabled })
+            }
+            onResetPermissions={store.resetPermissions}
+            onUpdatePushPrefs={store.updatePushPreferences}
+            onTestPush={store.triggerBrowserPush}
           />
         );
     }

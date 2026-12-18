@@ -70,6 +70,59 @@ function roundTwo(value: number): number {
   return Math.round(value * 100) / 100;
 }
 
+interface VarianceIndicator {
+  previsto: number;
+  efetivo: number;
+  diff: number;
+  state: 'positive' | 'negative' | 'neutral';
+  statusLabel: string;
+}
+
+function computeVarianceIndicator(previsto: number, efetivo: number): VarianceIndicator {
+  const prev = roundTwo(Math.max(0, previsto));
+  const efet = roundTwo(Math.max(0, efetivo));
+  const diff = roundTwo(prev - efet);
+  if (prev === 0 && efet === 0) {
+    return {
+      previsto: prev,
+      efetivo: efet,
+      diff: 0,
+      state: 'neutral',
+      statusLabel: 'Sem lançamento',
+    };
+  }
+  if (diff >= 0) {
+    return {
+      previsto: prev,
+      efetivo: efet,
+      diff,
+      state: 'positive',
+      statusLabel: diff === 0 ? 'Positivo (No previsto)' : 'Positivo (Economia)',
+    };
+  }
+  return {
+    previsto: prev,
+    efetivo: efet,
+    diff,
+    state: 'negative',
+    statusLabel: 'Déficit Negativo',
+  };
+}
+
+function formatSignedCurrency(diff: number): string {
+  const abs = formatCurrency(Math.abs(diff));
+  if (diff > 0) return `+${abs}`;
+  if (diff < 0) return `-${abs}`;
+  return abs;
+}
+
+function formatSignedDays(diff: number): string {
+  const rounded = Math.round(diff);
+  if (rounded > 0) return `+${rounded}d`;
+  if (rounded < 0) return `-${Math.abs(rounded)}d`;
+  return '0d';
+}
+
 const CHART_COLORS = [
   '#1d4ed8',
   '#047857',
@@ -131,9 +184,13 @@ export const CronogramaView: React.FC<CronogramaViewProps> = ({
     metragemPrevista: '',
     metragemExecutada: '',
     valorMaoDeObra: '',
+    valorMaoDeObraEfetivo: '',
     valorMaterial: '',
+    valorMaterialEfetivo: '',
     valorOutrosCustos: '',
     valorOrcado: '',
+    tempoPrevistoDias: '',
+    tempoEfetivoDias: '',
     dataInicio: '',
     dataFim: '',
     dataRealInicio: '',
@@ -151,9 +208,13 @@ export const CronogramaView: React.FC<CronogramaViewProps> = ({
   const [metragemPrevista, setMetragemPrevista] = useState('');
   const [metragemExecutada, setMetragemExecutada] = useState('');
   const [valorMaoDeObra, setValorMaoDeObra] = useState('');
+  const [valorMaoDeObraEfetivo, setValorMaoDeObraEfetivo] = useState('');
   const [valorMaterial, setValorMaterial] = useState('');
+  const [valorMaterialEfetivo, setValorMaterialEfetivo] = useState('');
   const [valorOutrosCustos, setValorOutrosCustos] = useState('');
   const [valorOrcado, setValorOrcado] = useState('');
+  const [tempoPrevistoDias, setTempoPrevistoDias] = useState('');
+  const [tempoEfetivoDias, setTempoEfetivoDias] = useState('');
   const [dataInicio, setDataInicio] = useState(project.dataInicio || todayISO());
   const [dataFim, setDataFim] = useState(project.dataPrevisaoFim || todayISO());
   const [dataRealInicio, setDataRealInicio] = useState('');
@@ -260,6 +321,33 @@ export const CronogramaView: React.FC<CronogramaViewProps> = ({
     );
   };
 
+  const getStageActualLaborValue = (etp: Etapa): number => {
+    return roundTwo(Math.max(0, etp.valorMaoDeObraEfetivo ?? 0));
+  };
+
+  const getStageActualMaterialValue = (etp: Etapa): number => {
+    return roundTwo(Math.max(0, etp.valorMaterialEfetivo ?? 0));
+  };
+
+  const getStagePlannedDaysValue = (etp: Etapa): number => {
+    if (typeof etp.tempoPrevistoDias === 'number' && !Number.isNaN(etp.tempoPrevistoDias)) {
+      return Math.max(0, Math.round(etp.tempoPrevistoDias));
+    }
+    return diffDaysISO(etp.dataInicio, etp.dataFim) ?? 0;
+  };
+
+  const getStageActualDaysValue = (etp: Etapa): number => {
+    if (typeof etp.tempoEfetivoDias === 'number' && !Number.isNaN(etp.tempoEfetivoDias)) {
+      return Math.max(0, Math.round(etp.tempoEfetivoDias));
+    }
+    const startRef = etp.dataRealInicio || (etp.status !== 'nao_iniciada' ? etp.dataInicio : '');
+    if (!startRef) return 0;
+    if (etp.dataRealFim || etp.status === 'concluida') {
+      return diffDaysISO(startRef, etp.dataRealFim || today) ?? 0;
+    }
+    return diffDaysISO(startRef, today) ?? 0;
+  };
+
   const prejuizoByStageMap = useMemo(() => {
     const map = new Map<string, number>();
     (project.perdas || []).forEach((p) => {
@@ -276,22 +364,43 @@ export const CronogramaView: React.FC<CronogramaViewProps> = ({
     return filteredEtapas.reduce(
       (acc, etp) => {
         const mo = getStageLaborValue(etp);
+        const moEfetivo = getStageActualLaborValue(etp);
         const material = getStageMaterialValue(etp);
+        const materialEfetivo = getStageActualMaterialValue(etp);
         const outros = getStageOutrosValue(etp);
         const prejuizo = prejuizoByStageMap.get(etp.id) ?? 0;
         const total = getStageTotalValue(etp);
+        const plannedDays = getStagePlannedDaysValue(etp);
+        const actualDays = getStageActualDaysValue(etp);
         return {
           mo: roundTwo(acc.mo + mo),
+          moEfetivo: roundTwo(acc.moEfetivo + moEfetivo),
           material: roundTwo(acc.material + material),
+          materialEfetivo: roundTwo(acc.materialEfetivo + materialEfetivo),
           outros: roundTwo(acc.outros + outros),
           prejuizo: roundTwo(acc.prejuizo + prejuizo),
           efetivo: roundTwo(acc.efetivo + mo + material + prejuizo),
+          efetivoRealMoMat: roundTwo(acc.efetivoRealMoMat + moEfetivo + materialEfetivo),
           total: roundTwo(acc.total + total),
+          plannedDays: acc.plannedDays + plannedDays,
+          actualDays: acc.actualDays + actualDays,
         };
       },
-      { mo: 0, material: 0, outros: 0, prejuizo: 0, efetivo: 0, total: 0 }
+      {
+        mo: 0,
+        moEfetivo: 0,
+        material: 0,
+        materialEfetivo: 0,
+        outros: 0,
+        prejuizo: 0,
+        efetivo: 0,
+        efetivoRealMoMat: 0,
+        total: 0,
+        plannedDays: 0,
+        actualDays: 0,
+      }
     );
-  }, [filteredEtapas, viabilityStageMap, prejuizoByStageMap]);
+  }, [filteredEtapas, viabilityStageMap, prejuizoByStageMap, today]);
 
   const handleStageFinancialUpdate = (
     etp: Etapa,
@@ -378,18 +487,26 @@ export const CronogramaView: React.FC<CronogramaViewProps> = ({
   useEffect(() => {
     if (!maximizedEtapa) return;
     const moVal = getStageLaborValue(maximizedEtapa);
+    const moEfetivoVal = getStageActualLaborValue(maximizedEtapa);
     const matVal = getStageMaterialValue(maximizedEtapa);
+    const matEfetivoVal = getStageActualMaterialValue(maximizedEtapa);
     const outrosVal = getStageOutrosValue(maximizedEtapa);
     const totalVal = getStageTotalValue(maximizedEtapa);
+    const plannedDaysVal = getStagePlannedDaysValue(maximizedEtapa);
+    const actualDaysVal = getStageActualDaysValue(maximizedEtapa);
     setTagDraft({
       nome: maximizedEtapa.nome,
       unidade: maximizedEtapa.unidade,
       metragemPrevista: String(maximizedEtapa.metragemPrevista),
       metragemExecutada: String(maximizedEtapa.metragemExecutada),
       valorMaoDeObra: String(moVal),
+      valorMaoDeObraEfetivo: String(moEfetivoVal),
       valorMaterial: String(matVal),
+      valorMaterialEfetivo: String(matEfetivoVal),
       valorOutrosCustos: String(outrosVal),
       valorOrcado: String(totalVal),
+      tempoPrevistoDias: String(plannedDaysVal),
+      tempoEfetivoDias: String(actualDaysVal),
       dataInicio: maximizedEtapa.dataInicio,
       dataFim: maximizedEtapa.dataFim,
       dataRealInicio: maximizedEtapa.dataRealInicio || '',
@@ -405,11 +522,15 @@ export const CronogramaView: React.FC<CronogramaViewProps> = ({
     const prev = Math.max(0, Number(tagDraft.metragemPrevista) || 0);
     const exec = Math.max(0, Number(tagDraft.metragemExecutada) || 0);
     const moVal = roundTwo(Math.max(0, Number(tagDraft.valorMaoDeObra) || 0));
+    const moEfetivoVal = roundTwo(Math.max(0, Number(tagDraft.valorMaoDeObraEfetivo) || 0));
     const matVal = roundTwo(Math.max(0, Number(tagDraft.valorMaterial) || 0));
+    const matEfetivoVal = roundTwo(Math.max(0, Number(tagDraft.valorMaterialEfetivo) || 0));
     const outrosVal = roundTwo(Math.max(0, Number(tagDraft.valorOutrosCustos) || 0));
     const sumComp = roundTwo(moVal + matVal + outrosVal);
     const rawTotal = roundTwo(Math.max(0, Number(tagDraft.valorOrcado) || 0));
     const totalVal = Math.max(sumComp, rawTotal);
+    const plannedDaysVal = Math.max(0, Math.round(Number(tagDraft.tempoPrevistoDias) || 0));
+    const actualDaysVal = Math.max(0, Math.round(Number(tagDraft.tempoEfetivoDias) || 0));
 
     let computedStatus = tagDraft.status;
     if (prev > 0 && exec >= prev && computedStatus !== 'concluida') {
@@ -427,12 +548,16 @@ export const CronogramaView: React.FC<CronogramaViewProps> = ({
       metragemPrevista: prev,
       metragemExecutada: exec,
       valorMaoDeObra: moVal,
+      valorMaoDeObraEfetivo: moEfetivoVal,
       valorMaterial: matVal,
+      valorMaterialEfetivo: matEfetivoVal,
       valorOutrosCustos:
         outrosVal > 0 || totalVal > moVal + matVal
           ? roundTwo(Math.max(outrosVal, totalVal - moVal - matVal))
           : 0,
       valorOrcado: totalVal,
+      tempoPrevistoDias: plannedDaysVal,
+      tempoEfetivoDias: actualDaysVal,
       dataInicio: tagDraft.dataInicio,
       dataFim: tagDraft.dataFim,
       dataRealInicio: resolvedRealInicio || undefined,
@@ -448,17 +573,24 @@ export const CronogramaView: React.FC<CronogramaViewProps> = ({
   };
 
   const openCreateModal = () => {
+    const startDef = project.dataInicio || todayISO();
+    const endDef = project.dataPrevisaoFim || todayISO();
+    const defaultPlannedDays = diffDaysISO(startDef, endDef) ?? 0;
     setEditingEtapa(null);
     setNome('');
     setUnidade('m²');
     setMetragemPrevista('');
     setMetragemExecutada('0');
     setValorMaoDeObra('');
+    setValorMaoDeObraEfetivo('0');
     setValorMaterial('');
+    setValorMaterialEfetivo('0');
     setValorOutrosCustos('');
     setValorOrcado('');
-    setDataInicio(project.dataInicio || todayISO());
-    setDataFim(project.dataPrevisaoFim || todayISO());
+    setTempoPrevistoDias(String(defaultPlannedDays));
+    setTempoEfetivoDias('0');
+    setDataInicio(startDef);
+    setDataFim(endDef);
     setDataRealInicio('');
     setDataRealFim('');
     setResponsavel('');
@@ -473,9 +605,13 @@ export const CronogramaView: React.FC<CronogramaViewProps> = ({
     setMetragemPrevista(String(etp.metragemPrevista));
     setMetragemExecutada(String(etp.metragemExecutada));
     setValorMaoDeObra(String(getStageLaborValue(etp)));
+    setValorMaoDeObraEfetivo(String(getStageActualLaborValue(etp)));
     setValorMaterial(String(getStageMaterialValue(etp)));
+    setValorMaterialEfetivo(String(getStageActualMaterialValue(etp)));
     setValorOutrosCustos(String(getStageOutrosValue(etp)));
     setValorOrcado(String(getStageTotalValue(etp)));
+    setTempoPrevistoDias(String(getStagePlannedDaysValue(etp)));
+    setTempoEfetivoDias(String(getStageActualDaysValue(etp)));
     setDataInicio(etp.dataInicio);
     setDataFim(etp.dataFim);
     setDataRealInicio(etp.dataRealInicio || '');
@@ -490,11 +626,15 @@ export const CronogramaView: React.FC<CronogramaViewProps> = ({
     const prev = Math.max(0, Number(metragemPrevista) || 0);
     const exec = Math.max(0, Number(metragemExecutada) || 0);
     const moVal = roundTwo(Math.max(0, Number(valorMaoDeObra) || 0));
+    const moEfetivoVal = roundTwo(Math.max(0, Number(valorMaoDeObraEfetivo) || 0));
     const matVal = roundTwo(Math.max(0, Number(valorMaterial) || 0));
+    const matEfetivoVal = roundTwo(Math.max(0, Number(valorMaterialEfetivo) || 0));
     const outrosVal = roundTwo(Math.max(0, Number(valorOutrosCustos) || 0));
     const sumComp = roundTwo(moVal + matVal + outrosVal);
     const rawTotal = roundTwo(Math.max(0, Number(valorOrcado) || 0));
     const totalVal = Math.max(sumComp, rawTotal);
+    const plannedDaysVal = Math.max(0, Math.round(Number(tempoPrevistoDias) || 0));
+    const actualDaysVal = Math.max(0, Math.round(Number(tempoEfetivoDias) || 0));
 
     let computedStatus = status;
     if (prev > 0 && exec >= prev && status !== 'concluida') {
@@ -512,11 +652,15 @@ export const CronogramaView: React.FC<CronogramaViewProps> = ({
       metragemExecutada: exec,
       valorOrcado: totalVal,
       valorMaoDeObra: moVal,
+      valorMaoDeObraEfetivo: moEfetivoVal,
       valorMaterial: matVal,
+      valorMaterialEfetivo: matEfetivoVal,
       valorOutrosCustos:
         outrosVal > 0 || totalVal > moVal + matVal
           ? roundTwo(Math.max(outrosVal, totalVal - moVal - matVal))
           : 0,
+      tempoPrevistoDias: plannedDaysVal,
+      tempoEfetivoDias: actualDaysVal,
       percentualOrcamento: editingEtapa?.percentualOrcamento,
       dataInicio,
       dataFim,
@@ -536,16 +680,8 @@ export const CronogramaView: React.FC<CronogramaViewProps> = ({
 
   const stageTimeCharts = useMemo(() => {
     const items = filteredEtapas.map((etp, idx) => {
-      const plannedDays = diffDaysISO(etp.dataInicio, etp.dataFim) ?? 0;
-      const startRef = etp.dataRealInicio || (etp.status !== 'nao_iniciada' ? etp.dataInicio : '');
-      let actualDays = 0;
-      if (startRef) {
-        if (etp.dataRealFim || etp.status === 'concluida') {
-          actualDays = diffDaysISO(startRef, etp.dataRealFim || today) ?? 0;
-        } else {
-          actualDays = diffDaysISO(startRef, today) ?? 0;
-        }
-      }
+      const plannedDays = getStagePlannedDaysValue(etp);
+      const actualDays = getStageActualDaysValue(etp);
       const pctExec =
         etp.metragemPrevista > 0
           ? Math.min(100, (etp.metragemExecutada / etp.metragemPrevista) * 100)
@@ -1057,7 +1193,7 @@ export const CronogramaView: React.FC<CronogramaViewProps> = ({
                       <>
                         <div>
                           <label className="mb-1 block text-xs font-semibold text-slate-700">
-                            Mão de Obra (R$)
+                            Mão de Obra Prevista (R$)
                           </label>
                           <input
                             type="number"
@@ -1084,7 +1220,23 @@ export const CronogramaView: React.FC<CronogramaViewProps> = ({
                         </div>
                         <div>
                           <label className="mb-1 block text-xs font-semibold text-slate-700">
-                            Material (R$)
+                            Mão de Obra Efetiva (R$)
+                          </label>
+                          <input
+                            type="number"
+                            step="0.01"
+                            min="0"
+                            value={tagDraft.valorMaoDeObraEfetivo}
+                            onChange={(e) =>
+                              setTagDraft((d) => ({ ...d, valorMaoDeObraEfetivo: e.target.value }))
+                            }
+                            placeholder="0,00"
+                            className="w-full rounded-lg border border-slate-200 bg-white px-3 py-2 text-sm font-mono tabular-nums focus:border-blue-600 focus:outline-none"
+                          />
+                        </div>
+                        <div>
+                          <label className="mb-1 block text-xs font-semibold text-slate-700">
+                            Material Previsto (R$)
                           </label>
                           <input
                             type="number"
@@ -1105,6 +1257,22 @@ export const CronogramaView: React.FC<CronogramaViewProps> = ({
                                 };
                               });
                             }}
+                            placeholder="0,00"
+                            className="w-full rounded-lg border border-slate-200 bg-white px-3 py-2 text-sm font-mono tabular-nums focus:border-blue-600 focus:outline-none"
+                          />
+                        </div>
+                        <div>
+                          <label className="mb-1 block text-xs font-semibold text-slate-700">
+                            Material Efetivo (R$)
+                          </label>
+                          <input
+                            type="number"
+                            step="0.01"
+                            min="0"
+                            value={tagDraft.valorMaterialEfetivo}
+                            onChange={(e) =>
+                              setTagDraft((d) => ({ ...d, valorMaterialEfetivo: e.target.value }))
+                            }
                             placeholder="0,00"
                             className="w-full rounded-lg border border-slate-200 bg-white px-3 py-2 text-sm font-mono tabular-nums focus:border-blue-600 focus:outline-none"
                           />
@@ -1138,7 +1306,7 @@ export const CronogramaView: React.FC<CronogramaViewProps> = ({
                         </div>
                         <div>
                           <label className="mb-1 block text-xs font-semibold text-slate-700">
-                            Total Etapa (MO + Mat. + Custos)
+                            Total Previsto Etapa (R$)
                           </label>
                           <input
                             type="number"
@@ -1157,14 +1325,57 @@ export const CronogramaView: React.FC<CronogramaViewProps> = ({
 
                     <div>
                       <label className="mb-1 block text-xs font-semibold text-slate-700">
+                        Tempo Previsto (dias)
+                      </label>
+                      <input
+                        type="number"
+                        step="1"
+                        min="0"
+                        value={tagDraft.tempoPrevistoDias}
+                        onChange={(e) =>
+                          setTagDraft((d) => ({ ...d, tempoPrevistoDias: e.target.value }))
+                        }
+                        placeholder="0"
+                        className="w-full rounded-lg border border-slate-200 bg-white px-3 py-2 text-sm font-mono tabular-nums focus:border-blue-600 focus:outline-none"
+                      />
+                    </div>
+
+                    <div>
+                      <label className="mb-1 block text-xs font-semibold text-slate-700">
+                        Tempo Efetivo (dias)
+                      </label>
+                      <input
+                        type="number"
+                        step="1"
+                        min="0"
+                        value={tagDraft.tempoEfetivoDias}
+                        onChange={(e) =>
+                          setTagDraft((d) => ({ ...d, tempoEfetivoDias: e.target.value }))
+                        }
+                        placeholder="0"
+                        className="w-full rounded-lg border border-slate-200 bg-white px-3 py-2 text-sm font-mono tabular-nums focus:border-blue-600 focus:outline-none"
+                      />
+                    </div>
+
+                    <div>
+                      <label className="mb-1 block text-xs font-semibold text-slate-700">
                         Previsão Início
                       </label>
                       <input
                         type="date"
                         value={tagDraft.dataInicio}
-                        onChange={(e) =>
-                          setTagDraft((d) => ({ ...d, dataInicio: e.target.value }))
-                        }
+                        onChange={(e) => {
+                          const nextInicio = e.target.value;
+                          setTagDraft((d) => {
+                            const autoDays = diffDaysISO(nextInicio, d.dataFim);
+                            return {
+                              ...d,
+                              dataInicio: nextInicio,
+                              tempoPrevistoDias:
+                                autoDays !== null ? String(autoDays) : d.tempoPrevistoDias,
+                            };
+                          });
+                        }}
                         className="w-full rounded-lg border border-slate-200 bg-white px-3 py-2 text-sm tabular-nums focus:border-blue-600 focus:outline-none"
                       />
                     </div>
@@ -1176,9 +1387,18 @@ export const CronogramaView: React.FC<CronogramaViewProps> = ({
                       <input
                         type="date"
                         value={tagDraft.dataFim}
-                        onChange={(e) =>
-                          setTagDraft((d) => ({ ...d, dataFim: e.target.value }))
-                        }
+                        onChange={(e) => {
+                          const nextFim = e.target.value;
+                          setTagDraft((d) => {
+                            const autoDays = diffDaysISO(d.dataInicio, nextFim);
+                            return {
+                              ...d,
+                              dataFim: nextFim,
+                              tempoPrevistoDias:
+                                autoDays !== null ? String(autoDays) : d.tempoPrevistoDias,
+                            };
+                          });
+                        }}
                         className="w-full rounded-lg border border-slate-200 bg-white px-3 py-2 text-sm tabular-nums focus:border-blue-600 focus:outline-none"
                       />
                     </div>
@@ -1367,6 +1587,287 @@ export const CronogramaView: React.FC<CronogramaViewProps> = ({
                     </div>
                   )}
                 </div>
+
+                {/* Previsto x Efetivo e Indicador de Déficit da Etapa */}
+                {(() => {
+                  const moPrev = getStageLaborValue(maximizedEtapa);
+                  const moEfet = getStageActualLaborValue(maximizedEtapa);
+                  const matPrev = getStageMaterialValue(maximizedEtapa);
+                  const matEfet = getStageActualMaterialValue(maximizedEtapa);
+                  const totalPrev = roundTwo(moPrev + matPrev);
+                  const totalEfet = roundTwo(moEfet + matEfet);
+                  const tempoPrev = getStagePlannedDaysValue(maximizedEtapa);
+                  const tempoEfet = getStageActualDaysValue(maximizedEtapa);
+
+                  const moVar = computeVarianceIndicator(moPrev, moEfet);
+                  const matVar = computeVarianceIndicator(matPrev, matEfet);
+                  const totalVar = computeVarianceIndicator(totalPrev, totalEfet);
+                  const timeVar = computeVarianceIndicator(tempoPrev, tempoEfet);
+
+                  const toneClasses = (state: VarianceIndicator['state']) =>
+                    state === 'positive'
+                      ? 'text-emerald-700 bg-emerald-50 border-emerald-200'
+                      : state === 'negative'
+                        ? 'text-red-700 bg-red-50 border-red-200'
+                        : 'text-slate-600 bg-slate-50 border-slate-200';
+
+                  return (
+                    <div className="rounded-xl border border-slate-200 bg-slate-50/70 p-4 sm:p-5 space-y-4">
+                      <div className="flex flex-col gap-1 sm:flex-row sm:items-center sm:justify-between border-b border-slate-200 pb-3">
+                        <div>
+                          <h3 className="text-sm font-bold text-slate-900">
+                            Previsto × Efetivo e Indicador de Déficit
+                          </h3>
+                          <p className="text-xs text-slate-500">
+                            Saldo positivo indica economia ou prazo abaixo do previsto; déficit negativo indica valor ou tempo excedido.
+                          </p>
+                        </div>
+                        <div className="flex flex-wrap items-center gap-3 text-xs tabular-nums">
+                          {canSeeFinance && (
+                            <span
+                              className={`inline-flex items-center gap-1.5 rounded-lg border px-2.5 py-1 font-mono font-bold ${toneClasses(totalVar.state)}`}
+                            >
+                              <span>Financeiro:</span>
+                              <span>{formatSignedCurrency(totalVar.diff)}</span>
+                              <span className="font-sans font-semibold">({totalVar.statusLabel})</span>
+                            </span>
+                          )}
+                          <span
+                            className={`inline-flex items-center gap-1.5 rounded-lg border px-2.5 py-1 font-mono font-bold ${toneClasses(timeVar.state)}`}
+                          >
+                            <span>Tempo:</span>
+                            <span>{formatSignedDays(timeVar.diff)}</span>
+                            <span className="font-sans font-semibold">({timeVar.statusLabel})</span>
+                          </span>
+                        </div>
+                      </div>
+
+                      <div className={`grid grid-cols-1 gap-4 ${canSeeFinance ? 'md:grid-cols-3' : 'md:grid-cols-1'}`}>
+                        {canSeeFinance && (
+                          <>
+                            {/* Mão de Obra Previsto vs Efetivo */}
+                            <div className="rounded-lg border border-slate-200 bg-white p-3.5 space-y-2.5">
+                              <div className="flex items-center justify-between gap-2">
+                                <span className="text-xs font-bold text-slate-800">Mão de Obra (R$)</span>
+                                <span
+                                  className={`font-mono text-xs font-bold tabular-nums ${
+                                    moVar.state === 'positive'
+                                      ? 'text-emerald-700'
+                                      : moVar.state === 'negative'
+                                        ? 'text-red-700'
+                                        : 'text-slate-500'
+                                  }`}
+                                >
+                                  {moVar.state === 'neutral'
+                                    ? '—'
+                                    : `${formatSignedCurrency(moVar.diff)} · ${moVar.statusLabel}`}
+                                </span>
+                              </div>
+                              <div className="grid grid-cols-2 gap-2">
+                                <div>
+                                  <label className="mb-1 block text-[11px] font-medium text-slate-500">
+                                    Previsto
+                                  </label>
+                                  {canEdit ? (
+                                    <input
+                                      type="number"
+                                      step="0.01"
+                                      min="0"
+                                      value={moPrev}
+                                      onChange={(e) =>
+                                        handleStageFinancialUpdate(
+                                          maximizedEtapa,
+                                          'maoDeObra',
+                                          e.target.value
+                                        )
+                                      }
+                                      className="w-full rounded-md border border-slate-200 bg-white px-2.5 py-1.5 text-xs font-mono font-semibold text-slate-900 tabular-nums focus:border-blue-600 focus:outline-none"
+                                    />
+                                  ) : (
+                                    <p className="font-mono text-sm font-bold text-slate-900 tabular-nums">
+                                      {formatCurrency(moPrev)}
+                                    </p>
+                                  )}
+                                </div>
+                                <div>
+                                  <label className="mb-1 block text-[11px] font-medium text-slate-500">
+                                    Efetivo
+                                  </label>
+                                  {canEdit ? (
+                                    <input
+                                      type="number"
+                                      step="0.01"
+                                      min="0"
+                                      value={moEfet}
+                                      onChange={(e) =>
+                                        onUpdateEtapa(maximizedEtapa.id, {
+                                          valorMaoDeObraEfetivo: roundTwo(
+                                            Math.max(0, Number(e.target.value.replace(',', '.')) || 0)
+                                          ),
+                                        })
+                                      }
+                                      className="w-full rounded-md border border-slate-200 bg-white px-2.5 py-1.5 text-xs font-mono font-semibold text-slate-900 tabular-nums focus:border-blue-600 focus:outline-none"
+                                    />
+                                  ) : (
+                                    <p className="font-mono text-sm font-bold text-slate-900 tabular-nums">
+                                      {formatCurrency(moEfet)}
+                                    </p>
+                                  )}
+                                </div>
+                              </div>
+                            </div>
+
+                            {/* Material Previsto vs Efetivo */}
+                            <div className="rounded-lg border border-slate-200 bg-white p-3.5 space-y-2.5">
+                              <div className="flex items-center justify-between gap-2">
+                                <span className="text-xs font-bold text-slate-800">Material (R$)</span>
+                                <span
+                                  className={`font-mono text-xs font-bold tabular-nums ${
+                                    matVar.state === 'positive'
+                                      ? 'text-emerald-700'
+                                      : matVar.state === 'negative'
+                                        ? 'text-red-700'
+                                        : 'text-slate-500'
+                                  }`}
+                                >
+                                  {matVar.state === 'neutral'
+                                    ? '—'
+                                    : `${formatSignedCurrency(matVar.diff)} · ${matVar.statusLabel}`}
+                                </span>
+                              </div>
+                              <div className="grid grid-cols-2 gap-2">
+                                <div>
+                                  <label className="mb-1 block text-[11px] font-medium text-slate-500">
+                                    Previsto
+                                  </label>
+                                  {canEdit ? (
+                                    <input
+                                      type="number"
+                                      step="0.01"
+                                      min="0"
+                                      value={matPrev}
+                                      onChange={(e) =>
+                                        handleStageFinancialUpdate(
+                                          maximizedEtapa,
+                                          'material',
+                                          e.target.value
+                                        )
+                                      }
+                                      className="w-full rounded-md border border-slate-200 bg-white px-2.5 py-1.5 text-xs font-mono font-semibold text-slate-900 tabular-nums focus:border-blue-600 focus:outline-none"
+                                    />
+                                  ) : (
+                                    <p className="font-mono text-sm font-bold text-slate-900 tabular-nums">
+                                      {formatCurrency(matPrev)}
+                                    </p>
+                                  )}
+                                </div>
+                                <div>
+                                  <label className="mb-1 block text-[11px] font-medium text-slate-500">
+                                    Efetivo
+                                  </label>
+                                  {canEdit ? (
+                                    <input
+                                      type="number"
+                                      step="0.01"
+                                      min="0"
+                                      value={matEfet}
+                                      onChange={(e) =>
+                                        onUpdateEtapa(maximizedEtapa.id, {
+                                          valorMaterialEfetivo: roundTwo(
+                                            Math.max(0, Number(e.target.value.replace(',', '.')) || 0)
+                                          ),
+                                        })
+                                      }
+                                      className="w-full rounded-md border border-slate-200 bg-white px-2.5 py-1.5 text-xs font-mono font-semibold text-slate-900 tabular-nums focus:border-blue-600 focus:outline-none"
+                                    />
+                                  ) : (
+                                    <p className="font-mono text-sm font-bold text-slate-900 tabular-nums">
+                                      {formatCurrency(matEfet)}
+                                    </p>
+                                  )}
+                                </div>
+                              </div>
+                            </div>
+                          </>
+                        )}
+
+                        {/* Tempo Previsto vs Efetivo */}
+                        <div className="rounded-lg border border-slate-200 bg-white p-3.5 space-y-2.5">
+                          <div className="flex items-center justify-between gap-2">
+                            <span className="text-xs font-bold text-slate-800">Tempo (dias)</span>
+                            <span
+                              className={`font-mono text-xs font-bold tabular-nums ${
+                                timeVar.state === 'positive'
+                                  ? 'text-emerald-700'
+                                  : timeVar.state === 'negative'
+                                    ? 'text-red-700'
+                                    : 'text-slate-500'
+                              }`}
+                            >
+                              {timeVar.state === 'neutral'
+                                ? '—'
+                                : `${formatSignedDays(timeVar.diff)} · ${timeVar.statusLabel}`}
+                            </span>
+                          </div>
+                          <div className="grid grid-cols-2 gap-2">
+                            <div>
+                              <label className="mb-1 block text-[11px] font-medium text-slate-500">
+                                Tempo Previsto (d)
+                              </label>
+                              {canEdit ? (
+                                <input
+                                  type="number"
+                                  step="1"
+                                  min="0"
+                                  value={tempoPrev}
+                                  onChange={(e) =>
+                                    onUpdateEtapa(maximizedEtapa.id, {
+                                      tempoPrevistoDias: Math.max(
+                                        0,
+                                        Math.round(Number(e.target.value) || 0)
+                                      ),
+                                    })
+                                  }
+                                  className="w-full rounded-md border border-slate-200 bg-white px-2.5 py-1.5 text-xs font-mono font-semibold text-slate-900 tabular-nums focus:border-blue-600 focus:outline-none"
+                                />
+                              ) : (
+                                <p className="font-mono text-sm font-bold text-slate-900 tabular-nums">
+                                  {formatDaysLabel(tempoPrev)}
+                                </p>
+                              )}
+                            </div>
+                            <div>
+                              <label className="mb-1 block text-[11px] font-medium text-slate-500">
+                                Tempo Efetivo (d)
+                              </label>
+                              {canEdit ? (
+                                <input
+                                  type="number"
+                                  step="1"
+                                  min="0"
+                                  value={tempoEfet}
+                                  onChange={(e) =>
+                                    onUpdateEtapa(maximizedEtapa.id, {
+                                      tempoEfetivoDias: Math.max(
+                                        0,
+                                        Math.round(Number(e.target.value) || 0)
+                                      ),
+                                    })
+                                  }
+                                  className="w-full rounded-md border border-slate-200 bg-white px-2.5 py-1.5 text-xs font-mono font-semibold text-slate-900 tabular-nums focus:border-blue-600 focus:outline-none"
+                                />
+                              ) : (
+                                <p className="font-mono text-sm font-bold text-slate-900 tabular-nums">
+                                  {formatDaysLabel(tempoEfet)}
+                                </p>
+                              )}
+                            </div>
+                          </div>
+                        </div>
+                      </div>
+                    </div>
+                  );
+                })()}
               </div>
 
               {/* Day Counter Parameters Section */}
@@ -1634,10 +2135,20 @@ export const CronogramaView: React.FC<CronogramaViewProps> = ({
                       : 0;
                 const dayInfo = getStageDayInfo(etp);
                 const moVal = getStageLaborValue(etp);
+                const moEfetivoVal = getStageActualLaborValue(etp);
                 const matVal = getStageMaterialValue(etp);
+                const matEfetivoVal = getStageActualMaterialValue(etp);
                 const outrosVal = getStageOutrosValue(etp);
                 const prejuizoVal = prejuizoByStageMap.get(etp.id) ?? 0;
                 const totalVal = getStageTotalValue(etp);
+                const plannedDaysVal = getStagePlannedDaysValue(etp);
+                const actualDaysVal = getStageActualDaysValue(etp);
+
+                const financeVar = computeVarianceIndicator(
+                  roundTwo(moVal + matVal),
+                  roundTwo(moEfetivoVal + matEfetivoVal)
+                );
+                const timeVar = computeVarianceIndicator(plannedDaysVal, actualDaysVal);
 
                 return (
                   <div
@@ -1690,15 +2201,15 @@ export const CronogramaView: React.FC<CronogramaViewProps> = ({
                       {canSeeFinance && (
                         <>
                           <div className="flex items-center justify-between gap-2">
-                            <span className="text-slate-500">Mão de Obra</span>
+                            <span className="text-slate-500">M.O. (Prev. / Efet.)</span>
                             <span className="font-mono font-semibold text-blue-700">
-                              {formatCurrency(moVal)}
+                              {formatCurrency(moVal)} / {formatCurrency(moEfetivoVal)}
                             </span>
                           </div>
                           <div className="flex items-center justify-between gap-2">
-                            <span className="text-slate-500">Material</span>
+                            <span className="text-slate-500">Mat. (Prev. / Efet.)</span>
                             <span className="font-mono font-semibold text-emerald-700">
-                              {formatCurrency(matVal)}
+                              {formatCurrency(matVal)} / {formatCurrency(matEfetivoVal)}
                             </span>
                           </div>
                           {outrosVal > 0 && (
@@ -1745,8 +2256,41 @@ export const CronogramaView: React.FC<CronogramaViewProps> = ({
                               {formatCurrency(totalVal)}
                             </span>
                           </div>
+                          <div className="flex items-center justify-between gap-2 border-t border-slate-200/60 pt-1">
+                            <span className="text-slate-600 font-medium">Déficit Fin.</span>
+                            <span
+                              className={`font-mono font-bold ${
+                                financeVar.state === 'positive'
+                                  ? 'text-emerald-700'
+                                  : financeVar.state === 'negative'
+                                    ? 'text-red-700'
+                                    : 'text-slate-500'
+                              }`}
+                            >
+                              {financeVar.state === 'neutral'
+                                ? '—'
+                                : `${formatSignedCurrency(financeVar.diff)} (${
+                                    financeVar.state === 'positive' ? 'Positivo' : 'Negativo'
+                                  })`}
+                            </span>
+                          </div>
                         </>
                       )}
+                      <div className="flex items-center justify-between gap-2">
+                        <span className="text-slate-500">Tempo (Prev. / Efet.)</span>
+                        <span className="font-mono font-semibold text-slate-800">
+                          {plannedDaysVal}d / {actualDaysVal}d{' '}
+                          {timeVar.state !== 'neutral' && (
+                            <span
+                              className={
+                                timeVar.state === 'positive' ? 'text-emerald-700' : 'text-red-700'
+                              }
+                            >
+                              ({formatSignedDays(timeVar.diff)})
+                            </span>
+                          )}
+                        </span>
+                      </div>
                     </div>
 
                     <div className="flex items-center justify-between gap-2 w-full border-t border-slate-200/60 pt-1.5 text-[11px] tabular-nums">
@@ -1764,8 +2308,8 @@ export const CronogramaView: React.FC<CronogramaViewProps> = ({
                           ? `${formatDaysLabel(dayInfo.activeDays)} (concluída)`
                           : dayInfo.state === 'running' && dayInfo.activeDays !== null
                             ? `${formatDaysLabel(dayInfo.activeDays)} em curso`
-                            : dayInfo.plannedDays !== null
-                              ? `Previsto: ${formatDaysLabel(dayInfo.plannedDays)}`
+                            : plannedDaysVal > 0
+                              ? `Previsto: ${formatDaysLabel(plannedDaysVal)}`
                               : 'Aguardando início'}
                       </span>
 
@@ -2253,17 +2797,22 @@ export const CronogramaView: React.FC<CronogramaViewProps> = ({
                   <thead>
                     <tr className="border-b border-slate-200 bg-slate-50 text-slate-600">
                       <th className="px-4 py-3 font-semibold">Etapa</th>
-                      <th className="px-4 py-3 font-semibold">Prazo & Contagem</th>
+                      <th className="px-4 py-3 font-semibold">Prazo & Tempo (d)</th>
                       <th className="px-4 py-3 font-semibold text-right">Previsto</th>
                       <th className="px-4 py-3 font-semibold text-right">Apontado</th>
                       <th className="px-4 py-3 font-semibold text-right">Avanço</th>
                       {canSeeFinance && (
                         <>
-                          <th className="px-4 py-3 font-semibold text-right">Mão de Obra (R$)</th>
-                          <th className="px-4 py-3 font-semibold text-right">Material (R$)</th>
+                          <th className="px-4 py-3 font-semibold text-right">
+                            Mão de Obra (Prev. / Efet.)
+                          </th>
+                          <th className="px-4 py-3 font-semibold text-right">
+                            Material (Prev. / Efet.)
+                          </th>
                           <th className="px-4 py-3 font-semibold text-right">Total Etapa</th>
                         </>
                       )}
+                      <th className="px-4 py-3 font-semibold text-right">Déficit (Prev. × Efet.)</th>
                       <th className="px-4 py-3 font-semibold">Situação</th>
                       {canEdit && <th className="px-4 py-3 font-semibold text-right">Ações</th>}
                     </tr>
@@ -2279,7 +2828,17 @@ export const CronogramaView: React.FC<CronogramaViewProps> = ({
                       const isOverdue =
                         etp.status === 'atrasada' ||
                         (etp.dataFim && etp.dataFim < todayISO() && etp.status !== 'concluida');
-                      const dayInfo = getStageDayInfo(etp);
+                      const plannedDaysVal = getStagePlannedDaysValue(etp);
+                      const actualDaysVal = getStageActualDaysValue(etp);
+                      const moVal = getStageLaborValue(etp);
+                      const moEfetivoVal = getStageActualLaborValue(etp);
+                      const matVal = getStageMaterialValue(etp);
+                      const matEfetivoVal = getStageActualMaterialValue(etp);
+                      const financeVar = computeVarianceIndicator(
+                        roundTwo(moVal + matVal),
+                        roundTwo(moEfetivoVal + matEfetivoVal)
+                      );
+                      const timeVar = computeVarianceIndicator(plannedDaysVal, actualDaysVal);
 
                       return (
                         <tr key={etp.id} className="hover:bg-slate-50/80 transition-colors">
@@ -2300,23 +2859,54 @@ export const CronogramaView: React.FC<CronogramaViewProps> = ({
                             <div>
                               {formatDateBR(etp.dataInicio)} – {formatDateBR(etp.dataFim)}
                             </div>
-                            <div className="mt-0.5 text-[11px] font-semibold">
-                              {dayInfo.state === 'finished' && dayInfo.activeDays !== null ? (
-                                <span className="inline-flex items-center gap-1 text-emerald-700">
-                                  <CheckCircle2 className="h-3 w-3" />
-                                  {formatDaysLabel(dayInfo.activeDays)} ({formatDateBR(dayInfo.startRef)} → {formatDateBR(dayInfo.endRef)})
-                                </span>
-                              ) : dayInfo.state === 'running' && dayInfo.activeDays !== null ? (
-                                <span className="inline-flex items-center gap-1 text-blue-700">
-                                  <Clock className="h-3 w-3" />
-                                  {formatDaysLabel(dayInfo.activeDays)} em curso
-                                </span>
-                              ) : (
-                                <span className="text-slate-500">
-                                  Previsto: {dayInfo.plannedDays !== null ? formatDaysLabel(dayInfo.plannedDays) : '—'}
-                                </span>
-                              )}
-                            </div>
+                            {canEdit ? (
+                              <div className="mt-1 flex items-center gap-2 text-[11px]">
+                                <label className="inline-flex items-center gap-1">
+                                  <span className="text-slate-500">Prev:</span>
+                                  <input
+                                    type="number"
+                                    step="1"
+                                    min="0"
+                                    value={plannedDaysVal}
+                                    onChange={(e) =>
+                                      onUpdateEtapa(etp.id, {
+                                        tempoPrevistoDias: Math.max(
+                                          0,
+                                          Math.round(Number(e.target.value) || 0)
+                                        ),
+                                      })
+                                    }
+                                    className="w-14 rounded border border-slate-200 bg-white px-1.5 py-0.5 text-right text-[11px] font-mono text-slate-900 tabular-nums focus:border-blue-600 focus:outline-none"
+                                    aria-label={`Tempo previsto em dias de ${etp.nome}`}
+                                  />
+                                  <span className="text-slate-500">d</span>
+                                </label>
+                                <label className="inline-flex items-center gap-1">
+                                  <span className="text-slate-500">Efet:</span>
+                                  <input
+                                    type="number"
+                                    step="1"
+                                    min="0"
+                                    value={actualDaysVal}
+                                    onChange={(e) =>
+                                      onUpdateEtapa(etp.id, {
+                                        tempoEfetivoDias: Math.max(
+                                          0,
+                                          Math.round(Number(e.target.value) || 0)
+                                        ),
+                                      })
+                                    }
+                                    className="w-14 rounded border border-slate-200 bg-white px-1.5 py-0.5 text-right text-[11px] font-mono text-slate-900 tabular-nums focus:border-blue-600 focus:outline-none"
+                                    aria-label={`Tempo efetivo em dias de ${etp.nome}`}
+                                  />
+                                  <span className="text-slate-500">d</span>
+                                </label>
+                              </div>
+                            ) : (
+                              <div className="mt-0.5 text-[11px] font-semibold">
+                                Prev: {plannedDaysVal}d · Efet: {actualDaysVal}d
+                              </div>
+                            )}
                           </td>
                           <td className="px-4 py-3 text-right font-mono text-slate-700 tabular-nums whitespace-nowrap">
                             {canEdit ? (
@@ -2369,36 +2959,98 @@ export const CronogramaView: React.FC<CronogramaViewProps> = ({
                             <>
                               <td className="px-4 py-3 text-right font-mono text-blue-700 tabular-nums whitespace-nowrap">
                                 {canEdit ? (
-                                  <input
-                                    type="number"
-                                    step="0.01"
-                                    min="0"
-                                    value={getStageLaborValue(etp)}
-                                    onChange={(e) =>
-                                      handleStageFinancialUpdate(etp, 'maoDeObra', e.target.value)
-                                    }
-                                    className="w-28 rounded border border-slate-200 bg-white px-2 py-1 text-right text-xs font-mono text-slate-900 tabular-nums focus:border-blue-600 focus:outline-none"
-                                    aria-label={`Valor da mão de obra de ${etp.nome}`}
-                                  />
+                                  <div className="inline-flex flex-col items-end gap-1">
+                                    <label className="inline-flex items-center gap-1 text-[10px] text-slate-500">
+                                      <span>Prev:</span>
+                                      <input
+                                        type="number"
+                                        step="0.01"
+                                        min="0"
+                                        value={moVal}
+                                        onChange={(e) =>
+                                          handleStageFinancialUpdate(etp, 'maoDeObra', e.target.value)
+                                        }
+                                        className="w-24 rounded border border-slate-200 bg-white px-2 py-0.5 text-right text-xs font-mono text-slate-900 tabular-nums focus:border-blue-600 focus:outline-none"
+                                        aria-label={`Mão de obra prevista de ${etp.nome}`}
+                                      />
+                                    </label>
+                                    <label className="inline-flex items-center gap-1 text-[10px] text-slate-500">
+                                      <span>Efet:</span>
+                                      <input
+                                        type="number"
+                                        step="0.01"
+                                        min="0"
+                                        value={moEfetivoVal}
+                                        onChange={(e) =>
+                                          onUpdateEtapa(etp.id, {
+                                            valorMaoDeObraEfetivo: roundTwo(
+                                              Math.max(
+                                                0,
+                                                Number(e.target.value.replace(',', '.')) || 0
+                                              )
+                                            ),
+                                          })
+                                        }
+                                        className="w-24 rounded border border-slate-200 bg-white px-2 py-0.5 text-right text-xs font-mono text-slate-900 tabular-nums focus:border-blue-600 focus:outline-none"
+                                        aria-label={`Mão de obra efetiva de ${etp.nome}`}
+                                      />
+                                    </label>
+                                  </div>
                                 ) : (
-                                  <span>{formatCurrency(getStageLaborValue(etp))}</span>
+                                  <div className="inline-flex flex-col items-end">
+                                    <span>Prev: {formatCurrency(moVal)}</span>
+                                    <span className="text-[10px] text-slate-600">
+                                      Efet: {formatCurrency(moEfetivoVal)}
+                                    </span>
+                                  </div>
                                 )}
                               </td>
                               <td className="px-4 py-3 text-right font-mono text-emerald-700 tabular-nums whitespace-nowrap">
                                 {canEdit ? (
-                                  <input
-                                    type="number"
-                                    step="0.01"
-                                    min="0"
-                                    value={getStageMaterialValue(etp)}
-                                    onChange={(e) =>
-                                      handleStageFinancialUpdate(etp, 'material', e.target.value)
-                                    }
-                                    className="w-28 rounded border border-slate-200 bg-white px-2 py-1 text-right text-xs font-mono text-slate-900 tabular-nums focus:border-blue-600 focus:outline-none"
-                                    aria-label={`Valor de material de ${etp.nome}`}
-                                  />
+                                  <div className="inline-flex flex-col items-end gap-1">
+                                    <label className="inline-flex items-center gap-1 text-[10px] text-slate-500">
+                                      <span>Prev:</span>
+                                      <input
+                                        type="number"
+                                        step="0.01"
+                                        min="0"
+                                        value={matVal}
+                                        onChange={(e) =>
+                                          handleStageFinancialUpdate(etp, 'material', e.target.value)
+                                        }
+                                        className="w-24 rounded border border-slate-200 bg-white px-2 py-0.5 text-right text-xs font-mono text-slate-900 tabular-nums focus:border-blue-600 focus:outline-none"
+                                        aria-label={`Material previsto de ${etp.nome}`}
+                                      />
+                                    </label>
+                                    <label className="inline-flex items-center gap-1 text-[10px] text-slate-500">
+                                      <span>Efet:</span>
+                                      <input
+                                        type="number"
+                                        step="0.01"
+                                        min="0"
+                                        value={matEfetivoVal}
+                                        onChange={(e) =>
+                                          onUpdateEtapa(etp.id, {
+                                            valorMaterialEfetivo: roundTwo(
+                                              Math.max(
+                                                0,
+                                                Number(e.target.value.replace(',', '.')) || 0
+                                              )
+                                            ),
+                                          })
+                                        }
+                                        className="w-24 rounded border border-slate-200 bg-white px-2 py-0.5 text-right text-xs font-mono text-slate-900 tabular-nums focus:border-blue-600 focus:outline-none"
+                                        aria-label={`Material efetivo de ${etp.nome}`}
+                                      />
+                                    </label>
+                                  </div>
                                 ) : (
-                                  <span>{formatCurrency(getStageMaterialValue(etp))}</span>
+                                  <div className="inline-flex flex-col items-end">
+                                    <span>Prev: {formatCurrency(matVal)}</span>
+                                    <span className="text-[10px] text-slate-600">
+                                      Efet: {formatCurrency(matEfetivoVal)}
+                                    </span>
+                                  </div>
                                 )}
                               </td>
                               <td className="px-4 py-3 text-right font-mono text-slate-700 tabular-nums whitespace-nowrap">
@@ -2436,6 +3088,40 @@ export const CronogramaView: React.FC<CronogramaViewProps> = ({
                               </td>
                             </>
                           )}
+                          <td className="px-4 py-3 text-right font-mono tabular-nums whitespace-nowrap">
+                            {canSeeFinance && (
+                              <div
+                                className={`font-bold ${
+                                  financeVar.state === 'positive'
+                                    ? 'text-emerald-700'
+                                    : financeVar.state === 'negative'
+                                      ? 'text-red-700'
+                                      : 'text-slate-400'
+                                }`}
+                              >
+                                {financeVar.state === 'neutral'
+                                  ? '—'
+                                  : `${formatSignedCurrency(financeVar.diff)} (${
+                                      financeVar.state === 'positive' ? 'Positivo' : 'Negativo'
+                                    })`}
+                              </div>
+                            )}
+                            <div
+                              className={`text-[11px] font-semibold ${
+                                timeVar.state === 'positive'
+                                  ? 'text-emerald-700'
+                                  : timeVar.state === 'negative'
+                                    ? 'text-red-700'
+                                    : 'text-slate-400'
+                              }`}
+                            >
+                              {timeVar.state === 'neutral'
+                                ? 'Tempo: —'
+                                : `Tempo: ${formatSignedDays(timeVar.diff)} (${
+                                    timeVar.state === 'positive' ? 'Positivo' : 'Negativo'
+                                  })`}
+                            </div>
+                          </td>
                           <td className="px-4 py-3 whitespace-nowrap">
                             {canEdit ? (
                               <select
@@ -2521,31 +3207,92 @@ export const CronogramaView: React.FC<CronogramaViewProps> = ({
                       );
                     })}
                   </tbody>
-                  {canSeeFinance && filteredEtapas.length > 0 && (
-                    <tfoot>
-                      <tr className="border-t border-slate-200 bg-slate-50 text-xs font-bold text-slate-900">
-                        <td className="px-4 py-3" colSpan={5}>
-                          Totais ({filteredEtapas.length}{' '}
-                          {filteredEtapas.length === 1 ? 'etapa' : 'etapas'})
-                        </td>
-                        <td className="px-4 py-3 text-right font-mono text-blue-700 tabular-nums whitespace-nowrap">
-                          {formatCurrency(filteredFinanceTotals.mo)}
-                        </td>
-                        <td className="px-4 py-3 text-right font-mono text-emerald-700 tabular-nums whitespace-nowrap">
-                          {formatCurrency(filteredFinanceTotals.material)}
-                        </td>
-                        <td className="px-4 py-3 text-right font-mono tabular-nums whitespace-nowrap">
-                          <div>{formatCurrency(filteredFinanceTotals.total)}</div>
-                          {filteredFinanceTotals.outros > 0 && (
-                            <div className="text-[10px] font-medium text-slate-500">
-                              Outros: {formatCurrency(filteredFinanceTotals.outros)}
-                            </div>
+                  {filteredEtapas.length > 0 && (() => {
+                    const totalFinanceVar = computeVarianceIndicator(
+                      roundTwo(filteredFinanceTotals.mo + filteredFinanceTotals.material),
+                      filteredFinanceTotals.efetivoRealMoMat
+                    );
+                    const totalTimeVar = computeVarianceIndicator(
+                      filteredFinanceTotals.plannedDays,
+                      filteredFinanceTotals.actualDays
+                    );
+                    return (
+                      <tfoot>
+                        <tr className="border-t border-slate-200 bg-slate-50 text-xs font-bold text-slate-900">
+                          <td className="px-4 py-3">
+                            Totais ({filteredEtapas.length}{' '}
+                            {filteredEtapas.length === 1 ? 'etapa' : 'etapas'})
+                          </td>
+                          <td className="px-4 py-3 font-mono text-slate-700 tabular-nums whitespace-nowrap">
+                            Prev: {filteredFinanceTotals.plannedDays}d · Efet:{' '}
+                            {filteredFinanceTotals.actualDays}d
+                          </td>
+                          <td colSpan={3} />
+                          {canSeeFinance && (
+                            <>
+                              <td className="px-4 py-3 text-right font-mono text-blue-700 tabular-nums whitespace-nowrap">
+                                <div>Prev: {formatCurrency(filteredFinanceTotals.mo)}</div>
+                                <div className="text-[10px] font-semibold text-slate-600">
+                                  Efet: {formatCurrency(filteredFinanceTotals.moEfetivo)}
+                                </div>
+                              </td>
+                              <td className="px-4 py-3 text-right font-mono text-emerald-700 tabular-nums whitespace-nowrap">
+                                <div>Prev: {formatCurrency(filteredFinanceTotals.material)}</div>
+                                <div className="text-[10px] font-semibold text-slate-600">
+                                  Efet: {formatCurrency(filteredFinanceTotals.materialEfetivo)}
+                                </div>
+                              </td>
+                              <td className="px-4 py-3 text-right font-mono tabular-nums whitespace-nowrap">
+                                <div>{formatCurrency(filteredFinanceTotals.total)}</div>
+                                {filteredFinanceTotals.outros > 0 && (
+                                  <div className="text-[10px] font-medium text-slate-500">
+                                    Outros: {formatCurrency(filteredFinanceTotals.outros)}
+                                  </div>
+                                )}
+                              </td>
+                            </>
                           )}
-                        </td>
-                        <td colSpan={canEdit ? 2 : 1} />
-                      </tr>
-                    </tfoot>
-                  )}
+                          <td className="px-4 py-3 text-right font-mono tabular-nums whitespace-nowrap">
+                            {canSeeFinance && (
+                              <div
+                                className={
+                                  totalFinanceVar.state === 'positive'
+                                    ? 'text-emerald-700'
+                                    : totalFinanceVar.state === 'negative'
+                                      ? 'text-red-700'
+                                      : 'text-slate-500'
+                                }
+                              >
+                                {totalFinanceVar.state === 'neutral'
+                                  ? '—'
+                                  : `${formatSignedCurrency(totalFinanceVar.diff)} (${
+                                      totalFinanceVar.state === 'positive'
+                                        ? 'Positivo'
+                                        : 'Negativo'
+                                    })`}
+                              </div>
+                            )}
+                            <div
+                              className={`text-[10px] ${
+                                totalTimeVar.state === 'positive'
+                                  ? 'text-emerald-700'
+                                  : totalTimeVar.state === 'negative'
+                                    ? 'text-red-700'
+                                    : 'text-slate-500'
+                              }`}
+                            >
+                              {totalTimeVar.state === 'neutral'
+                                ? 'Tempo: —'
+                                : `Tempo: ${formatSignedDays(totalTimeVar.diff)} (${
+                                    totalTimeVar.state === 'positive' ? 'Positivo' : 'Negativo'
+                                  })`}
+                            </div>
+                          </td>
+                          <td colSpan={canEdit ? 2 : 1} />
+                        </tr>
+                      </tfoot>
+                    );
+                  })()}
                 </table>
               </div>
             </section>
@@ -2560,7 +3307,7 @@ export const CronogramaView: React.FC<CronogramaViewProps> = ({
           role="dialog"
           aria-modal="true"
         >
-          <div className="max-h-[90vh] w-full max-w-lg overflow-y-auto rounded-xl border border-slate-200 bg-white shadow-xl">
+          <div className="max-h-[90vh] w-full max-w-2xl overflow-y-auto rounded-xl border border-slate-200 bg-white shadow-xl">
             <div className="flex items-center justify-between border-b border-slate-200 px-6 py-4">
               <h3 className="text-base font-semibold text-slate-900">
                 {editingEtapa ? 'Alterar Etapa da Obra' : 'Nova Etapa Editável'}
@@ -2633,12 +3380,15 @@ export const CronogramaView: React.FC<CronogramaViewProps> = ({
                 </div>
               </div>
 
-              {canSeeFinance ? (
-                <div className="space-y-3">
-                  <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
+              {canSeeFinance && (
+                <div className="space-y-3 rounded-xl border border-slate-200 bg-slate-50/60 p-3.5">
+                  <p className="text-xs font-bold text-slate-800">
+                    Valores Financeiros (Previsto × Efetivo)
+                  </p>
+                  <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
                     <div>
                       <label className="mb-1 block text-xs font-medium text-slate-700">
-                        Mão de Obra (R$)
+                        Mão de Obra Prevista (R$)
                       </label>
                       <input
                         type="number"
@@ -2655,12 +3405,26 @@ export const CronogramaView: React.FC<CronogramaViewProps> = ({
                           setValorOrcado(sumTotal > 0 ? String(sumTotal) : '');
                         }}
                         placeholder="0,00"
-                        className="w-full rounded-lg border border-slate-200 px-3 py-2 text-sm font-mono tabular-nums focus:border-blue-600 focus:outline-none"
+                        className="w-full rounded-lg border border-slate-200 bg-white px-3 py-2 text-sm font-mono tabular-nums focus:border-blue-600 focus:outline-none"
                       />
                     </div>
                     <div>
                       <label className="mb-1 block text-xs font-medium text-slate-700">
-                        Material (R$)
+                        Mão de Obra Efetiva (R$)
+                      </label>
+                      <input
+                        type="number"
+                        step="0.01"
+                        min="0"
+                        value={valorMaoDeObraEfetivo}
+                        onChange={(e) => setValorMaoDeObraEfetivo(e.target.value)}
+                        placeholder="0,00"
+                        className="w-full rounded-lg border border-slate-200 bg-white px-3 py-2 text-sm font-mono tabular-nums focus:border-blue-600 focus:outline-none"
+                      />
+                    </div>
+                    <div>
+                      <label className="mb-1 block text-xs font-medium text-slate-700">
+                        Material Previsto (R$)
                       </label>
                       <input
                         type="number"
@@ -2677,7 +3441,21 @@ export const CronogramaView: React.FC<CronogramaViewProps> = ({
                           setValorOrcado(sumTotal > 0 ? String(sumTotal) : '');
                         }}
                         placeholder="0,00"
-                        className="w-full rounded-lg border border-slate-200 px-3 py-2 text-sm font-mono tabular-nums focus:border-blue-600 focus:outline-none"
+                        className="w-full rounded-lg border border-slate-200 bg-white px-3 py-2 text-sm font-mono tabular-nums focus:border-blue-600 focus:outline-none"
+                      />
+                    </div>
+                    <div>
+                      <label className="mb-1 block text-xs font-medium text-slate-700">
+                        Material Efetivo (R$)
+                      </label>
+                      <input
+                        type="number"
+                        step="0.01"
+                        min="0"
+                        value={valorMaterialEfetivo}
+                        onChange={(e) => setValorMaterialEfetivo(e.target.value)}
+                        placeholder="0,00"
+                        className="w-full rounded-lg border border-slate-200 bg-white px-3 py-2 text-sm font-mono tabular-nums focus:border-blue-600 focus:outline-none"
                       />
                     </div>
                     <div>
@@ -2699,15 +3477,12 @@ export const CronogramaView: React.FC<CronogramaViewProps> = ({
                           setValorOrcado(sumTotal > 0 ? String(sumTotal) : '');
                         }}
                         placeholder="0,00"
-                        className="w-full rounded-lg border border-slate-200 px-3 py-2 text-sm font-mono tabular-nums focus:border-blue-600 focus:outline-none"
+                        className="w-full rounded-lg border border-slate-200 bg-white px-3 py-2 text-sm font-mono tabular-nums focus:border-blue-600 focus:outline-none"
                       />
                     </div>
-                  </div>
-
-                  <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
                     <div>
                       <label className="mb-1 block text-xs font-medium text-slate-700">
-                        Total Etapa (Mão de Obra + Material + Custos)
+                        Total Previsto (MO + Material + Custos)
                       </label>
                       <input
                         type="number"
@@ -2716,28 +3491,42 @@ export const CronogramaView: React.FC<CronogramaViewProps> = ({
                         value={valorOrcado}
                         onChange={(e) => setValorOrcado(e.target.value)}
                         placeholder="0,00"
-                        className="w-full rounded-lg border border-slate-200 px-3 py-2 text-sm font-mono font-semibold tabular-nums focus:border-blue-600 focus:outline-none"
+                        className="w-full rounded-lg border border-slate-200 bg-white px-3 py-2 text-sm font-mono font-semibold tabular-nums focus:border-blue-600 focus:outline-none"
                       />
-                    </div>
-                    <div>
-                      <label className="mb-1 block text-xs font-medium text-slate-700">
-                        Situação
-                      </label>
-                      <select
-                        value={status}
-                        onChange={(e) => setStatus(e.target.value as StageStatus)}
-                        className="w-full rounded-lg border border-slate-200 bg-white px-3 py-2 text-sm focus:border-blue-600 focus:outline-none"
-                      >
-                        {Object.entries(STATUS_LABELS).map(([k, lbl]) => (
-                          <option key={k} value={k}>
-                            {lbl}
-                          </option>
-                        ))}
-                      </select>
                     </div>
                   </div>
                 </div>
-              ) : (
+              )}
+
+              <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
+                <div>
+                  <label className="mb-1 block text-xs font-medium text-slate-700">
+                    Tempo Previsto (dias)
+                  </label>
+                  <input
+                    type="number"
+                    step="1"
+                    min="0"
+                    value={tempoPrevistoDias}
+                    onChange={(e) => setTempoPrevistoDias(e.target.value)}
+                    placeholder="0"
+                    className="w-full rounded-lg border border-slate-200 px-3 py-2 text-sm font-mono tabular-nums focus:border-blue-600 focus:outline-none"
+                  />
+                </div>
+                <div>
+                  <label className="mb-1 block text-xs font-medium text-slate-700">
+                    Tempo Efetivo (dias)
+                  </label>
+                  <input
+                    type="number"
+                    step="1"
+                    min="0"
+                    value={tempoEfetivoDias}
+                    onChange={(e) => setTempoEfetivoDias(e.target.value)}
+                    placeholder="0"
+                    className="w-full rounded-lg border border-slate-200 px-3 py-2 text-sm font-mono tabular-nums focus:border-blue-600 focus:outline-none"
+                  />
+                </div>
                 <div>
                   <label className="mb-1 block text-xs font-medium text-slate-700">Situação</label>
                   <select
@@ -2752,7 +3541,58 @@ export const CronogramaView: React.FC<CronogramaViewProps> = ({
                     ))}
                   </select>
                 </div>
-              )}
+              </div>
+
+              {/* Live Deficit Indicator inside Modal */}
+              {(() => {
+                const finVar = computeVarianceIndicator(
+                  roundTwo((Number(valorMaoDeObra) || 0) + (Number(valorMaterial) || 0)),
+                  roundTwo((Number(valorMaoDeObraEfetivo) || 0) + (Number(valorMaterialEfetivo) || 0))
+                );
+                const tVar = computeVarianceIndicator(
+                  Math.max(0, Math.round(Number(tempoPrevistoDias) || 0)),
+                  Math.max(0, Math.round(Number(tempoEfetivoDias) || 0))
+                );
+                return (
+                  <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-slate-200 bg-slate-50 px-3.5 py-2.5 text-xs tabular-nums">
+                    <span className="font-semibold text-slate-700">
+                      Indicador de Déficit (Previsto × Efetivo):
+                    </span>
+                    <div className="flex flex-wrap items-center gap-3 font-mono font-bold">
+                      {canSeeFinance && (
+                        <span
+                          className={
+                            finVar.state === 'positive'
+                              ? 'text-emerald-700'
+                              : finVar.state === 'negative'
+                                ? 'text-red-700'
+                                : 'text-slate-500'
+                          }
+                        >
+                          Fin.:{' '}
+                          {finVar.state === 'neutral'
+                            ? '—'
+                            : `${formatSignedCurrency(finVar.diff)} (${finVar.statusLabel})`}
+                        </span>
+                      )}
+                      <span
+                        className={
+                          tVar.state === 'positive'
+                            ? 'text-emerald-700'
+                            : tVar.state === 'negative'
+                              ? 'text-red-700'
+                              : 'text-slate-500'
+                        }
+                      >
+                        Tempo:{' '}
+                        {tVar.state === 'neutral'
+                          ? '—'
+                          : `${formatSignedDays(tVar.diff)} (${tVar.statusLabel})`}
+                      </span>
+                    </div>
+                  </div>
+                );
+              })()}
 
               <div className="grid grid-cols-2 gap-3">
                 <div>
@@ -2762,7 +3602,12 @@ export const CronogramaView: React.FC<CronogramaViewProps> = ({
                   <input
                     type="date"
                     value={dataInicio}
-                    onChange={(e) => setDataInicio(e.target.value)}
+                    onChange={(e) => {
+                      const next = e.target.value;
+                      setDataInicio(next);
+                      const d = diffDaysISO(next, dataFim);
+                      if (d !== null) setTempoPrevistoDias(String(d));
+                    }}
                     className="w-full rounded-lg border border-slate-200 px-3 py-2 text-sm tabular-nums focus:border-blue-600 focus:outline-none"
                   />
                 </div>
@@ -2773,7 +3618,12 @@ export const CronogramaView: React.FC<CronogramaViewProps> = ({
                   <input
                     type="date"
                     value={dataFim}
-                    onChange={(e) => setDataFim(e.target.value)}
+                    onChange={(e) => {
+                      const next = e.target.value;
+                      setDataFim(next);
+                      const d = diffDaysISO(dataInicio, next);
+                      if (d !== null) setTempoPrevistoDias(String(d));
+                    }}
                     className="w-full rounded-lg border border-slate-200 px-3 py-2 text-sm tabular-nums focus:border-blue-600 focus:outline-none"
                   />
                 </div>
@@ -2787,7 +3637,12 @@ export const CronogramaView: React.FC<CronogramaViewProps> = ({
                   <input
                     type="date"
                     value={dataRealInicio}
-                    onChange={(e) => setDataRealInicio(e.target.value)}
+                    onChange={(e) => {
+                      const next = e.target.value;
+                      setDataRealInicio(next);
+                      const d = diffDaysISO(next, dataRealFim || today);
+                      if (d !== null) setTempoEfetivoDias(String(d));
+                    }}
                     className="w-full rounded-lg border border-slate-200 px-3 py-2 text-sm tabular-nums focus:border-blue-600 focus:outline-none"
                   />
                 </div>
@@ -2798,7 +3653,12 @@ export const CronogramaView: React.FC<CronogramaViewProps> = ({
                   <input
                     type="date"
                     value={dataRealFim}
-                    onChange={(e) => setDataRealFim(e.target.value)}
+                    onChange={(e) => {
+                      const next = e.target.value;
+                      setDataRealFim(next);
+                      const d = diffDaysISO(dataRealInicio || dataInicio, next);
+                      if (d !== null) setTempoEfetivoDias(String(d));
+                    }}
                     className="w-full rounded-lg border border-slate-200 px-3 py-2 text-sm tabular-nums focus:border-blue-600 focus:outline-none"
                   />
                 </div>
