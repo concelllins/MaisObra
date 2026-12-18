@@ -28,6 +28,7 @@ import {
   DiaParadoItem,
   Etapa,
   Fornecedor,
+  GoogleDriveProjectConfig,
   LancamentoFinanceiro,
   ObraProject,
   TabId,
@@ -52,12 +53,17 @@ import { FinanceiroView } from './FinanceiroView';
 import { ViabilidadeView } from './ViabilidadeView';
 import { ResumoView } from './ResumoView';
 import { PropagandaSlot } from './PropagandaSlot';
+import { GoogleDriveLinkCard } from './GoogleDriveLinkCard';
+import { DriveImage } from './DriveImage';
+import { DriveAuthPromptModal } from './DrivePhotoDialogs';
+import { useDrivePhotoUpload } from '../hooks/useDrivePhotoUpload';
 
 type DashboardHubMode = 'geral' | 'financeiro' | 'viabilidade' | 'resumo';
 
 interface DashboardViewProps {
   project: ObraProject;
   activeRole: UserRole;
+  gestorUsername?: string;
   alerts: CriticalAlert[];
   canSeeFinance: boolean;
   canEditStages: boolean;
@@ -71,6 +77,7 @@ interface DashboardViewProps {
   onEditProject: () => void;
   onUpdateCover: (capaUrl: string) => void;
   onUpdateProjectDetails: (patch: Partial<ObraProject>) => void;
+  onUpdateGoogleDrive?: (config: GoogleDriveProjectConfig | undefined) => void;
   onOpenGallery: () => void;
   onOpenWhatsApp: (message: string) => void;
   onAddLancamento?: (item: Omit<LancamentoFinanceiro, 'id'>) => void;
@@ -111,6 +118,7 @@ function formatCompactBRL(value: number): string {
 export const DashboardView: React.FC<DashboardViewProps> = ({
   project,
   activeRole,
+  gestorUsername,
   alerts,
   canSeeFinance,
   canEditStages,
@@ -124,6 +132,7 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
   onEditProject,
   onUpdateCover,
   onUpdateProjectDetails,
+  onUpdateGoogleDrive,
   onOpenGallery,
   onOpenWhatsApp,
   onAddLancamento,
@@ -138,6 +147,7 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
   horizontalAd2,
   onSaveHorizontalAd2,
 }) => {
+  const driveUpload = useDrivePhotoUpload(project);
   const [hubMode, setHubMode] = useState<DashboardHubMode>('geral');
   const [imgError, setImgError] = useState(false);
   const [hoveredMonthYm, setHoveredMonthYm] = useState<string | null>(null);
@@ -211,16 +221,15 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
 
   const handleCoverFileChange = (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
-    if (!file) return;
-    const reader = new FileReader();
-    reader.onload = () => {
-      if (typeof reader.result === 'string') {
-        setImgError(false);
-        onUpdateCover(reader.result);
-      }
-    };
-    reader.readAsDataURL(file);
     e.target.value = '';
+    if (!file) return;
+    void driveUpload.uploadFiles([file], (results) => {
+      const first = results[0];
+      if (first) {
+        setImgError(false);
+        onUpdateCover(first.refUrl);
+      }
+    });
   };
 
   const finSummary = useMemo(() => computeProjectFinancialSummary(project), [project]);
@@ -475,10 +484,9 @@ Atualizado em ${formatDateBR(new Date().toISOString())}`;
           <div className="grid grid-cols-1 lg:grid-cols-12 items-stretch">
             <div className="relative min-h-[220px] lg:col-span-4 bg-slate-900">
               {!imgError && project.capaUrl ? (
-                <img
+                <DriveImage
                   src={project.capaUrl}
                   alt={`Obra ${project.nome}`}
-                  referrerPolicy="no-referrer"
                   onError={() => setImgError(true)}
                   className="h-full w-full object-cover"
                 />
@@ -715,6 +723,7 @@ Atualizado em ${formatDateBR(new Date().toISOString())}`;
           <div className="grid grid-cols-1 gap-3 lg:grid-cols-2">
             <PropagandaSlot
               variant="horizontal"
+              project={project}
               slotLabel="Banner 1"
               ad={horizontalAd}
               canEdit={activeRole === 'gestor'}
@@ -722,6 +731,7 @@ Atualizado em ${formatDateBR(new Date().toISOString())}`;
             />
             <PropagandaSlot
               variant="horizontal"
+              project={project}
               slotLabel="Banner 2"
               ad={horizontalAd2}
               canEdit={activeRole === 'gestor'}
@@ -797,10 +807,9 @@ Atualizado em ${formatDateBR(new Date().toISOString())}`;
               aria-label="Selecionar foto real da obra"
             />
             {!imgError && project.capaUrl ? (
-              <img
+              <DriveImage
                 src={project.capaUrl}
                 alt={`Canteiro da obra ${project.nome}`}
-                referrerPolicy="no-referrer"
                 onError={() => setImgError(true)}
                 className="h-full w-full object-cover"
               />
@@ -827,11 +836,12 @@ Atualizado em ${formatDateBR(new Date().toISOString())}`;
                 {canEditStages && (
                   <button
                     type="button"
+                    disabled={driveUpload.uploading}
                     onClick={() => coverInputRef.current?.click()}
-                    className="inline-flex items-center gap-1.5 rounded-lg bg-white px-3 py-1.5 text-xs font-bold text-slate-900 shadow-sm transition-colors hover:bg-slate-100 whitespace-nowrap shrink-0"
+                    className="inline-flex items-center gap-1.5 rounded-lg bg-white px-3 py-1.5 text-xs font-bold text-slate-900 shadow-sm transition-colors hover:bg-slate-100 disabled:opacity-60 whitespace-nowrap shrink-0"
                   >
                     <Camera className="h-3.5 w-3.5 text-blue-700" />
-                    Alterar foto
+                    {driveUpload.uploading ? 'Enviando...' : 'Alterar foto'}
                   </button>
                 )}
                 <button
@@ -843,6 +853,11 @@ Atualizado em ${formatDateBR(new Date().toISOString())}`;
                   Galeria de fotos ({(project.galeriaFotos || []).length})
                 </button>
               </div>
+              {driveUpload.uploadError && (
+                <div className="rounded-lg border border-red-300 bg-red-950/90 px-2.5 py-1.5 text-[11px] font-medium text-red-100">
+                  {driveUpload.uploadError}
+                </div>
+              )}
             </div>
           </div>
 
@@ -951,6 +966,16 @@ Atualizado em ${formatDateBR(new Date().toISOString())}`;
           </div>
         </div>
       </section>
+
+      {/* Google Drive Exclusive Per-User / Per-Obra Linking Card */}
+      <GoogleDriveLinkCard
+        project={project}
+        activeRole={activeRole}
+        gestorUsername={gestorUsername}
+        sectionId="sec-dash-drive"
+        compact
+        onUpdateDriveConfig={(cfg) => onUpdateGoogleDrive?.(cfg)}
+      />
 
       {/* 4-Column KPI Strip */}
       <section id="sec-dash-kpis" className="grid grid-cols-1 gap-4 sm:grid-cols-2 xl:grid-cols-4 scroll-mt-20">
@@ -2630,6 +2655,16 @@ Atualizado em ${formatDateBR(new Date().toISOString())}`;
       </section>
         </>
       )}
+
+      <DriveAuthPromptModal
+        isOpen={driveUpload.authPromptOpen}
+        projectName={project.nome}
+        expectedAccountEmail={driveUpload.expectedAccountEmail}
+        pendingFileCount={driveUpload.pendingFileCount}
+        errorMsg={driveUpload.uploadError}
+        onSignInAndUpload={driveUpload.handleSignInAndUpload}
+        onCancel={driveUpload.cancelAuthPrompt}
+      />
     </div>
   );
 };

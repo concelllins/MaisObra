@@ -2,6 +2,10 @@ import React, { useRef, useState } from 'react';
 import { Check, Images, Star, Trash2, Upload, X, ZoomIn } from 'lucide-react';
 import { GaleriaFotoItem, ObraProject } from '../types';
 import { formatDateTimeBR } from '../utils/format';
+import { deleteDriveFile, extractDriveFileId, isDrivePhotoRef } from '../lib/googleDrive';
+import { useDrivePhotoUpload } from '../hooks/useDrivePhotoUpload';
+import { DriveImage } from './DriveImage';
+import { DriveAuthPromptModal, DriveDeleteConfirmModal } from './DrivePhotoDialogs';
 
 interface GaleriaObraModalProps {
   isOpen: boolean;
@@ -25,32 +29,49 @@ export const GaleriaObraModal: React.FC<GaleriaObraModalProps> = ({
   const fileInputRef = useRef<HTMLInputElement | null>(null);
   const [tituloInput, setTituloInput] = useState('');
   const [zoomFoto, setZoomFoto] = useState<GaleriaFotoItem | null>(null);
+  const [deleteTarget, setDeleteTarget] = useState<GaleriaFotoItem | null>(null);
+  const [deleting, setDeleting] = useState(false);
+
+  const driveUpload = useDrivePhotoUpload(project);
 
   if (!isOpen) return null;
 
   const fotos = project.galeriaFotos || [];
 
   const handleUploadFiles = (e: React.ChangeEvent<HTMLInputElement>) => {
-    const files = e.target.files;
-    if (!files || files.length === 0) return;
-
-    Array.from(files).forEach((file) => {
-      const reader = new FileReader();
-      reader.onload = () => {
-        if (typeof reader.result === 'string') {
-          const cleanName = file.name.replace(/\.[^/.]+$/, '');
-          onAddFoto({
-            dataHora: new Date().toISOString(),
-            titulo: tituloInput.trim() || cleanName || 'Foto da obra',
-            descricao: '',
-            imageUrl: reader.result,
-          });
-        }
-      };
-      reader.readAsDataURL(file);
-    });
-    setTituloInput('');
+    const files = Array.from(e.target.files || []);
     e.target.value = '';
+    if (files.length === 0) return;
+
+    const customCaption = tituloInput.trim();
+    void driveUpload.uploadFiles(files, (results) => {
+      results.forEach((res) => {
+        const cleanName = res.name.replace(/\.[^/.]+$/, '');
+        onAddFoto({
+          dataHora: new Date().toISOString(),
+          titulo: customCaption || cleanName || 'Foto da obra',
+          descricao: '',
+          imageUrl: res.refUrl,
+        });
+      });
+      setTituloInput('');
+    });
+  };
+
+  const handleConfirmDelete = async () => {
+    if (!deleteTarget) return;
+    setDeleting(true);
+    try {
+      const fileId = extractDriveFileId(deleteTarget.imageUrl);
+      if (fileId) {
+        await deleteDriveFile(fileId).catch(() => undefined);
+      }
+      onDeleteFoto(deleteTarget.id);
+      if (zoomFoto?.id === deleteTarget.id) setZoomFoto(null);
+      setDeleteTarget(null);
+    } finally {
+      setDeleting(false);
+    }
   };
 
   return (
@@ -70,7 +91,7 @@ export const GaleriaObraModal: React.FC<GaleriaObraModalProps> = ({
                 Galeria de Fotos da Obra — {project.nome}
               </h2>
               <p className="text-xs text-slate-500">
-                Acervo visual geral da obra (independente dos Relatórios Fotográficos técnicos)
+                Fotos armazenadas exclusivamente no Google Drive vinculado desta obra (nunca no banco do app)
               </p>
             </div>
           </div>
@@ -87,30 +108,39 @@ export const GaleriaObraModal: React.FC<GaleriaObraModalProps> = ({
 
         {/* Upload Bar */}
         {canEdit && (
-          <div className="flex flex-col gap-3 border-b border-slate-100 bg-slate-50 px-6 py-3.5 sm:flex-row sm:items-center">
-            <input
-              type="text"
-              value={tituloInput}
-              onChange={(e) => setTituloInput(e.target.value)}
-              placeholder="Legenda opcional antes de enviar (ex: Fachada frontal, Área gourmet...)"
-              className="flex-1 rounded-lg border border-slate-200 bg-white px-3 py-2 text-xs focus:border-blue-600 focus:outline-none"
-            />
-            <input
-              ref={fileInputRef}
-              type="file"
-              accept="image/*"
-              multiple
-              onChange={handleUploadFiles}
-              className="hidden"
-            />
-            <button
-              type="button"
-              onClick={() => fileInputRef.current?.click()}
-              className="inline-flex items-center justify-center gap-1.5 rounded-lg bg-blue-700 px-4 py-2 text-xs font-semibold text-white hover:bg-blue-800 whitespace-nowrap shrink-0"
-            >
-              <Upload className="h-3.5 w-3.5" />
-              Adicionar Fotos à Galeria
-            </button>
+          <div className="space-y-2 border-b border-slate-100 bg-slate-50 px-6 py-3.5">
+            <div className="flex flex-col gap-3 sm:flex-row sm:items-center">
+              <input
+                type="text"
+                value={tituloInput}
+                onChange={(e) => setTituloInput(e.target.value)}
+                placeholder="Legenda opcional antes de enviar (ex: Fachada frontal, Área gourmet...)"
+                className="flex-1 rounded-lg border border-slate-200 bg-white px-3 py-2 text-xs focus:border-blue-600 focus:outline-none"
+              />
+              <input
+                ref={fileInputRef}
+                type="file"
+                accept="image/*"
+                multiple
+                onChange={handleUploadFiles}
+                className="hidden"
+              />
+              <button
+                type="button"
+                disabled={driveUpload.uploading}
+                onClick={() => fileInputRef.current?.click()}
+                className="inline-flex items-center justify-center gap-1.5 rounded-lg bg-blue-700 px-4 py-2 text-xs font-semibold text-white hover:bg-blue-800 disabled:opacity-60 whitespace-nowrap shrink-0"
+              >
+                <Upload className="h-3.5 w-3.5" />
+                {driveUpload.uploading ? 'Enviando ao Drive...' : 'Adicionar Fotos à Galeria'}
+              </button>
+            </div>
+
+            {driveUpload.uploadError && (
+              <div className="rounded-lg border border-red-200 bg-red-50 px-3 py-2 text-xs font-medium text-red-700">
+                {driveUpload.uploadError}
+              </div>
+            )}
           </div>
         )}
 
@@ -123,13 +153,14 @@ export const GaleriaObraModal: React.FC<GaleriaObraModalProps> = ({
                 Nenhuma foto adicionada à galeria da obra
               </p>
               <p className="mt-1 max-w-md text-xs text-slate-500">
-                Envie fotos gerais do terreno, fachada, evolução visual ou detalhes do projeto. Você também pode escolher qualquer foto como capa do Painel Geral.
+                Envie fotos gerais do terreno, fachada, evolução visual ou detalhes do projeto diretamente para a pasta do Google Drive da obra.
               </p>
               {canEdit && (
                 <button
                   type="button"
+                  disabled={driveUpload.uploading}
                   onClick={() => fileInputRef.current?.click()}
-                  className="mt-4 inline-flex items-center gap-1.5 rounded-lg bg-blue-700 px-4 py-2 text-xs font-semibold text-white hover:bg-blue-800"
+                  className="mt-4 inline-flex items-center gap-1.5 rounded-lg bg-blue-700 px-4 py-2 text-xs font-semibold text-white hover:bg-blue-800 disabled:opacity-60"
                 >
                   <Upload className="h-3.5 w-3.5" />
                   Enviar Primeiras Fotos
@@ -146,10 +177,9 @@ export const GaleriaObraModal: React.FC<GaleriaObraModalProps> = ({
                     className="overflow-hidden rounded-xl border border-slate-200 bg-white flex flex-col"
                   >
                     <div className="group relative aspect-[4/3] w-full bg-slate-100 overflow-hidden">
-                      <img
+                      <DriveImage
                         src={foto.imageUrl}
                         alt={foto.titulo}
-                        referrerPolicy="no-referrer"
                         className="h-full w-full object-cover transition-transform duration-300 group-hover:scale-105"
                       />
                       <button
@@ -203,7 +233,7 @@ export const GaleriaObraModal: React.FC<GaleriaObraModalProps> = ({
                         {canEdit && (
                           <button
                             type="button"
-                            onClick={() => onDeleteFoto(foto.id)}
+                            onClick={() => setDeleteTarget(foto)}
                             className="rounded p-1 text-slate-400 hover:bg-red-50 hover:text-red-600"
                             title="Remover da galeria"
                           >
@@ -233,16 +263,15 @@ export const GaleriaObraModal: React.FC<GaleriaObraModalProps> = ({
             <button
               type="button"
               onClick={() => setZoomFoto(null)}
-              className="absolute right-3 top-3 rounded-lg bg-slate-900/75 p-2 text-white hover:bg-slate-900"
+              className="absolute right-3 top-3 z-10 rounded-lg bg-slate-900/75 p-2 text-white hover:bg-slate-900"
               aria-label="Fechar visualização"
             >
               <X className="h-4 w-4" />
             </button>
-            <img
+            <DriveImage
               src={zoomFoto.imageUrl}
               alt={zoomFoto.titulo}
-              referrerPolicy="no-referrer"
-              className="max-h-[80vh] w-auto object-contain bg-slate-900"
+              className="max-h-[80vh] min-h-[260px] min-w-[300px] w-auto object-contain bg-slate-900"
             />
             <div className="flex items-center justify-between px-4 py-3 text-xs">
               <span className="font-semibold text-slate-900">{zoomFoto.titulo}</span>
@@ -253,6 +282,25 @@ export const GaleriaObraModal: React.FC<GaleriaObraModalProps> = ({
           </div>
         </div>
       )}
+
+      <DriveAuthPromptModal
+        isOpen={driveUpload.authPromptOpen}
+        projectName={project.nome}
+        expectedAccountEmail={driveUpload.expectedAccountEmail}
+        pendingFileCount={driveUpload.pendingFileCount}
+        errorMsg={driveUpload.uploadError}
+        onSignInAndUpload={driveUpload.handleSignInAndUpload}
+        onCancel={driveUpload.cancelAuthPrompt}
+      />
+
+      <DriveDeleteConfirmModal
+        isOpen={Boolean(deleteTarget)}
+        itemLabel={deleteTarget?.titulo || 'esta foto'}
+        isDriveStored={isDrivePhotoRef(deleteTarget?.imageUrl)}
+        busy={deleting}
+        onConfirm={handleConfirmDelete}
+        onCancel={() => setDeleteTarget(null)}
+      />
     </div>
   );
 };

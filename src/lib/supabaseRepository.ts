@@ -16,6 +16,7 @@ import {
   UserProfile,
   UserRole,
 } from '../types';
+import { rejectEmbeddedPhotoDataUri } from './googleDrive';
 
 export const SUPABASE_SCHEMA_SQL = schemaSql;
 
@@ -65,19 +66,111 @@ export interface PortalAuthResult {
   error?: string;
 }
 
+function stripEmbeddedPhotosFromObra(obra: ObraProject): ObraProject {
+  return {
+    ...obra,
+    capaUrl: rejectEmbeddedPhotoDataUri(obra.capaUrl) || './src/assets/images/construction_site_cover_1796128864883.jpg',
+    fotos: (obra.fotos || []).map((f) => ({
+      ...f,
+      imageUrl: rejectEmbeddedPhotoDataUri(f.imageUrl),
+    })),
+    galeriaFotos: (obra.galeriaFotos || []).map((g) => ({
+      ...g,
+      imageUrl: rejectEmbeddedPhotoDataUri(g.imageUrl),
+    })),
+    documentosCompra: (obra.documentosCompra || []).map((d) => ({
+      ...d,
+      arquivoDataUrl: d.arquivoDataUrl ? rejectEmbeddedPhotoDataUri(d.arquivoDataUrl) || undefined : undefined,
+    })),
+    visitanteEnvios: (obra.visitanteEnvios || []).map((v) => ({
+      ...v,
+      arquivoDataUrl: v.arquivoDataUrl ? rejectEmbeddedPhotoDataUri(v.arquivoDataUrl) || undefined : undefined,
+      fotosUrls: v.fotosUrls ? v.fotosUrls.map(rejectEmbeddedPhotoDataUri).filter(Boolean) : undefined,
+    })),
+    projectProfiles: {
+      construtor: {
+        ...obra.projectProfiles.construtor,
+        avatarUrl: rejectEmbeddedPhotoDataUri(obra.projectProfiles.construtor?.avatarUrl),
+      },
+      cliente: {
+        ...obra.projectProfiles.cliente,
+        avatarUrl: rejectEmbeddedPhotoDataUri(obra.projectProfiles.cliente?.avatarUrl),
+      },
+      visitante: {
+        ...obra.projectProfiles.visitante,
+        avatarUrl: rejectEmbeddedPhotoDataUri(obra.projectProfiles.visitante?.avatarUrl),
+      },
+    },
+  };
+}
+
+function stripEmbeddedPhotosFromWorkspacePayload<
+  T extends {
+    classificados?: ClassificadoItem[];
+    gestorProfile?: UserProfile;
+    appSettings?: AppSettings;
+  },
+>(payload: T): T {
+  return {
+    ...payload,
+    ...(payload.classificados
+      ? {
+          classificados: payload.classificados.map((c) => ({
+            ...c,
+            fotosUrls: (c.fotosUrls || []).map(rejectEmbeddedPhotoDataUri).filter(Boolean),
+          })),
+        }
+      : {}),
+    ...(payload.gestorProfile
+      ? {
+          gestorProfile: {
+            ...payload.gestorProfile,
+            avatarUrl: rejectEmbeddedPhotoDataUri(payload.gestorProfile.avatarUrl),
+          },
+        }
+      : {}),
+    ...(payload.appSettings
+      ? {
+          appSettings: {
+            ...payload.appSettings,
+            propagandaHorizontal: payload.appSettings.propagandaHorizontal
+              ? {
+                  ...payload.appSettings.propagandaHorizontal,
+                  imageDataUrl: rejectEmbeddedPhotoDataUri(payload.appSettings.propagandaHorizontal.imageDataUrl),
+                }
+              : undefined,
+            propagandaHorizontal2: payload.appSettings.propagandaHorizontal2
+              ? {
+                  ...payload.appSettings.propagandaHorizontal2,
+                  imageDataUrl: rejectEmbeddedPhotoDataUri(payload.appSettings.propagandaHorizontal2.imageDataUrl),
+                }
+              : undefined,
+            propagandaVertical: payload.appSettings.propagandaVertical
+              ? {
+                  ...payload.appSettings.propagandaVertical,
+                  imageDataUrl: rejectEmbeddedPhotoDataUri(payload.appSettings.propagandaVertical.imageDataUrl),
+                }
+              : undefined,
+          },
+        }
+      : {}),
+  };
+}
+
 function buildObraPayload(
   obra: ObraProject,
   changedKeys?: string[],
   allowPartialPayload = false
 ): Record<string, unknown> {
+  const safeObra = stripEmbeddedPhotosFromObra(obra);
   if (!allowPartialPayload || !changedKeys || changedKeys.length === 0 || changedKeys.includes('__all__')) {
-    return obra as unknown as Record<string, unknown>;
+    return safeObra as unknown as Record<string, unknown>;
   }
   const payload: Record<string, unknown> = {
-    id: obra.id,
-    nome: obra.nome,
+    id: safeObra.id,
+    nome: safeObra.nome,
   };
-  const source = obra as unknown as Record<string, unknown>;
+  const source = safeObra as unknown as Record<string, unknown>;
   for (const key of changedKeys) {
     if (key === 'id' || key === 'nome') continue;
     payload[key] = source[key] === undefined ? null : source[key];
@@ -321,12 +414,14 @@ export async function claimInitialWorkspaceInSupabase(
   if (!isSupabaseConfigured || !supabase) {
     return { ok: false, error: 'Supabase não configurado.' };
   }
+  const safeObras = initialObras.map(stripEmbeddedPhotosFromObra);
+  const safeWorkspacePatch = stripEmbeddedPhotosFromWorkspacePayload(workspacePatch);
   const { data, error } = await supabase.rpc('maisobra_claim_initial_workspace', {
     p_username: username,
     p_password: password,
-    p_initial_obra: initialObras[0] ?? null,
-    p_workspace_patch: workspacePatch,
-    p_initial_obras: initialObras,
+    p_initial_obra: safeObras[0] ?? null,
+    p_workspace_patch: safeWorkspacePatch,
+    p_initial_obras: safeObras,
   });
 
   if (error) {
@@ -432,9 +527,10 @@ export async function saveWorkspaceToSupabase(
   if (!isSupabaseConfigured || !supabase) {
     return { ok: false, error: 'Supabase não configurado.' };
   }
+  const safePayload = stripEmbeddedPhotosFromWorkspacePayload(payload);
   const { data, error } = await supabase.rpc('maisobra_save_workspace', {
     p_session_token: sessionToken ?? null,
-    p_payload: payload,
+    p_payload: safePayload,
   });
   if (error) {
     return { ok: false, missingTables: isMissingRpcError(error), error: error.message };
@@ -705,17 +801,23 @@ export async function syncWorkspaceToSupabase(
     password: '',
   };
 
+  const safeWorkspace = stripEmbeddedPhotosFromWorkspacePayload({
+    classificados: payload.classificados ?? [],
+    gestorProfile: payload.gestorProfile,
+    appSettings: payload.appSettings,
+  });
+
   const wsRes = await supabase.from('workspace_state').upsert(
     {
       owner_id: ownerId,
       active_project_id: payload.activeProjectId,
       permissions: payload.permissions,
       fornecedores: payload.fornecedores,
-      classificados: payload.classificados ?? [],
+      classificados: safeWorkspace.classificados ?? [],
       read_alert_ids: payload.readAlertIds,
-      gestor_profile: payload.gestorProfile,
+      gestor_profile: safeWorkspace.gestorProfile ?? payload.gestorProfile,
       gestor_account: sanitizedGestorAccount,
-      app_settings: payload.appSettings,
+      app_settings: safeWorkspace.appSettings ?? payload.appSettings,
       updated_at: new Date().toISOString(),
     },
     { onConflict: 'owner_id' }
@@ -733,14 +835,17 @@ export async function syncWorkspaceToSupabase(
   }
 
   if (payload.projects.length > 0) {
-    const obraRows = payload.projects.map((proj) => ({
-      id: proj.id,
-      owner_id: ownerId,
-      nome: proj.nome,
-      arquivada: Boolean(proj.arquivada),
-      data: proj,
-      updated_at: new Date().toISOString(),
-    }));
+    const obraRows = payload.projects.map((proj) => {
+      const safeProj = stripEmbeddedPhotosFromObra(proj);
+      return {
+        id: safeProj.id,
+        owner_id: ownerId,
+        nome: safeProj.nome,
+        arquivada: Boolean(safeProj.arquivada),
+        data: safeProj,
+        updated_at: new Date().toISOString(),
+      };
+    });
     const obrasRes = await supabase.from('obras').upsert(obraRows, { onConflict: 'id' });
     if (obrasRes.error) {
       const missing = isMissingTableError(obrasRes.error);

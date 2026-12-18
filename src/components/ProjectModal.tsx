@@ -19,6 +19,9 @@ import { Etapa, ObraProject } from '../types';
 import { formatCurrency, formatNumber, todayISO } from '../utils/format';
 import { COVER_IMAGE_URL, createHighEndStandardEtapas } from '../store/useObraStore';
 import { computeProjectLaborSummary } from '../utils/viability';
+import { useDrivePhotoUpload } from '../hooks/useDrivePhotoUpload';
+import { DriveImage } from './DriveImage';
+import { DriveAuthPromptModal } from './DrivePhotoDialogs';
 
 interface ProjectModalProps {
   isOpen: boolean;
@@ -97,6 +100,13 @@ export const ProjectModal: React.FC<ProjectModalProps> = ({
   const [stageRows, setStageRows] = useState<EditableStageRow[]>([]);
   const [editingStageId, setEditingStageId] = useState<string | null>(null);
   const [newStageName, setNewStageName] = useState('');
+  const [coverCreateHint, setCoverCreateHint] = useState<string | null>(null);
+
+  const driveProjectTarget =
+    mode === 'edit' && initialProject
+      ? initialProject
+      : ({ nome: nome || 'Nova Obra', googleDriveConfig: undefined } as ObraProject);
+  const driveUpload = useDrivePhotoUpload(driveProjectTarget);
 
   useEffect(() => {
     if (!isOpen) return;
@@ -639,14 +649,21 @@ export const ProjectModal: React.FC<ProjectModalProps> = ({
 
   const handleCoverUpload = (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
+    e.target.value = '';
     if (!file) return;
-    const reader = new FileReader();
-    reader.onload = () => {
-      if (typeof reader.result === 'string') {
-        setCapaUrl(reader.result);
+    setCoverCreateHint(null);
+    if (mode === 'create' || !initialProject) {
+      setCoverCreateHint(
+        'Crie a obra primeiro e depois vincule a pasta exclusiva do Google Drive dela no Painel Geral ou em Configurações para enviar a foto de capa.'
+      );
+      return;
+    }
+    void driveUpload.uploadFiles([file], (results) => {
+      const first = results[0];
+      if (first) {
+        setCapaUrl(first.refUrl);
       }
-    };
-    reader.readAsDataURL(file);
+    });
   };
 
   if (!isOpen) return null;
@@ -837,18 +854,31 @@ export const ProjectModal: React.FC<ProjectModalProps> = ({
                     Foto de Capa da Obra
                   </label>
                   <div className="flex flex-col gap-3 sm:flex-row sm:items-center">
-                    <img
+                    <DriveImage
                       src={capaUrl}
                       alt="Capa da obra"
-                      referrerPolicy="no-referrer"
                       className="h-16 w-28 rounded-lg border border-slate-200 object-cover shrink-0"
+                      compactFallback
                     />
-                    <input
-                      type="file"
-                      accept="image/*"
-                      onChange={handleCoverUpload}
-                      className="block w-full text-xs text-slate-600 file:mr-3 file:rounded-lg file:border file:border-slate-200 file:bg-slate-50 file:px-3 py-1.5 file:text-xs file:font-semibold file:text-slate-700 hover:file:bg-slate-100"
-                    />
+                    <div className="flex-1 space-y-1.5">
+                      <input
+                        type="file"
+                        accept="image/*"
+                        disabled={driveUpload.uploading}
+                        onChange={handleCoverUpload}
+                        className="block w-full text-xs text-slate-600 file:mr-3 file:rounded-lg file:border file:border-slate-200 file:bg-slate-50 file:px-3 py-1.5 file:text-xs file:font-semibold file:text-slate-700 hover:file:bg-slate-100"
+                      />
+                      {driveUpload.uploading && (
+                        <p className="text-[11px] font-medium text-blue-700">
+                          Enviando capa ao Google Drive...
+                        </p>
+                      )}
+                      {(coverCreateHint || driveUpload.uploadError) && (
+                        <p className="text-[11px] font-medium text-red-600">
+                          {coverCreateHint || driveUpload.uploadError}
+                        </p>
+                      )}
+                    </div>
                   </div>
                 </div>
 
@@ -1423,6 +1453,16 @@ export const ProjectModal: React.FC<ProjectModalProps> = ({
           </div>
         </form>
       </div>
+
+      <DriveAuthPromptModal
+        isOpen={driveUpload.authPromptOpen}
+        projectName={driveProjectTarget.nome}
+        expectedAccountEmail={driveUpload.expectedAccountEmail}
+        pendingFileCount={driveUpload.pendingFileCount}
+        errorMsg={driveUpload.uploadError}
+        onSignInAndUpload={driveUpload.handleSignInAndUpload}
+        onCancel={driveUpload.cancelAuthPrompt}
+      />
     </div>
   );
 };

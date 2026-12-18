@@ -7,10 +7,14 @@ import {
   Trash2,
   X,
 } from 'lucide-react';
-import { AdSlotConfig } from '../types';
+import { AdSlotConfig, ObraProject } from '../types';
+import { useDrivePhotoUpload } from '../hooks/useDrivePhotoUpload';
+import { DriveImage } from './DriveImage';
+import { DriveAuthPromptModal } from './DrivePhotoDialogs';
 
 interface PropagandaSlotProps {
   variant: 'horizontal' | 'vertical';
+  project?: ObraProject;
   ad?: AdSlotConfig;
   canEdit: boolean;
   slotLabel?: string;
@@ -48,6 +52,7 @@ function sanitizeAdUrl(raw: string | undefined): string | null {
 
 export const PropagandaSlot: React.FC<PropagandaSlotProps> = ({
   variant,
+  project,
   ad,
   canEdit,
   slotLabel,
@@ -68,23 +73,33 @@ export const PropagandaSlot: React.FC<PropagandaSlotProps> = ({
   const [modalOpen, setModalOpen] = useState(false);
   const [draft, setDraft] = useState<AdSlotConfig>(resolved);
   const fileInputRef = useRef<HTMLInputElement | null>(null);
+  const [localError, setLocalError] = useState<string | null>(null);
+
+  const fallbackProject = project ?? ({ nome: 'Obra', googleDriveConfig: undefined } as ObraProject);
+  const driveUpload = useDrivePhotoUpload(fallbackProject);
 
   const openEditor = () => {
     setDraft({ ...resolved });
+    setLocalError(null);
+    driveUpload.clearUploadError();
     setModalOpen(true);
   };
 
   const handleImagePick = (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
-    if (!file) return;
-    const reader = new FileReader();
-    reader.onload = () => {
-      if (typeof reader.result === 'string') {
-        setDraft((prev) => ({ ...prev, imageDataUrl: reader.result as string }));
-      }
-    };
-    reader.readAsDataURL(file);
     e.target.value = '';
+    if (!file) return;
+    setLocalError(null);
+    if (!project) {
+      setLocalError('Selecione uma obra com Google Drive vinculado antes de enviar imagens.');
+      return;
+    }
+    void driveUpload.uploadFiles([file], (results) => {
+      const first = results[0];
+      if (first) {
+        setDraft((prev) => ({ ...prev, imageDataUrl: first.refUrl }));
+      }
+    });
   };
 
   const handleSubmit = (e: React.FormEvent) => {
@@ -162,7 +177,7 @@ export const PropagandaSlot: React.FC<PropagandaSlotProps> = ({
             />
             {draft.imageDataUrl ? (
               <div className="space-y-2">
-                <img
+                <DriveImage
                   src={draft.imageDataUrl}
                   alt="Prévia do banner de propaganda"
                   className={`w-full rounded-xl border border-slate-200 object-cover ${
@@ -172,11 +187,12 @@ export const PropagandaSlot: React.FC<PropagandaSlotProps> = ({
                 <div className="flex flex-wrap items-center gap-2">
                   <button
                     type="button"
+                    disabled={driveUpload.uploading}
                     onClick={() => fileInputRef.current?.click()}
-                    className="inline-flex items-center gap-1.5 rounded-lg border border-slate-300 bg-white px-3 py-1.5 text-xs font-semibold text-slate-800 hover:bg-slate-50"
+                    className="inline-flex items-center gap-1.5 rounded-lg border border-slate-300 bg-white px-3 py-1.5 text-xs font-semibold text-slate-800 hover:bg-slate-50 disabled:opacity-60"
                   >
                     <ImagePlus className="h-3.5 w-3.5" />
-                    Trocar imagem
+                    {driveUpload.uploading ? 'Enviando...' : 'Trocar imagem'}
                   </button>
                   <button
                     type="button"
@@ -191,12 +207,20 @@ export const PropagandaSlot: React.FC<PropagandaSlotProps> = ({
             ) : (
               <button
                 type="button"
+                disabled={driveUpload.uploading}
                 onClick={() => fileInputRef.current?.click()}
-                className="flex w-full items-center justify-center gap-2 rounded-xl border border-dashed border-slate-300 bg-slate-50 px-4 py-4 text-xs font-semibold text-slate-700 hover:border-blue-600 hover:bg-blue-50/40 transition-colors"
+                className="flex w-full items-center justify-center gap-2 rounded-xl border border-dashed border-slate-300 bg-slate-50 px-4 py-4 text-xs font-semibold text-slate-700 hover:border-blue-600 hover:bg-blue-50/40 disabled:opacity-60 transition-colors"
               >
                 <ImagePlus className="h-4 w-4 text-blue-700" />
-                Enviar imagem de propaganda ({variant === 'horizontal' ? 'Horizontal' : 'Vertical'})
+                {driveUpload.uploading
+                  ? 'Enviando para o Google Drive...'
+                  : `Enviar imagem de propaganda (${variant === 'horizontal' ? 'Horizontal' : 'Vertical'})`}
               </button>
+            )}
+            {(localError || driveUpload.uploadError) && (
+              <div className="rounded-lg border border-red-200 bg-red-50 px-3 py-2 text-xs font-medium text-red-700">
+                {localError || driveUpload.uploadError}
+              </div>
             )}
           </div>
 
@@ -283,6 +307,15 @@ export const PropagandaSlot: React.FC<PropagandaSlotProps> = ({
           </div>
         </form>
       </div>
+      <DriveAuthPromptModal
+        isOpen={driveUpload.authPromptOpen}
+        projectName={fallbackProject.nome}
+        expectedAccountEmail={driveUpload.expectedAccountEmail}
+        pendingFileCount={driveUpload.pendingFileCount}
+        errorMsg={driveUpload.uploadError}
+        onSignInAndUpload={driveUpload.handleSignInAndUpload}
+        onCancel={driveUpload.cancelAuthPrompt}
+      />
     </div>
   ) : null;
 
@@ -323,14 +356,14 @@ export const PropagandaSlot: React.FC<PropagandaSlotProps> = ({
                   rel="noopener noreferrer"
                   className="block group"
                 >
-                  <img
+                  <DriveImage
                     src={resolved.imageDataUrl}
                     alt={resolved.titulo}
                     className="h-[78px] sm:h-[92px] w-full object-cover transition-opacity group-hover:opacity-95"
                   />
                 </a>
               ) : (
-                <img
+                <DriveImage
                   src={resolved.imageDataUrl}
                   alt={resolved.titulo}
                   className="h-[78px] sm:h-[92px] w-full object-cover"
@@ -422,14 +455,14 @@ export const PropagandaSlot: React.FC<PropagandaSlotProps> = ({
                 rel="noopener noreferrer"
                 className="block group"
               >
-                <img
+                <DriveImage
                   src={resolved.imageDataUrl}
                   alt={resolved.titulo}
                   className="h-44 w-full object-cover transition-opacity group-hover:opacity-95"
                 />
               </a>
             ) : (
-              <img
+              <DriveImage
                 src={resolved.imageDataUrl}
                 alt={resolved.titulo}
                 className="h-44 w-full object-cover"

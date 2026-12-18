@@ -21,6 +21,10 @@ import {
 } from '../types';
 import { FIELD_PHOTO_PRESETS } from '../store/useObraStore';
 import { formatDateBR, formatDateTimeBR, formatNumber, todayISO } from '../utils/format';
+import { deleteDriveFile, extractDriveFileId, isDrivePhotoRef } from '../lib/googleDrive';
+import { useDrivePhotoUpload } from '../hooks/useDrivePhotoUpload';
+import { DriveImage } from './DriveImage';
+import { DriveAuthPromptModal, DriveDeleteConfirmModal } from './DrivePhotoDialogs';
 
 interface FotosViewProps {
   project: ObraProject;
@@ -54,17 +58,36 @@ export const FotosView: React.FC<FotosViewProps> = ({
   const [unidade, setUnidade] = useState<UnitMeasure>('m²');
   const [imageUrl, setImageUrl] = useState(FIELD_PHOTO_PRESETS[0].url);
   const [autor, setAutor] = useState(project.responsavelTecnico || 'Equipe de Campo');
+  const [deleteTarget, setDeleteTarget] = useState<FotoRelatorio | null>(null);
+  const [deleting, setDeleting] = useState(false);
+
+  const driveUpload = useDrivePhotoUpload(project);
 
   const handleFileChange = (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
+    e.target.value = '';
     if (!file) return;
-    const reader = new FileReader();
-    reader.onload = () => {
-      if (typeof reader.result === 'string') {
-        setImageUrl(reader.result);
+    void driveUpload.uploadFiles([file], (results) => {
+      const first = results[0];
+      if (first) {
+        setImageUrl(first.refUrl);
       }
-    };
-    reader.readAsDataURL(file);
+    });
+  };
+
+  const handleConfirmDelete = async () => {
+    if (!deleteTarget) return;
+    setDeleting(true);
+    try {
+      const fileId = extractDriveFileId(deleteTarget.imageUrl);
+      if (fileId) {
+        await deleteDriveFile(fileId).catch(() => undefined);
+      }
+      onDeleteFoto(deleteTarget.id);
+      setDeleteTarget(null);
+    } finally {
+      setDeleting(false);
+    }
   };
 
   const handleSaveFoto = (e: React.FormEvent) => {
@@ -244,10 +267,9 @@ Acesse o portal para visualizar o relatório completo e assinar digitalmente.`;
               className="overflow-hidden rounded-xl border border-slate-200 bg-white flex flex-col"
             >
               <div className="aspect-[4/3] w-full bg-slate-100 overflow-hidden">
-                <img
+                <DriveImage
                   src={foto.imageUrl}
                   alt={foto.titulo}
-                  referrerPolicy="no-referrer"
                   className="h-full w-full object-cover"
                 />
               </div>
@@ -274,7 +296,7 @@ Acesse o portal para visualizar o relatório completo e assinar digitalmente.`;
                   {canUpload && (
                     <button
                       type="button"
-                      onClick={() => onDeleteFoto(foto.id)}
+                      onClick={() => setDeleteTarget(foto)}
                       className="rounded p-1 text-slate-400 hover:bg-red-50 hover:text-red-600"
                       title="Excluir foto"
                     >
@@ -312,14 +334,25 @@ Acesse o portal para visualizar o relatório completo e assinar digitalmente.`;
             <form onSubmit={handleSaveFoto} className="space-y-4 p-6">
               <div>
                 <label className="mb-1.5 block text-xs font-medium text-slate-700">
-                  Enviar imagem do dispositivo / câmera
+                  Enviar imagem para o Google Drive da obra
                 </label>
                 <input
                   type="file"
                   accept="image/*"
+                  disabled={driveUpload.uploading}
                   onChange={handleFileChange}
                   className="block w-full text-xs text-slate-600 file:mr-3 file:rounded-lg file:border file:border-slate-200 file:bg-slate-50 file:px-3 file:py-2 file:text-xs file:font-semibold file:text-slate-700 hover:file:bg-slate-100"
                 />
+                {driveUpload.uploading && (
+                  <p className="mt-1 text-[11px] font-medium text-blue-700">
+                    Enviando foto para o Google Drive da obra...
+                  </p>
+                )}
+                {driveUpload.uploadError && (
+                  <div className="mt-2 rounded-lg border border-red-200 bg-red-50 px-3 py-2 text-xs font-medium text-red-700">
+                    {driveUpload.uploadError}
+                  </div>
+                )}
                 <div className="mt-2">
                   <span className="text-[11px] text-slate-500 block mb-1.5">
                     Ou selecione um registro de campo rápido:
@@ -344,10 +377,9 @@ Acesse o portal para visualizar o relatório completo e assinar digitalmente.`;
               </div>
 
               <div className="aspect-[16/9] w-full overflow-hidden rounded-lg border border-slate-200 bg-slate-100">
-                <img
+                <DriveImage
                   src={imageUrl}
                   alt="Pré-visualização do registro"
-                  referrerPolicy="no-referrer"
                   className="h-full w-full object-cover"
                 />
               </div>
@@ -549,10 +581,9 @@ Acesse o portal para visualizar o relatório completo e assinar digitalmente.`;
                       key={foto.id}
                       className="rounded-lg border border-slate-200 overflow-hidden break-inside-avoid"
                     >
-                      <img
+                      <DriveImage
                         src={foto.imageUrl}
                         alt={foto.titulo}
-                        referrerPolicy="no-referrer"
                         className="aspect-[4/3] w-full object-cover"
                       />
                       <div className="p-3 space-y-1">
@@ -580,6 +611,25 @@ Acesse o portal para visualizar o relatório completo e assinar digitalmente.`;
           </div>
         </div>
       )}
+
+      <DriveAuthPromptModal
+        isOpen={driveUpload.authPromptOpen}
+        projectName={project.nome}
+        expectedAccountEmail={driveUpload.expectedAccountEmail}
+        pendingFileCount={driveUpload.pendingFileCount}
+        errorMsg={driveUpload.uploadError}
+        onSignInAndUpload={driveUpload.handleSignInAndUpload}
+        onCancel={driveUpload.cancelAuthPrompt}
+      />
+
+      <DriveDeleteConfirmModal
+        isOpen={Boolean(deleteTarget)}
+        itemLabel={deleteTarget?.titulo || 'esta foto'}
+        isDriveStored={isDrivePhotoRef(deleteTarget?.imageUrl)}
+        busy={deleting}
+        onConfirm={handleConfirmDelete}
+        onCancel={() => setDeleteTarget(null)}
+      />
     </div>
   );
 };

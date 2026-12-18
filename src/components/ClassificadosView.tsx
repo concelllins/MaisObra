@@ -32,6 +32,15 @@ import {
 } from '../types';
 import { formatCurrency, formatDateBR, formatNumber } from '../utils/format';
 import { NavSignal } from '../utils/navTopics';
+import { useDrivePhotoUpload } from '../hooks/useDrivePhotoUpload';
+import {
+  deleteDriveFile,
+  extractDriveFileId,
+  getDriveAccessToken,
+  isDrivePhotoRef,
+} from '../lib/googleDrive';
+import { DriveImage } from './DriveImage';
+import { DriveAuthPromptModal, DriveDeleteConfirmModal } from './DrivePhotoDialogs';
 
 interface ClassificadosViewProps {
   project: ObraProject;
@@ -127,40 +136,6 @@ interface ClassificadoFormState {
   status: ClassificadoStatus;
 }
 
-function compressImageFile(file: File, maxDimension = 1000, quality = 0.78): Promise<string> {
-  return new Promise((resolve, reject) => {
-    const reader = new FileReader();
-    reader.onload = () => {
-      const dataUrl = typeof reader.result === 'string' ? reader.result : '';
-      if (!dataUrl) {
-        reject(new Error('Falha ao ler arquivo'));
-        return;
-      }
-      const img = new Image();
-      img.onload = () => {
-        const { width, height } = img;
-        const scale = Math.min(1, maxDimension / Math.max(width, height));
-        const targetW = Math.max(1, Math.round(width * scale));
-        const targetH = Math.max(1, Math.round(height * scale));
-        const canvas = document.createElement('canvas');
-        canvas.width = targetW;
-        canvas.height = targetH;
-        const ctx = canvas.getContext('2d');
-        if (!ctx) {
-          resolve(dataUrl);
-          return;
-        }
-        ctx.drawImage(img, 0, 0, targetW, targetH);
-        resolve(canvas.toDataURL('image/jpeg', quality));
-      };
-      img.onerror = () => resolve(dataUrl);
-      img.src = dataUrl;
-    };
-    reader.onerror = () => reject(new Error('Erro ao ler imagem'));
-    reader.readAsDataURL(file);
-  });
-}
-
 function BlueprintPlaceholder({ categoria }: { categoria: ClassificadoCategoria }) {
   const label = CATEGORIA_META[categoria].label;
   return (
@@ -223,7 +198,14 @@ export const ClassificadosView: React.FC<ClassificadosViewProps> = ({
   const [detailItem, setDetailItem] = useState<ClassificadoItem | null>(null);
   const [detailPhotoIdx, setDetailPhotoIdx] = useState(0);
   const [brokenImages, setBrokenImages] = useState<Record<string, boolean>>({});
-  const [uploadingPhotos, setUploadingPhotos] = useState(false);
+  const [deleteTarget, setDeleteTarget] = useState<
+    | { kind: 'draftPhoto'; index: number; url: string }
+    | { kind: 'listing'; item: ClassificadoItem }
+    | null
+  >(null);
+  const [deleteBusy, setDeleteBusy] = useState(false);
+
+  const driveUpload = useDrivePhotoUpload(project);
 
   const defaultAdvertiserName =
     userProfile.nome ||
@@ -400,16 +382,66 @@ export const ClassificadosView: React.FC<ClassificadosViewProps> = ({
     const remainingSlots = Math.max(0, 6 - form.fotosUrls.length);
     if (remainingSlots === 0) return;
 
-    setUploadingPhotos(true);
-    try {
-      const selected = files.slice(0, remainingSlots);
-      const encoded = await Promise.all(selected.map((f) => compressImageFile(f)));
+    const selected = files.slice(0, remainingSlots);
+    await driveUpload.uploadFiles(selected, (results) => {
       setForm((prev) => ({
         ...prev,
-        fotosUrls: [...prev.fotosUrls, ...encoded.filter(Boolean)].slice(0, 6),
+        fotosUrls: [...prev.fotosUrls, ...results.map((r) => r.refUrl)].slice(0, 6),
       }));
+    });
+  };
+
+  const handleRequestRemoveFormPhoto = (idx: number, url: string) => {
+    if (isDrivePhotoRef(url)) {
+      setDeleteTarget({ kind: 'draftPhoto', index: idx, url });
+      return;
+    }
+    setForm((f) => ({
+      ...f,
+      fotosUrls: f.fotosUrls.filter((_, i) => i !== idx),
+    }));
+  };
+
+  const handleRequestDeleteListing = (item: ClassificadoItem) => {
+    const hasDrivePhotos = Boolean(item.fotosUrls?.some((u) => isDrivePhotoRef(u)));
+    if (hasDrivePhotos) {
+      setDeleteTarget({ kind: 'listing', item });
+      return;
+    }
+    onDeleteClassificado(item.id);
+  };
+
+  const handleConfirmDelete = async () => {
+    if (!deleteTarget) return;
+    setDeleteBusy(true);
+    try {
+      const refs =
+        deleteTarget.kind === 'draftPhoto'
+          ? [deleteTarget.url]
+          : deleteTarget.item.fotosUrls || [];
+      if (getDriveAccessToken()) {
+        for (const ref of refs) {
+          const fid = extractDriveFileId(ref);
+          if (fid) {
+            try {
+              await deleteDriveFile(fid);
+            } catch {
+              // Proceed removing app reference
+            }
+          }
+        }
+      }
+      if (deleteTarget.kind === 'draftPhoto') {
+        setForm((f) => ({
+          ...f,
+          fotosUrls: f.fotosUrls.filter((_, i) => i !== deleteTarget.index),
+        }));
+      } else {
+        onDeleteClassificado(deleteTarget.item.id);
+      }
+      setDeleteTarget(null);
     } finally {
-      setUploadingPhotos(false);
+      setDeleteBusy(false);
     }
   };
 
@@ -813,10 +845,9 @@ export const ClassificadosView: React.FC<ClassificadosViewProps> = ({
                   className="relative aspect-[4/3] w-full overflow-hidden bg-slate-100 text-left focus:outline-none"
                 >
                   {mainPhoto && !imgFailed ? (
-                    <img
+                    <DriveImage
                       src={mainPhoto}
                       alt={item.titulo}
-                      referrerPolicy="no-referrer"
                       onError={() =>
                         setBrokenImages((prev) => ({ ...prev, [item.id]: true }))
                       }
@@ -961,7 +992,7 @@ export const ClassificadosView: React.FC<ClassificadosViewProps> = ({
                           </button>
                           <button
                             type="button"
-                            onClick={() => onDeleteClassificado(item.id)}
+                            onClick={() => handleRequestDeleteListing(item)}
                             className="inline-flex h-8 w-8 items-center justify-center rounded-lg border border-slate-200 text-red-600 hover:bg-red-50"
                             title="Excluir anúncio"
                           >
@@ -1010,10 +1041,9 @@ export const ClassificadosView: React.FC<ClassificadosViewProps> = ({
               <div className="space-y-2.5">
                 <div className="relative aspect-[16/9] w-full overflow-hidden rounded-xl border border-slate-200 bg-slate-100">
                   {detailItem.fotosUrls[detailPhotoIdx] ? (
-                    <img
+                    <DriveImage
                       src={detailItem.fotosUrls[detailPhotoIdx]}
                       alt={detailItem.titulo}
-                      referrerPolicy="no-referrer"
                       className="h-full w-full object-cover"
                     />
                   ) : (
@@ -1034,10 +1064,10 @@ export const ClassificadosView: React.FC<ClassificadosViewProps> = ({
                             : 'border-slate-200 opacity-70 hover:opacity-100'
                         }`}
                       >
-                        <img
+                        <DriveImage
                           src={url}
                           alt=""
-                          referrerPolicy="no-referrer"
+                          compactFallback
                           className="h-full w-full object-cover"
                         />
                       </button>
@@ -1472,27 +1502,32 @@ export const ClassificadosView: React.FC<ClassificadosViewProps> = ({
               <div className="space-y-2">
                 <div className="flex items-center justify-between">
                   <label className="text-xs font-semibold text-slate-700">
-                    Fotos do Imóvel / Terreno (até 6 imagens)
+                    Fotos do Imóvel / Terreno (até 6 imagens · Google Drive da Obra)
                   </label>
                   <span className="font-mono text-[11px] text-slate-500">
                     {form.fotosUrls.length}/6
                   </span>
                 </div>
+                {driveUpload.uploadError && (
+                  <div className="rounded-lg border border-red-200 bg-red-50 px-3 py-2 text-xs font-medium text-red-700">
+                    {driveUpload.uploadError}
+                  </div>
+                )}
                 <div className="flex flex-wrap items-center gap-2.5">
                   {form.fotosUrls.map((url, idx) => (
                     <div
                       key={`upload-${idx}`}
                       className="relative h-20 w-24 overflow-hidden rounded-lg border border-slate-200 bg-slate-100"
                     >
-                      <img src={url} alt="" className="h-full w-full object-cover" />
+                      <DriveImage
+                        src={url}
+                        alt=""
+                        compactFallback
+                        className="h-full w-full object-cover"
+                      />
                       <button
                         type="button"
-                        onClick={() =>
-                          setForm((f) => ({
-                            ...f,
-                            fotosUrls: f.fotosUrls.filter((_, i) => i !== idx),
-                          }))
-                        }
+                        onClick={() => handleRequestRemoveFormPhoto(idx, url)}
                         className="absolute right-1 top-1 rounded-full bg-slate-950/75 p-1 text-white hover:bg-red-600"
                         aria-label="Remover foto"
                       >
@@ -1503,12 +1538,12 @@ export const ClassificadosView: React.FC<ClassificadosViewProps> = ({
                   {form.fotosUrls.length < 6 && (
                     <label className="flex h-20 w-28 cursor-pointer flex-col items-center justify-center gap-1 rounded-lg border border-dashed border-slate-300 bg-slate-50 text-[11px] font-semibold text-slate-600 hover:border-blue-600 hover:bg-blue-50/40 hover:text-blue-700">
                       <Camera className="h-4 w-4" />
-                      <span>{uploadingPhotos ? 'Enviando...' : 'Adicionar'}</span>
+                      <span>{driveUpload.uploading ? 'Enviando...' : 'Adicionar'}</span>
                       <input
                         type="file"
                         accept="image/*"
                         multiple
-                        disabled={uploadingPhotos}
+                        disabled={driveUpload.uploading}
                         onChange={handlePhotoUpload}
                         className="hidden"
                       />
@@ -1581,6 +1616,29 @@ export const ClassificadosView: React.FC<ClassificadosViewProps> = ({
           </form>
         </div>
       )}
+
+      <DriveAuthPromptModal
+        isOpen={driveUpload.authPromptOpen}
+        projectName={project.nome}
+        expectedAccountEmail={driveUpload.expectedAccountEmail}
+        pendingFileCount={driveUpload.pendingFileCount}
+        errorMsg={driveUpload.uploadError}
+        onSignInAndUpload={driveUpload.handleSignInAndUpload}
+        onCancel={driveUpload.cancelAuthPrompt}
+      />
+
+      <DriveDeleteConfirmModal
+        isOpen={Boolean(deleteTarget)}
+        itemLabel={
+          deleteTarget?.kind === 'draftPhoto'
+            ? `a foto ${deleteTarget.index + 1}`
+            : `o anúncio "${deleteTarget?.item.titulo || ''}" e suas fotos`
+        }
+        isDriveStored={Boolean(deleteTarget)}
+        busy={deleteBusy}
+        onConfirm={handleConfirmDelete}
+        onCancel={() => !deleteBusy && setDeleteTarget(null)}
+      />
     </div>
   );
 };

@@ -42,6 +42,15 @@ import {
 } from '../utils/format';
 import { NavSignal } from '../utils/navTopics';
 import { AssinaturasView } from './AssinaturasView';
+import { useDrivePhotoUpload } from '../hooks/useDrivePhotoUpload';
+import {
+  buildDriveFileViewUrl,
+  extractDriveFileId,
+  isDrivePhotoRef,
+  sanitizeDriveExternalUrl,
+} from '../lib/googleDrive';
+import { DriveImage } from './DriveImage';
+import { DriveAuthPromptModal } from './DrivePhotoDialogs';
 
 interface OrcamentosPropostasViewProps {
   project: ObraProject;
@@ -194,6 +203,8 @@ export const OrcamentosPropostasView: React.FC<OrcamentosPropostasViewProps> = (
   const [sigProvedor, setSigProvedor] =
     useState<DocumentoAssinatura['provedor']>('Assinatura Nativa MaisObra');
   const [sigSyncRegistry, setSigSyncRegistry] = useState(true);
+
+  const driveUpload = useDrivePhotoUpload(project);
 
   const allItems = project.visitanteEnvios || [];
 
@@ -506,7 +517,21 @@ export const OrcamentosPropostasView: React.FC<OrcamentosPropostasViewProps> = (
 
   const handleManualFile = (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
+    e.target.value = '';
     if (!file) return;
+    const isImage =
+      file.type.startsWith('image/') ||
+      /\.(png|jpe?g|gif|webp|bmp|heic|heif|svg)$/i.test(file.name);
+    if (isImage) {
+      void driveUpload.uploadFiles([file], (results) => {
+        const first = results[0];
+        if (first) {
+          setMArquivoNome(file.name);
+          setMArquivoDataUrl(first.refUrl);
+        }
+      });
+      return;
+    }
     const reader = new FileReader();
     reader.onload = () => {
       if (typeof reader.result === 'string') {
@@ -1087,37 +1112,56 @@ export const OrcamentosPropostasView: React.FC<OrcamentosPropostasViewProps> = (
                     Documentos & Fotos Anexadas
                   </h4>
 
-                  {selectedItem.arquivoDataUrl && (
-                    <div className="rounded-xl border border-slate-200 bg-slate-50 p-4 space-y-3">
-                      <div className="flex items-center justify-between">
-                        <span className="inline-flex items-center gap-1.5 text-xs font-semibold text-slate-800">
-                          <FileText className="h-4 w-4 text-blue-700" />
-                          {selectedItem.arquivoNome || 'Documento anexo'}
-                        </span>
-                        <a
-                          href={selectedItem.arquivoDataUrl}
-                          download={selectedItem.arquivoNome || 'proposta-obra'}
-                          className="inline-flex items-center gap-1 rounded-lg border border-slate-200 bg-white px-3 py-1.5 text-xs font-medium text-slate-700 hover:bg-slate-100"
-                        >
-                          <Download className="h-3.5 w-3.5" />
-                          Baixar Arquivo
-                        </a>
+                  {selectedItem.arquivoDataUrl && (() => {
+                    const isDriveFile = isDrivePhotoRef(selectedItem.arquivoDataUrl);
+                    const fid = extractDriveFileId(selectedItem.arquivoDataUrl);
+                    const safeDriveHref = fid
+                      ? sanitizeDriveExternalUrl(buildDriveFileViewUrl(fid))
+                      : null;
+                    return (
+                      <div className="rounded-xl border border-slate-200 bg-slate-50 p-4 space-y-3">
+                        <div className="flex items-center justify-between">
+                          <span className="inline-flex items-center gap-1.5 text-xs font-semibold text-slate-800">
+                            <FileText className="h-4 w-4 text-blue-700" />
+                            {selectedItem.arquivoNome || 'Documento anexo'}
+                          </span>
+                          {isDriveFile && safeDriveHref ? (
+                            <a
+                              href={safeDriveHref}
+                              target="_blank"
+                              rel="noopener noreferrer"
+                              className="inline-flex items-center gap-1 rounded-lg border border-slate-200 bg-white px-3 py-1.5 text-xs font-medium text-slate-700 hover:bg-slate-100"
+                            >
+                              <Download className="h-3.5 w-3.5" />
+                              Abrir no Drive
+                            </a>
+                          ) : (
+                            <a
+                              href={selectedItem.arquivoDataUrl}
+                              download={selectedItem.arquivoNome || 'proposta-obra'}
+                              className="inline-flex items-center gap-1 rounded-lg border border-slate-200 bg-white px-3 py-1.5 text-xs font-medium text-slate-700 hover:bg-slate-100"
+                            >
+                              <Download className="h-3.5 w-3.5" />
+                              Baixar Arquivo
+                            </a>
+                          )}
+                        </div>
+                        {selectedItem.arquivoDataUrl.startsWith('data:application/pdf') ? (
+                          <iframe
+                            src={selectedItem.arquivoDataUrl}
+                            title={selectedItem.arquivoNome || 'Proposta PDF'}
+                            className="h-[45vh] w-full rounded-lg border border-slate-200 bg-white"
+                          />
+                        ) : (
+                          <DriveImage
+                            src={selectedItem.arquivoDataUrl}
+                            alt={selectedItem.titulo}
+                            className="max-h-[45vh] w-full rounded-lg border border-slate-200 object-contain"
+                          />
+                        )}
                       </div>
-                      {selectedItem.arquivoDataUrl.startsWith('data:application/pdf') ? (
-                        <iframe
-                          src={selectedItem.arquivoDataUrl}
-                          title={selectedItem.arquivoNome || 'Proposta PDF'}
-                          className="h-[45vh] w-full rounded-lg border border-slate-200 bg-white"
-                        />
-                      ) : (
-                        <img
-                          src={selectedItem.arquivoDataUrl}
-                          alt={selectedItem.titulo}
-                          className="max-h-[45vh] rounded-lg border border-slate-200 object-contain"
-                        />
-                      )}
-                    </div>
-                  )}
+                    );
+                  })()}
 
                   {selectedItem.fotosUrls && selectedItem.fotosUrls.length > 0 && (
                     <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
@@ -1126,7 +1170,7 @@ export const OrcamentosPropostasView: React.FC<OrcamentosPropostasViewProps> = (
                           key={idx}
                           className="overflow-hidden rounded-lg border border-slate-200 bg-slate-100"
                         >
-                          <img
+                          <DriveImage
                             src={url}
                             alt={`${selectedItem.titulo} ${idx + 1}`}
                             className="h-56 w-full object-cover"
@@ -1622,18 +1666,28 @@ export const OrcamentosPropostasView: React.FC<OrcamentosPropostasViewProps> = (
 
               <div>
                 <label className="mb-1 block text-xs font-medium text-slate-700">
-                  Anexar PDF / Imagem do Orçamento (opcional)
+                  Anexar PDF / Imagem do Orçamento (opcional · Imagens vão para o Google Drive)
                 </label>
                 <label className="flex cursor-pointer items-center gap-2 rounded-lg border border-dashed border-slate-300 bg-slate-50 px-3 py-2.5 text-xs text-slate-700 hover:bg-slate-100">
                   <Upload className="h-4 w-4 text-slate-500" />
-                  <span className="truncate">{mArquivoNome || 'Selecionar PDF ou imagem...'}</span>
+                  <span className="truncate">
+                    {driveUpload.uploading
+                      ? 'Enviando ao Google Drive...'
+                      : mArquivoNome || 'Selecionar PDF ou imagem...'}
+                  </span>
                   <input
                     type="file"
                     accept="image/*,.pdf"
+                    disabled={driveUpload.uploading}
                     className="sr-only"
                     onChange={handleManualFile}
                   />
                 </label>
+                {driveUpload.uploadError && (
+                  <p className="mt-2 rounded-lg border border-red-200 bg-red-50 px-3 py-1.5 text-xs font-medium text-red-700">
+                    {driveUpload.uploadError}
+                  </p>
+                )}
               </div>
 
               <div className="rounded-lg border border-slate-200 bg-slate-50/70 p-3.5 space-y-2.5">
@@ -1825,6 +1879,16 @@ export const OrcamentosPropostasView: React.FC<OrcamentosPropostasViewProps> = (
           </div>
         </div>
       )}
+
+      <DriveAuthPromptModal
+        isOpen={driveUpload.authPromptOpen}
+        projectName={project.nome}
+        expectedAccountEmail={driveUpload.expectedAccountEmail}
+        pendingFileCount={driveUpload.pendingFileCount}
+        errorMsg={driveUpload.uploadError}
+        onSignInAndUpload={driveUpload.handleSignInAndUpload}
+        onCancel={driveUpload.cancelAuthPrompt}
+      />
     </div>
   );
 };

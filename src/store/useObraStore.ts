@@ -19,6 +19,7 @@ import {
   Fornecedor,
   FotoRelatorio,
   GaleriaFotoItem,
+  GoogleDriveProjectConfig,
   LancamentoFinanceiro,
   ObraProject,
   OfflineChatMensagemItem,
@@ -38,6 +39,7 @@ import {
 import { todayISO } from '../utils/format';
 import { computeProjectFinancialSummary, roundTwo } from '../utils/viability';
 import { configuredSupabaseUrl, isSupabaseConfigured, supabase } from '../lib/supabase';
+import { rejectEmbeddedPhotoDataUri } from '../lib/googleDrive';
 import {
   changeOwnPasswordInSupabase,
   checkSupabaseHealth,
@@ -876,55 +878,97 @@ function stripHeavyDataUri(val?: string): string {
   return val.startsWith('data:') && val.length > 8192 ? '' : val;
 }
 
+function sanitizeImageField(val?: string, stripHeavyMedia = false): string {
+  const noPhotoData = rejectEmbeddedPhotoDataUri(val);
+  if (!noPhotoData) return '';
+  return stripHeavyMedia ? stripHeavyDataUri(noPhotoData) : noPhotoData;
+}
+
 function sanitizeStateForLocalStorage(
   state: PersistedState,
   stripHeavyMedia = false,
   stripPasswords = isSupabaseConfigured
 ): PersistedState {
-  if (!stripPasswords && !stripHeavyMedia) return state;
-
   return {
     ...state,
-    classificados: stripHeavyMedia
-      ? (state.classificados || []).map((c) => ({
-          ...c,
-          fotosUrls: (c.fotosUrls || []).map(stripHeavyDataUri).filter(Boolean),
-        }))
-      : state.classificados || [],
-    gestorProfile: state.gestorProfile && stripHeavyMedia
-      ? { ...state.gestorProfile, avatarUrl: stripHeavyDataUri(state.gestorProfile.avatarUrl) }
+    classificados: (state.classificados || []).map((c) => ({
+      ...c,
+      fotosUrls: (c.fotosUrls || []).map((u) => sanitizeImageField(u, stripHeavyMedia)).filter(Boolean),
+    })),
+    gestorProfile: state.gestorProfile
+      ? { ...state.gestorProfile, avatarUrl: sanitizeImageField(state.gestorProfile.avatarUrl, stripHeavyMedia) }
       : state.gestorProfile,
     gestorAccount: state.gestorAccount
       ? { ...state.gestorAccount, password: stripPasswords ? '' : state.gestorAccount.password }
       : undefined,
+    appSettings: state.appSettings
+      ? {
+          ...state.appSettings,
+          propagandaHorizontal: state.appSettings.propagandaHorizontal
+            ? {
+                ...state.appSettings.propagandaHorizontal,
+                imageDataUrl: sanitizeImageField(state.appSettings.propagandaHorizontal.imageDataUrl, stripHeavyMedia),
+              }
+            : undefined,
+          propagandaHorizontal2: state.appSettings.propagandaHorizontal2
+            ? {
+                ...state.appSettings.propagandaHorizontal2,
+                imageDataUrl: sanitizeImageField(state.appSettings.propagandaHorizontal2.imageDataUrl, stripHeavyMedia),
+              }
+            : undefined,
+          propagandaVertical: state.appSettings.propagandaVertical
+            ? {
+                ...state.appSettings.propagandaVertical,
+                imageDataUrl: sanitizeImageField(state.appSettings.propagandaVertical.imageDataUrl, stripHeavyMedia),
+              }
+            : undefined,
+        }
+      : state.appSettings,
     projects: state.projects.map((p) => ({
       ...p,
-      capaUrl: stripHeavyMedia ? stripHeavyDataUri(p.capaUrl) : p.capaUrl,
-      fotos: stripHeavyMedia
-        ? p.fotos.map((f) => ({ ...f, imageUrl: stripHeavyDataUri(f.imageUrl) }))
-        : p.fotos,
-      galeriaFotos: stripHeavyMedia
-        ? (p.galeriaFotos || []).map((g) => ({ ...g, imageUrl: stripHeavyDataUri(g.imageUrl) }))
-        : p.galeriaFotos,
-      documentosCompra: stripHeavyMedia
-        ? (p.documentosCompra || []).map((d) => ({ ...d, arquivoDataUrl: stripHeavyDataUri(d.arquivoDataUrl) }))
-        : p.documentosCompra,
+      capaUrl: sanitizeImageField(p.capaUrl, stripHeavyMedia) || COVER_IMAGE_URL,
+      fotos: p.fotos.map((f) => ({ ...f, imageUrl: sanitizeImageField(f.imageUrl, stripHeavyMedia) })),
+      galeriaFotos: (p.galeriaFotos || []).map((g) => ({
+        ...g,
+        imageUrl: sanitizeImageField(g.imageUrl, stripHeavyMedia),
+      })),
+      documentosCompra: (p.documentosCompra || []).map((d) => ({
+        ...d,
+        arquivoDataUrl: d.arquivoDataUrl
+          ? sanitizeImageField(d.arquivoDataUrl, stripHeavyMedia) || undefined
+          : undefined,
+      })),
       assinaturas: stripHeavyMedia
         ? p.assinaturas.map((a) => ({ ...a, assinaturaDataUrl: stripHeavyDataUri(a.assinaturaDataUrl) }))
         : p.assinaturas,
-      visitanteEnvios: stripHeavyMedia
-        ? (p.visitanteEnvios || []).map((v) => ({
-            ...v,
-            arquivoDataUrl: stripHeavyDataUri(v.arquivoDataUrl),
-            fotosUrls: (v.fotosUrls || []).map(stripHeavyDataUri).filter(Boolean),
-            assinaturaDigital: v.assinaturaDigital
-              ? {
-                  ...v.assinaturaDigital,
-                  assinaturaDataUrl: stripHeavyDataUri(v.assinaturaDigital.assinaturaDataUrl),
-                }
-              : undefined,
-          }))
-        : p.visitanteEnvios,
+      visitanteEnvios: (p.visitanteEnvios || []).map((v) => ({
+        ...v,
+        arquivoDataUrl: v.arquivoDataUrl
+          ? sanitizeImageField(v.arquivoDataUrl, stripHeavyMedia) || undefined
+          : undefined,
+        fotosUrls: (v.fotosUrls || []).map((u) => sanitizeImageField(u, stripHeavyMedia)).filter(Boolean),
+        assinaturaDigital:
+          stripHeavyMedia && v.assinaturaDigital
+            ? {
+                ...v.assinaturaDigital,
+                assinaturaDataUrl: stripHeavyDataUri(v.assinaturaDigital.assinaturaDataUrl),
+              }
+            : v.assinaturaDigital,
+      })),
+      projectProfiles: {
+        construtor: {
+          ...p.projectProfiles.construtor,
+          avatarUrl: sanitizeImageField(p.projectProfiles.construtor?.avatarUrl, stripHeavyMedia),
+        },
+        cliente: {
+          ...p.projectProfiles.cliente,
+          avatarUrl: sanitizeImageField(p.projectProfiles.cliente?.avatarUrl, stripHeavyMedia),
+        },
+        visitante: {
+          ...p.projectProfiles.visitante,
+          avatarUrl: sanitizeImageField(p.projectProfiles.visitante?.avatarUrl, stripHeavyMedia),
+        },
+      },
       projectAccounts: {
         construtor: { ...p.projectAccounts.construtor, password: stripPasswords ? '' : p.projectAccounts.construtor.password },
         cliente: { ...p.projectAccounts.cliente, password: stripPasswords ? '' : p.projectAccounts.cliente.password },
@@ -1744,7 +1788,13 @@ export function useObraStore() {
   const createProject = useCallback(
     (data: Partial<ObraProject>) => {
       const suffix = String(stateRef.current.projects.length + 1);
-      const newProj = createEmptyProject(data, suffix);
+      const safeData: Partial<ObraProject> = {
+        ...data,
+        ...(data.capaUrl !== undefined
+          ? { capaUrl: rejectEmbeddedPhotoDataUri(data.capaUrl) || COVER_IMAGE_URL }
+          : {}),
+      };
+      const newProj = createEmptyProject(safeData, suffix);
       commitLocalState(
         (prev) => ({
           ...prev,
@@ -1966,9 +2016,15 @@ export function useObraStore() {
                 : p.aportesRecebidosManual
             : p.aportesRecebidosManual;
 
+        const nextCapaUrl =
+          patch.capaUrl !== undefined
+            ? rejectEmbeddedPhotoDataUri(patch.capaUrl) || p.capaUrl
+            : p.capaUrl;
+
         return {
           ...p,
           ...patch,
+          capaUrl: nextCapaUrl,
           aportesRecebidosManual: nextAportesRecebidosManual,
           etapas: nextEtapas,
           orcamentoTotalPrevisto: nextTotal,
@@ -1983,6 +2039,20 @@ export function useObraStore() {
       }, changedKeys);
     },
     [updateActiveProject]
+  );
+
+  const updateProjectGoogleDrive = useCallback(
+    (config: GoogleDriveProjectConfig | undefined) => {
+      if (currentRole !== 'gestor') return;
+      updateActiveProject(
+        (p) => ({
+          ...p,
+          googleDriveConfig: config,
+        }),
+        ['googleDriveConfig']
+      );
+    },
+    [currentRole, updateActiveProject]
   );
 
   const toggleArchiveProject = useCallback(
@@ -2865,12 +2935,18 @@ export function useObraStore() {
 
   const updateProjectRoleProfile = useCallback(
     (role: 'construtor' | 'cliente' | 'visitante', patch: Partial<UserProfile>) => {
+      const safePatch: Partial<UserProfile> = {
+        ...patch,
+        ...(patch.avatarUrl !== undefined
+          ? { avatarUrl: rejectEmbeddedPhotoDataUri(patch.avatarUrl) }
+          : {}),
+      };
       updateActiveProject(
         (p) => ({
           ...p,
           projectProfiles: {
             ...p.projectProfiles,
-            [role]: { ...p.projectProfiles[role], ...patch },
+            [role]: { ...p.projectProfiles[role], ...safePatch },
           },
         }),
         ['projectProfiles']
@@ -2894,13 +2970,19 @@ export function useObraStore() {
 
   const updateUserProfile = useCallback(
     (patch: Partial<UserProfile>) => {
+      const safePatch: Partial<UserProfile> = {
+        ...patch,
+        ...(patch.avatarUrl !== undefined
+          ? { avatarUrl: rejectEmbeddedPhotoDataUri(patch.avatarUrl) }
+          : {}),
+      };
       const curr = stateRef.current;
       const role = curr.loggedInRole ?? curr.activeRole;
       if (role === 'gestor') {
         commitLocalState(
           (prev) => ({
             ...prev,
-            gestorProfile: { ...(prev.gestorProfile ?? DEFAULT_GESTOR_PROFILE), ...patch },
+            gestorProfile: { ...(prev.gestorProfile ?? DEFAULT_GESTOR_PROFILE), ...safePatch },
           }),
           { workspace: true }
         );
@@ -2916,7 +2998,7 @@ export function useObraStore() {
                   ...p,
                   projectProfiles: {
                     ...p.projectProfiles,
-                    [role]: { ...p.projectProfiles[role], ...patch },
+                    [role]: { ...p.projectProfiles[role], ...safePatch },
                   },
                 }
               : p
@@ -2959,6 +3041,8 @@ export function useObraStore() {
     (item: Omit<VisitanteEnvioItem, 'id' | 'criadoEm'>) => {
       const created: VisitanteEnvioItem = {
         ...item,
+        arquivoDataUrl: item.arquivoDataUrl ? rejectEmbeddedPhotoDataUri(item.arquivoDataUrl) || undefined : undefined,
+        fotosUrls: item.fotosUrls ? item.fotosUrls.map(rejectEmbeddedPhotoDataUri).filter(Boolean) : undefined,
         categoria:
           item.categoria?.trim() ||
           item.empresaSnapshot?.especialidade?.trim() ||
@@ -2981,11 +3065,20 @@ export function useObraStore() {
 
   const updateVisitanteEnvio = useCallback(
     (id: string, patch: Partial<VisitanteEnvioItem>) => {
+      const safePatch: Partial<VisitanteEnvioItem> = {
+        ...patch,
+        ...(patch.arquivoDataUrl !== undefined
+          ? { arquivoDataUrl: rejectEmbeddedPhotoDataUri(patch.arquivoDataUrl) || undefined }
+          : {}),
+        ...(patch.fotosUrls !== undefined
+          ? { fotosUrls: patch.fotosUrls.map(rejectEmbeddedPhotoDataUri).filter(Boolean) }
+          : {}),
+      };
       updateActiveProject(
         (p) => ({
           ...p,
           visitanteEnvios: (p.visitanteEnvios || []).map((v) =>
-            v.id === id ? { ...v, ...patch } : v
+            v.id === id ? { ...v, ...safePatch } : v
           ),
         }),
         ['visitanteEnvios']
@@ -3012,6 +3105,7 @@ export function useObraStore() {
     (item: Omit<ClassificadoItem, 'id' | 'criadoEm'>) => {
       const created: ClassificadoItem = {
         ...item,
+        fotosUrls: (item.fotosUrls || []).map(rejectEmbeddedPhotoDataUri).filter(Boolean),
         id: `cls_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
         criadoEm: new Date().toISOString(),
       };
@@ -3029,12 +3123,18 @@ export function useObraStore() {
 
   const updateClassificado = useCallback(
     (id: string, patch: Partial<ClassificadoItem>) => {
+      const safePatch: Partial<ClassificadoItem> = {
+        ...patch,
+        ...(patch.fotosUrls !== undefined
+          ? { fotosUrls: patch.fotosUrls.map(rejectEmbeddedPhotoDataUri).filter(Boolean) }
+          : {}),
+      };
       commitLocalState(
         (prev) => ({
           ...prev,
           classificados: (prev.classificados || []).map((c) =>
             c.id === id
-              ? { ...c, ...patch, atualizadoEm: new Date().toISOString() }
+              ? { ...c, ...safePatch, atualizadoEm: new Date().toISOString() }
               : c
           ),
         }),
@@ -3168,10 +3268,37 @@ export function useObraStore() {
 
   const updateAppSettings = useCallback(
     (patch: Partial<AppSettings>) => {
+      const safePatch: Partial<AppSettings> = {
+        ...patch,
+        ...(patch.propagandaHorizontal
+          ? {
+              propagandaHorizontal: {
+                ...patch.propagandaHorizontal,
+                imageDataUrl: rejectEmbeddedPhotoDataUri(patch.propagandaHorizontal.imageDataUrl),
+              },
+            }
+          : {}),
+        ...(patch.propagandaHorizontal2
+          ? {
+              propagandaHorizontal2: {
+                ...patch.propagandaHorizontal2,
+                imageDataUrl: rejectEmbeddedPhotoDataUri(patch.propagandaHorizontal2.imageDataUrl),
+              },
+            }
+          : {}),
+        ...(patch.propagandaVertical
+          ? {
+              propagandaVertical: {
+                ...patch.propagandaVertical,
+                imageDataUrl: rejectEmbeddedPhotoDataUri(patch.propagandaVertical.imageDataUrl),
+              },
+            }
+          : {}),
+      };
       commitLocalState(
         (prev) => ({
           ...prev,
-          appSettings: { ...(prev.appSettings ?? DEFAULT_APP_SETTINGS), ...patch },
+          appSettings: { ...(prev.appSettings ?? DEFAULT_APP_SETTINGS), ...safePatch },
         }),
         { workspace: true }
       );
@@ -3665,6 +3792,9 @@ export function useObraStore() {
     (doc: Omit<DocumentoCompraAnexo, 'id' | 'adicionadoEm'>) => {
       const created: DocumentoCompraAnexo = {
         ...doc,
+        arquivoDataUrl: doc.arquivoDataUrl
+          ? rejectEmbeddedPhotoDataUri(doc.arquivoDataUrl) || undefined
+          : undefined,
         id: `doccmp_${Date.now()}_${Math.random().toString(36).slice(2, 5)}`,
         adicionadoEm: new Date().toISOString(),
       };
@@ -3766,8 +3896,13 @@ export function useObraStore() {
   // Fotos
   const addFoto = useCallback(
     (foto: Omit<FotoRelatorio, 'id'>) => {
+      const safeImageUrl = rejectEmbeddedPhotoDataUri(foto.imageUrl);
+      if (!safeImageUrl) {
+        throw new Error('Fotos devem ser enviadas ao Google Drive da obra (nunca salvas no banco de dados).');
+      }
       const created: FotoRelatorio = {
         ...foto,
+        imageUrl: safeImageUrl,
         id: `fot_${Date.now()}_${Math.random().toString(36).slice(2, 5)}`,
       };
       updateActiveProject((p) => ({ ...p, fotos: [created, ...p.fotos] }), ['fotos']);
@@ -3792,8 +3927,13 @@ export function useObraStore() {
   // Galeria de Fotos da Obra (separada dos Relatórios Fotográficos)
   const addGaleriaFoto = useCallback(
     (foto: Omit<GaleriaFotoItem, 'id'>) => {
+      const safeImageUrl = rejectEmbeddedPhotoDataUri(foto.imageUrl);
+      if (!safeImageUrl) {
+        throw new Error('Fotos devem ser enviadas ao Google Drive da obra (nunca salvas no banco de dados).');
+      }
       const created: GaleriaFotoItem = {
         ...foto,
+        imageUrl: safeImageUrl,
         id: `gal_${Date.now()}_${Math.random().toString(36).slice(2, 5)}`,
       };
       updateActiveProject(
@@ -4560,6 +4700,7 @@ export function useObraStore() {
     setActiveProjectId,
     createProject,
     updateProjectDetails,
+    updateProjectGoogleDrive,
     toggleArchiveProject,
     deleteProject,
     updateGestorAccount,

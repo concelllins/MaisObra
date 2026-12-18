@@ -38,6 +38,7 @@ import {
   AppSettings,
   AuthAccount,
   FontOption,
+  GoogleDriveProjectConfig,
   LayoutMode,
   ObraProject,
   PermissionKey,
@@ -58,6 +59,10 @@ import { SUPABASE_SCHEMA_SQL, SupabaseHealthResult, SupabaseSyncResult } from '.
 import { computeProjectLaborSummary } from '../utils/viability';
 import { PWAInstallButton } from './PWAInstallBanner';
 import { PermissoesView } from './PermissoesView';
+import { GoogleDriveLinkCard } from './GoogleDriveLinkCard';
+import { DriveImage } from './DriveImage';
+import { DriveAuthPromptModal } from './DrivePhotoDialogs';
+import { useDrivePhotoUpload } from '../hooks/useDrivePhotoUpload';
 
 interface ConfiguracoesViewProps {
   project: ObraProject;
@@ -102,6 +107,7 @@ interface ConfiguracoesViewProps {
   onSelectProject: (id: string) => void;
   onUpdateAppSettings: (patch: Partial<AppSettings>) => void;
   onResetAppSettings: () => void;
+  onUpdateGoogleDrive?: (config: GoogleDriveProjectConfig | undefined) => void;
   onOpenFullProjectEdit: () => void;
   onOpenWhatsApp: (message: string, phone?: string, label?: string) => void;
   permissions: RolePermissions;
@@ -232,6 +238,7 @@ export const ConfiguracoesView: React.FC<ConfiguracoesViewProps> = ({
   onSelectProject,
   onUpdateAppSettings,
   onResetAppSettings,
+  onUpdateGoogleDrive,
   onOpenFullProjectEdit,
   onOpenWhatsApp,
   permissions,
@@ -242,6 +249,7 @@ export const ConfiguracoesView: React.FC<ConfiguracoesViewProps> = ({
   onUpdatePushPrefs,
   onTestPush,
 }) => {
+  const driveUpload = useDrivePhotoUpload(project);
   const lang = appSettings.language;
   const copy = UI_COPY[lang];
   const recommendedScreen = getRecommendedScreenProfile(deviceProfile, lang);
@@ -718,15 +726,15 @@ export const ConfiguracoesView: React.FC<ConfiguracoesViewProps> = ({
 
   const handleAvatarUpload = (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
+    e.target.value = '';
     if (!file) return;
-    const reader = new FileReader();
-    reader.onload = () => {
-      if (typeof reader.result === 'string') {
-        setUAvatar(reader.result);
-        onUpdateUserProfile({ avatarUrl: reader.result });
+    void driveUpload.uploadFiles([file], (results) => {
+      const first = results[0];
+      if (first) {
+        setUAvatar(first.refUrl);
+        onUpdateUserProfile({ avatarUrl: first.refUrl });
       }
-    };
-    reader.readAsDataURL(file);
+    });
   };
 
   const handleSaveUser = (e: React.FormEvent) => {
@@ -1128,6 +1136,15 @@ export const ConfiguracoesView: React.FC<ConfiguracoesViewProps> = ({
         </section>
       )}
 
+      {/* Google Drive Exclusivo do Usuário / Obra */}
+      <GoogleDriveLinkCard
+        project={project}
+        activeRole={activeRole}
+        gestorUsername={gestorAccount.username}
+        sectionId="sec-cfg-drive"
+        onUpdateDriveConfig={(cfg) => onUpdateGoogleDrive?.(cfg)}
+      />
+
       {/* Top Grid: Editable User Data + Summarized Project Parameters */}
       <div className="grid grid-cols-1 gap-6 xl:grid-cols-12">
         {/* Dados do Usuário Editáveis */}
@@ -1153,7 +1170,12 @@ export const ConfiguracoesView: React.FC<ConfiguracoesViewProps> = ({
             <div className="flex items-center gap-4">
               <div className="h-14 w-14 shrink-0 overflow-hidden rounded-xl border border-slate-200 bg-slate-100 flex items-center justify-center">
                 {uAvatar ? (
-                  <img src={uAvatar} alt={uNome || 'Perfil'} className="h-full w-full object-cover" />
+                  <DriveImage
+                    src={uAvatar}
+                    alt={uNome || 'Perfil'}
+                    className="h-full w-full object-cover"
+                    compactFallback
+                  />
                 ) : (
                   <User className="h-6 w-6 text-slate-400" />
                 )}
@@ -1162,14 +1184,18 @@ export const ConfiguracoesView: React.FC<ConfiguracoesViewProps> = ({
                 <p className="text-xs font-medium text-slate-700">{copy.userPhoto}</p>
                 <label className="inline-flex cursor-pointer items-center gap-1.5 rounded-lg border border-slate-200 bg-white px-3 py-1.5 text-xs font-medium text-slate-700 hover:bg-slate-50">
                   <Camera className="h-3.5 w-3.5" />
-                  {copy.changePhoto}
+                  {driveUpload.uploading ? 'Enviando...' : copy.changePhoto}
                   <input
                     type="file"
                     accept="image/*"
+                    disabled={driveUpload.uploading}
                     className="sr-only"
                     onChange={handleAvatarUpload}
                   />
                 </label>
+                {driveUpload.uploadError && (
+                  <p className="text-[11px] font-medium text-red-600">{driveUpload.uploadError}</p>
+                )}
               </div>
             </div>
 
@@ -2691,6 +2717,15 @@ export const ConfiguracoesView: React.FC<ConfiguracoesViewProps> = ({
           </form>
         </div>
       )}
+      <DriveAuthPromptModal
+        isOpen={driveUpload.authPromptOpen}
+        projectName={project.nome}
+        expectedAccountEmail={driveUpload.expectedAccountEmail}
+        pendingFileCount={driveUpload.pendingFileCount}
+        errorMsg={driveUpload.uploadError}
+        onSignInAndUpload={driveUpload.handleSignInAndUpload}
+        onCancel={driveUpload.cancelAuthPrompt}
+      />
     </div>
   );
 };

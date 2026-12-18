@@ -146,6 +146,16 @@ export function getTabTopics(params: {
               sectionId: 'sec-dash-resumo',
             },
             {
+              id: 'sec:sec-dash-drive',
+              label: 'Google Drive da Obra',
+              shortLabel: 'Google Drive',
+              meta: project.googleDriveConfig?.enabled ? 'Vinculado' : 'Pendente',
+              metaTone: project.googleDriveConfig?.enabled ? 'emerald' : 'amber',
+              actionType: 'section',
+              actionValue: 'drive',
+              sectionId: 'sec-dash-drive',
+            },
+            {
               id: 'sec:sec-dash-kpis',
               label: 'Indicadores (KPIs)',
               actionType: 'section',
@@ -908,6 +918,16 @@ export function getTabTopics(params: {
 
     case 'configuracoes': {
       const items: TopicItem[] = [
+        {
+          id: 'sec:sec-cfg-drive',
+          label: 'Google Drive da Obra',
+          shortLabel: 'Google Drive',
+          meta: project.googleDriveConfig?.enabled ? 'Vinculado' : 'Pendente',
+          metaTone: project.googleDriveConfig?.enabled ? 'emerald' : 'amber',
+          actionType: 'section',
+          actionValue: 'drive',
+          sectionId: 'sec-cfg-drive',
+        },
         {
           id: 'sec:sec-cfg-usuario',
           label: 'Dados do Usuário & Senha',

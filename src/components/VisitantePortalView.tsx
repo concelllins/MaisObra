@@ -22,6 +22,17 @@ import {
 } from '../types';
 import { PROPOSTA_CATEGORIAS } from '../utils/categories';
 import { formatCurrency, formatDateBR } from '../utils/format';
+import { useDrivePhotoUpload } from '../hooks/useDrivePhotoUpload';
+import {
+  buildDriveFileViewUrl,
+  deleteDriveFile,
+  extractDriveFileId,
+  getDriveAccessToken,
+  isDrivePhotoRef,
+  sanitizeDriveExternalUrl,
+} from '../lib/googleDrive';
+import { DriveImage } from './DriveImage';
+import { DriveAuthPromptModal, DriveDeleteConfirmModal } from './DrivePhotoDialogs';
 
 interface VisitantePortalViewProps {
   project: ObraProject;
@@ -71,6 +82,14 @@ export const VisitantePortalView: React.FC<VisitantePortalViewProps> = ({
   const [solicitarAssinatura, setSolicitarAssinatura] = useState(false);
   const [envioSaved, setEnvioSaved] = useState(false);
   const [previewItem, setPreviewItem] = useState<VisitanteEnvioItem | null>(null);
+  const [deleteConfirm, setDeleteConfirm] = useState<
+    | { kind: 'draftPhoto'; index: number; url: string }
+    | { kind: 'envio'; item: VisitanteEnvioItem }
+    | null
+  >(null);
+  const [deleteBusy, setDeleteBusy] = useState(false);
+
+  const driveUpload = useDrivePhotoUpload(project);
 
   useEffect(() => {
     setRazaoSocial(emp.razaoSocial);
@@ -101,9 +120,24 @@ export const VisitantePortalView: React.FC<VisitantePortalViewProps> = ({
     setTimeout(() => setEmpresaSaved(false), 2500);
   };
 
+  const isImageFile = (file: File) =>
+    file.type.startsWith('image/') ||
+    /\.(png|jpe?g|gif|webp|bmp|heic|heif|svg)$/i.test(file.name);
+
   const handleAttachFile = (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
+    e.target.value = '';
     if (!file) return;
+    if (isImageFile(file)) {
+      void driveUpload.uploadFiles([file], (results) => {
+        const first = results[0];
+        if (first) {
+          setArquivoNome(file.name);
+          setArquivoDataUrl(first.refUrl);
+        }
+      });
+      return;
+    }
     const reader = new FileReader();
     reader.onload = () => {
       if (typeof reader.result === 'string') {
@@ -115,16 +149,65 @@ export const VisitantePortalView: React.FC<VisitantePortalViewProps> = ({
   };
 
   const handleUploadPhotos = (e: React.ChangeEvent<HTMLInputElement>) => {
-    const files = Array.from(e.target.files || []);
-    files.forEach((file) => {
-      const reader = new FileReader();
-      reader.onload = () => {
-        if (typeof reader.result === 'string') {
-          setFotosUrls((prev) => [...prev, reader.result as string]);
-        }
-      };
-      reader.readAsDataURL(file);
+    const files = Array.from(e.target.files || []).filter(isImageFile);
+    e.target.value = '';
+    if (files.length === 0) return;
+    void driveUpload.uploadFiles(files, (results) => {
+      setFotosUrls((prev) => [...prev, ...results.map((r) => r.refUrl)]);
     });
+  };
+
+  const handleRequestRemoveDraftPhoto = (idx: number, url: string) => {
+    if (isDrivePhotoRef(url)) {
+      setDeleteConfirm({ kind: 'draftPhoto', index: idx, url });
+      return;
+    }
+    setFotosUrls((prev) => prev.filter((_, i) => i !== idx));
+  };
+
+  const handleRequestDeleteEnvio = (item: VisitanteEnvioItem) => {
+    const hasDriveFiles =
+      isDrivePhotoRef(item.arquivoDataUrl) ||
+      Boolean(item.fotosUrls?.some((u) => isDrivePhotoRef(u)));
+    if (hasDriveFiles) {
+      setDeleteConfirm({ kind: 'envio', item });
+      return;
+    }
+    onDeleteEnvio(item.id);
+  };
+
+  const handleConfirmDelete = async () => {
+    if (!deleteConfirm) return;
+    setDeleteBusy(true);
+    try {
+      const refs: string[] = [];
+      if (deleteConfirm.kind === 'draftPhoto') {
+        refs.push(deleteConfirm.url);
+      } else {
+        if (deleteConfirm.item.arquivoDataUrl) refs.push(deleteConfirm.item.arquivoDataUrl);
+        if (deleteConfirm.item.fotosUrls) refs.push(...deleteConfirm.item.fotosUrls);
+      }
+      if (getDriveAccessToken()) {
+        for (const ref of refs) {
+          const fid = extractDriveFileId(ref);
+          if (fid) {
+            try {
+              await deleteDriveFile(fid);
+            } catch {
+              // Still remove app reference cleanly if Drive file is inaccessible or deleted
+            }
+          }
+        }
+      }
+      if (deleteConfirm.kind === 'draftPhoto') {
+        setFotosUrls((prev) => prev.filter((_, i) => i !== deleteConfirm.index));
+      } else {
+        onDeleteEnvio(deleteConfirm.item.id);
+      }
+      setDeleteConfirm(null);
+    } finally {
+      setDeleteBusy(false);
+    }
   };
 
   const handleSubmitEnvio = (e: React.FormEvent) => {
@@ -493,11 +576,14 @@ export const VisitantePortalView: React.FC<VisitantePortalViewProps> = ({
                 <label className="flex cursor-pointer items-center gap-2 rounded-lg border border-dashed border-slate-300 bg-slate-50 px-3 py-2.5 text-xs text-slate-700 hover:bg-slate-100">
                   <Upload className="h-4 w-4 shrink-0 text-slate-500" />
                   <span className="truncate">
-                    {arquivoNome || 'Selecionar PDF ou documento...'}
+                    {driveUpload.uploading
+                      ? 'Enviando ao Google Drive...'
+                      : arquivoNome || 'Selecionar PDF ou imagem...'}
                   </span>
                   <input
                     type="file"
                     accept="image/*,.pdf"
+                    disabled={driveUpload.uploading}
                     className="sr-only"
                     onChange={handleAttachFile}
                   />
@@ -506,25 +592,34 @@ export const VisitantePortalView: React.FC<VisitantePortalViewProps> = ({
 
               <div>
                 <label className="mb-1 block text-xs font-medium text-slate-700">
-                  Fotos (Produtos ou Serviços Acabados)
+                  Fotos (Produtos ou Serviços Acabados · Google Drive)
                 </label>
                 <label className="flex cursor-pointer items-center gap-2 rounded-lg border border-dashed border-slate-300 bg-slate-50 px-3 py-2.5 text-xs text-slate-700 hover:bg-slate-100">
                   <Camera className="h-4 w-4 shrink-0 text-slate-500" />
                   <span className="truncate">
-                    {fotosUrls.length > 0
-                      ? `${fotosUrls.length} foto(s) selecionada(s)`
-                      : 'Adicionar uma ou mais fotos...'}
+                    {driveUpload.uploading
+                      ? 'Enviando ao Google Drive...'
+                      : fotosUrls.length > 0
+                        ? `${fotosUrls.length} foto(s) no Google Drive`
+                        : 'Adicionar fotos ao Google Drive...'}
                   </span>
                   <input
                     type="file"
                     accept="image/*"
                     multiple
+                    disabled={driveUpload.uploading}
                     className="sr-only"
                     onChange={handleUploadPhotos}
                   />
                 </label>
               </div>
             </div>
+
+            {driveUpload.uploadError && (
+              <div className="rounded-lg border border-red-200 bg-red-50 px-3 py-2 text-xs font-medium text-red-700">
+                {driveUpload.uploadError}
+              </div>
+            )}
 
             {fotosUrls.length > 0 && (
               <div className="grid grid-cols-2 min-[380px]:grid-cols-3 gap-2 sm:grid-cols-6">
@@ -533,10 +628,15 @@ export const VisitantePortalView: React.FC<VisitantePortalViewProps> = ({
                     key={idx}
                     className="relative aspect-square overflow-hidden rounded-lg border border-slate-200 bg-slate-100"
                   >
-                    <img src={url} alt={`Anexo ${idx + 1}`} className="h-full w-full object-cover" />
+                    <DriveImage
+                      src={url}
+                      alt={`Anexo ${idx + 1}`}
+                      compactFallback
+                      className="h-full w-full object-cover"
+                    />
                     <button
                       type="button"
-                      onClick={() => setFotosUrls((prev) => prev.filter((_, i) => i !== idx))}
+                      onClick={() => handleRequestRemoveDraftPhoto(idx, url)}
                       className="absolute right-1 top-1 rounded bg-slate-900/75 p-0.5 text-white hover:bg-red-600"
                       aria-label="Remover foto"
                     >
@@ -674,7 +774,7 @@ export const VisitantePortalView: React.FC<VisitantePortalViewProps> = ({
                   )}
                   <button
                     type="button"
-                    onClick={() => onDeleteEnvio(item.id)}
+                    onClick={() => handleRequestDeleteEnvio(item)}
                     className="rounded-lg p-1.5 text-slate-400 hover:bg-red-50 hover:text-red-600"
                     title="Remover envio"
                   >
@@ -715,45 +815,64 @@ export const VisitantePortalView: React.FC<VisitantePortalViewProps> = ({
             </div>
 
             <div className="p-5 overflow-y-auto space-y-4">
-              {previewItem.arquivoDataUrl && (
-                <div className="space-y-2">
-                  <div className="flex items-center justify-between">
-                    <span className="text-xs font-semibold text-slate-700">
-                      Documento: {previewItem.arquivoNome}
-                    </span>
-                    <a
-                      href={previewItem.arquivoDataUrl}
-                      download={previewItem.arquivoNome || 'documento-visitante'}
-                      className="inline-flex items-center gap-1 rounded-lg border border-slate-200 bg-white px-2.5 py-1 text-xs font-medium text-slate-700 hover:bg-slate-50"
-                    >
-                      <Download className="h-3.5 w-3.5" />
-                      Baixar
-                    </a>
+              {previewItem.arquivoDataUrl && (() => {
+                const isDriveFile = isDrivePhotoRef(previewItem.arquivoDataUrl);
+                const driveFileId = extractDriveFileId(previewItem.arquivoDataUrl);
+                const safeDriveHref = driveFileId
+                  ? sanitizeDriveExternalUrl(buildDriveFileViewUrl(driveFileId))
+                  : null;
+                return (
+                  <div className="space-y-2">
+                    <div className="flex items-center justify-between">
+                      <span className="text-xs font-semibold text-slate-700">
+                        Documento: {previewItem.arquivoNome}
+                      </span>
+                      {isDriveFile && safeDriveHref ? (
+                        <a
+                          href={safeDriveHref}
+                          target="_blank"
+                          rel="noopener noreferrer"
+                          className="inline-flex items-center gap-1 rounded-lg border border-slate-200 bg-white px-2.5 py-1 text-xs font-medium text-slate-700 hover:bg-slate-50"
+                        >
+                          <Download className="h-3.5 w-3.5" />
+                          Abrir no Drive
+                        </a>
+                      ) : (
+                        <a
+                          href={previewItem.arquivoDataUrl}
+                          download={previewItem.arquivoNome || 'documento-visitante'}
+                          className="inline-flex items-center gap-1 rounded-lg border border-slate-200 bg-white px-2.5 py-1 text-xs font-medium text-slate-700 hover:bg-slate-50"
+                        >
+                          <Download className="h-3.5 w-3.5" />
+                          Baixar
+                        </a>
+                      )}
+                    </div>
+                    {previewItem.arquivoDataUrl.startsWith('data:application/pdf') ? (
+                      <iframe
+                        src={previewItem.arquivoDataUrl}
+                        title={previewItem.arquivoNome || 'Anexo PDF'}
+                        className="h-[45vh] w-full rounded border border-slate-200"
+                      />
+                    ) : (
+                      <DriveImage
+                        src={previewItem.arquivoDataUrl}
+                        alt={previewItem.titulo}
+                        className="max-h-[45vh] w-full rounded border border-slate-200 object-contain"
+                      />
+                    )}
                   </div>
-                  {previewItem.arquivoDataUrl.startsWith('data:application/pdf') ? (
-                    <iframe
-                      src={previewItem.arquivoDataUrl}
-                      title={previewItem.arquivoNome || 'Anexo PDF'}
-                      className="h-[45vh] w-full rounded border border-slate-200"
-                    />
-                  ) : (
-                    <img
-                      src={previewItem.arquivoDataUrl}
-                      alt={previewItem.titulo}
-                      className="max-h-[45vh] rounded border border-slate-200 object-contain"
-                    />
-                  )}
-                </div>
-              )}
+                );
+              })()}
 
               {previewItem.fotosUrls && previewItem.fotosUrls.length > 0 && (
                 <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
                   {previewItem.fotosUrls.map((url, idx) => (
-                    <img
+                    <DriveImage
                       key={idx}
                       src={url}
                       alt={`${previewItem.titulo} ${idx + 1}`}
-                      className="w-full rounded-lg border border-slate-200 object-cover max-h-64"
+                      className="h-64 w-full rounded-lg border border-slate-200 object-cover"
                     />
                   ))}
                 </div>
@@ -762,6 +881,29 @@ export const VisitantePortalView: React.FC<VisitantePortalViewProps> = ({
           </div>
         </div>
       )}
+
+      <DriveAuthPromptModal
+        isOpen={driveUpload.authPromptOpen}
+        projectName={project.nome}
+        expectedAccountEmail={driveUpload.expectedAccountEmail}
+        pendingFileCount={driveUpload.pendingFileCount}
+        errorMsg={driveUpload.uploadError}
+        onSignInAndUpload={driveUpload.handleSignInAndUpload}
+        onCancel={driveUpload.cancelAuthPrompt}
+      />
+
+      <DriveDeleteConfirmModal
+        isOpen={Boolean(deleteConfirm)}
+        itemLabel={
+          deleteConfirm?.kind === 'draftPhoto'
+            ? `a foto ${deleteConfirm.index + 1}`
+            : deleteConfirm?.item.titulo || 'este envio'
+        }
+        isDriveStored={Boolean(deleteConfirm)}
+        busy={deleteBusy}
+        onConfirm={handleConfirmDelete}
+        onCancel={() => !deleteBusy && setDeleteConfirm(null)}
+      />
     </div>
   );
 };

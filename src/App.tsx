@@ -1,4 +1,4 @@
-import React, { useCallback, useMemo, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import {
   AlertTriangle,
   ArrowLeft,
@@ -53,6 +53,8 @@ import { BugReportModal } from './components/BugReportModal';
 import { SuporteModal } from './components/SuporteModal';
 import { OfflineBanner, PWAInstallButton } from './components/PWAInstallBanner';
 import { PropagandaSlot } from './components/PropagandaSlot';
+import { DriveImage } from './components/DriveImage';
+import { ensureDriveAuthListener } from './lib/googleDrive';
 import { formatDateBR, formatNumber, todayISO } from './utils/format';
 import { NAV_LABELS, ROLE_LABELS_I18N, UI_COPY } from './utils/i18n';
 import { getTabTopics, NavSignal, TopicItem } from './utils/navTopics';
@@ -97,6 +99,10 @@ export function App() {
   const copy = UI_COPY[lang];
   const roleNames = ROLE_LABELS_I18N[lang];
   const layoutMode = store.appSettings.layoutMode;
+
+  useEffect(() => {
+    ensureDriveAuthListener();
+  }, []);
 
   const effectiveDevice = mobilePreview ? 'mobile' : deviceProfile.deviceType;
   const resolvedLayout: 'mobile_app' | 'sidebar' | 'compact' | 'topbar' = useMemo(() => {
@@ -340,6 +346,7 @@ export function App() {
           <DashboardView
             project={store.activeProject}
             activeRole={store.activeRole}
+            gestorUsername={store.gestorAccount.username}
             alerts={store.criticalAlerts}
             canSeeFinance={store.hasPermission('verFinanceiro')}
             canEditStages={store.hasPermission('editarEtapas')}
@@ -359,6 +366,7 @@ export function App() {
             onEditProject={() => setProjectModal({ open: true, mode: 'edit' })}
             onUpdateCover={(capaUrl) => store.updateProjectDetails({ capaUrl })}
             onUpdateProjectDetails={store.updateProjectDetails}
+            onUpdateGoogleDrive={store.updateProjectGoogleDrive}
             onOpenGallery={() => setGalleryOpen(true)}
             onOpenWhatsApp={(msg) => openWhatsApp(msg)}
             onAddLancamento={store.addLancamento}
@@ -573,6 +581,7 @@ export function App() {
             onSelectProject={store.setActiveProjectId}
             onUpdateAppSettings={store.updateAppSettings}
             onResetAppSettings={store.resetAppSettings}
+            onUpdateGoogleDrive={store.updateProjectGoogleDrive}
             onOpenFullProjectEdit={() => setProjectModal({ open: true, mode: 'edit' })}
             onOpenWhatsApp={(msg, phone, label) => openWhatsApp(msg, phone, label)}
             permissions={store.permissions}
@@ -689,6 +698,7 @@ export function App() {
             <div className="border-t border-slate-800 p-3 shrink-0">
               <PropagandaSlot
                 variant="vertical"
+                project={store.activeProject}
                 ad={store.appSettings.propagandaVertical}
                 canEdit={store.activeRole === 'gestor'}
                 onSave={(propagandaVertical) => store.updateAppSettings({ propagandaVertical })}
@@ -888,10 +898,11 @@ export function App() {
               >
                 <div className="h-8 w-8 shrink-0 overflow-hidden rounded-lg bg-slate-800 border border-slate-700 flex items-center justify-center">
                   {store.activeUserProfile.avatarUrl ? (
-                    <img
+                    <DriveImage
                       src={store.activeUserProfile.avatarUrl}
                       alt={store.activeUserProfile.nome}
                       className="h-full w-full object-cover"
+                      compactFallback
                     />
                   ) : (
                     <User className="h-4 w-4 text-slate-200" />
@@ -928,10 +939,11 @@ export function App() {
               className="flex h-9 w-9 items-center justify-center rounded-xl border border-slate-700 bg-slate-800 text-white hover:bg-slate-700 overflow-hidden"
             >
               {store.activeUserProfile.avatarUrl ? (
-                <img
+                <DriveImage
                   src={store.activeUserProfile.avatarUrl}
                   alt={store.activeUserProfile.nome}
                   className="h-full w-full object-cover"
+                  compactFallback
                 />
               ) : (
                 <User className="h-4 w-4" />
@@ -1018,6 +1030,7 @@ export function App() {
       <div className="border-t border-slate-800 p-3 shrink-0">
         <PropagandaSlot
           variant="vertical"
+          project={store.activeProject}
           ad={store.appSettings.propagandaVertical}
           canEdit={store.activeRole === 'gestor'}
           onSave={(propagandaVertical) => store.updateAppSettings({ propagandaVertical })}

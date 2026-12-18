@@ -540,6 +540,18 @@ export interface ViabilidadeConfig {
   margemMinimaViavelPct: number;
 }
 
+export interface GoogleDriveProjectConfig {
+  enabled: boolean;
+  folderId: string;
+  folderName: string;
+  folderUrl: string;
+  accountEmail: string;
+  accountUid?: string;
+  linkedByUserKey?: string;
+  linkedByRole: UserRole;
+  linkedAt: string;
+}
+
 export interface ObraProject {
   id: string;
   nome: string;
@@ -586,4 +598,5 @@ export interface ObraProject {
   apenasGestorEditaDiario?: boolean;
   arquivada?: boolean;
   arquivadaEm?: string;
+  googleDriveConfig?: GoogleDriveProjectConfig;
 }
