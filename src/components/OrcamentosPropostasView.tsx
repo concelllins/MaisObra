@@ -1,4 +1,4 @@
-import React, { useEffect, useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
   Building2,
   Calendar,
@@ -6,6 +6,7 @@ import {
   CheckCircle2,
   Clock,
   Download,
+  Eraser,
   FileSignature,
   FileSpreadsheet,
   FileText,
@@ -13,6 +14,7 @@ import {
   MessageCircle,
   Plus,
   Search,
+  ShieldCheck,
   Tag,
   Trash2,
   Upload,
@@ -25,12 +27,19 @@ import {
   ObraProject,
   UserRole,
   VisitanteEmpresaCadastro,
+  VisitanteEnvioAssinatura,
   VisitanteEnvioItem,
   VisitanteEnvioStatus,
   VisitanteEnvioTipo,
 } from '../types';
 import { PROPOSTA_CATEGORIAS } from '../utils/categories';
-import { formatCurrency, formatDateBR } from '../utils/format';
+import {
+  formatCurrency,
+  formatDateBR,
+  formatDateTimeBR,
+  generateSignatureHash,
+  todayISO,
+} from '../utils/format';
 import { NavSignal } from '../utils/navTopics';
 import { AssinaturasView } from './AssinaturasView';
 
@@ -47,7 +56,7 @@ interface OrcamentosPropostasViewProps {
   onUpdateEnvio: (id: string, patch: Partial<VisitanteEnvioItem>) => void;
   onDeleteEnvio: (id: string) => void;
   onAddFornecedor: (forn: Omit<Fornecedor, 'id'>) => void;
-  onAddSignatureDoc: (doc: Omit<DocumentoAssinatura, 'id'>) => void;
+  onAddSignatureDoc: (doc: Omit<DocumentoAssinatura, 'id'>) => DocumentoAssinatura | void;
   onSignDoc: (
     id: string,
     payload: {
@@ -61,6 +70,13 @@ interface OrcamentosPropostasViewProps {
   onDeleteSignatureDoc: (id: string) => void;
   onOpenWhatsApp: (message: string, phone?: string, label?: string) => void;
 }
+
+const SIGNATURE_PROVIDERS: DocumentoAssinatura['provedor'][] = [
+  'Assinatura Nativa MaisObra',
+  'ICP-Brasil / Gov.br',
+  'Clicksign',
+  'DocuSign',
+];
 
 const TIPO_LABELS: Record<VisitanteEnvioTipo, string> = {
   proposta: 'Proposta Comercial',
@@ -164,8 +180,44 @@ export const OrcamentosPropostasView: React.FC<OrcamentosPropostasViewProps> = (
   const [mEmail, setMEmail] = useState('');
   const [mArquivoNome, setMArquivoNome] = useState('');
   const [mArquivoDataUrl, setMArquivoDataUrl] = useState('');
+  const [mAssinaturaHabilitada, setMAssinaturaHabilitada] = useState(false);
+  const [mAssinaturaProvedor, setMAssinaturaProvedor] =
+    useState<DocumentoAssinatura['provedor']>('Assinatura Nativa MaisObra');
+
+  // Optional per-proposal digital signature pad modal
+  const [signingItem, setSigningItem] = useState<VisitanteEnvioItem | null>(null);
+  const sigCanvasRef = useRef<HTMLCanvasElement | null>(null);
+  const [sigIsDrawing, setSigIsDrawing] = useState(false);
+  const [sigHasStroke, setSigHasStroke] = useState(false);
+  const [sigNome, setSigNome] = useState('');
+  const [sigDocumento, setSigDocumento] = useState('');
+  const [sigProvedor, setSigProvedor] =
+    useState<DocumentoAssinatura['provedor']>('Assinatura Nativa MaisObra');
+  const [sigSyncRegistry, setSigSyncRegistry] = useState(true);
 
   const allItems = project.visitanteEnvios || [];
+
+  const getResolvedSignature = (item: VisitanteEnvioItem): VisitanteEnvioAssinatura | null => {
+    const sig = item.assinaturaDigital;
+    const linkedDoc = sig?.assinaturaDocId
+      ? project.assinaturas.find((d) => d.id === sig.assinaturaDocId)
+      : undefined;
+    if (linkedDoc && linkedDoc.status === 'assinado' && sig?.status !== 'assinado') {
+      return {
+        habilitada: true,
+        status: 'assinado',
+        provedor: linkedDoc.provedor,
+        assinaturaDocId: linkedDoc.id,
+        assinanteNome: linkedDoc.assinanteNome,
+        assinanteDocumento: linkedDoc.assinanteDocumento,
+        assinantePerfil: linkedDoc.assinantePerfil,
+        assinadoEm: linkedDoc.assinadoEm,
+        assinaturaDataUrl: linkedDoc.assinaturaDataUrl,
+        hashVerificacao: linkedDoc.hashVerificacao,
+      };
+    }
+    return sig || null;
+  };
 
   const getItemCategory = (item: VisitanteEnvioItem): string => {
     const raw = item.categoria?.trim() || item.empresaSnapshot?.especialidade?.trim();
@@ -191,6 +243,188 @@ export const OrcamentosPropostasView: React.FC<OrcamentosPropostasViewProps> = (
       setNotesSaved(false);
     }
   }, [selectedItem?.id]);
+
+  useEffect(() => {
+    if (signingItem && sigCanvasRef.current) {
+      const ctx = sigCanvasRef.current.getContext('2d');
+      if (ctx) {
+        ctx.fillStyle = '#ffffff';
+        ctx.fillRect(0, 0, sigCanvasRef.current.width, sigCanvasRef.current.height);
+      }
+      setSigHasStroke(false);
+      setSigNome(
+        activeRole === 'cliente'
+          ? project.clienteNome || ''
+          : project.responsavelTecnico || ''
+      );
+      setSigDocumento('');
+      setSigProvedor(
+        signingItem.assinaturaDigital?.provedor || 'Assinatura Nativa MaisObra'
+      );
+      setSigSyncRegistry(true);
+    }
+  }, [signingItem, activeRole, project.clienteNome, project.responsavelTecnico]);
+
+  const getSigPointerPos = (e: React.PointerEvent<HTMLCanvasElement>) => {
+    const canvas = sigCanvasRef.current;
+    if (!canvas) return { x: 0, y: 0 };
+    const rect = canvas.getBoundingClientRect();
+    const scaleX = canvas.width / rect.width;
+    const scaleY = canvas.height / rect.height;
+    return {
+      x: (e.clientX - rect.left) * scaleX,
+      y: (e.clientY - rect.top) * scaleY,
+    };
+  };
+
+  const startSigDraw = (e: React.PointerEvent<HTMLCanvasElement>) => {
+    const ctx = sigCanvasRef.current?.getContext('2d');
+    if (!ctx) return;
+    const { x, y } = getSigPointerPos(e);
+    ctx.strokeStyle = '#0f172a';
+    ctx.lineWidth = 2.4;
+    ctx.lineCap = 'round';
+    ctx.lineJoin = 'round';
+    ctx.beginPath();
+    ctx.moveTo(x, y);
+    setSigIsDrawing(true);
+    setSigHasStroke(true);
+  };
+
+  const drawSig = (e: React.PointerEvent<HTMLCanvasElement>) => {
+    if (!sigIsDrawing) return;
+    const ctx = sigCanvasRef.current?.getContext('2d');
+    if (!ctx) return;
+    const { x, y } = getSigPointerPos(e);
+    ctx.lineTo(x, y);
+    ctx.stroke();
+  };
+
+  const endSigDraw = () => {
+    setSigIsDrawing(false);
+  };
+
+  const clearSigCanvas = () => {
+    const canvas = sigCanvasRef.current;
+    const ctx = canvas?.getContext('2d');
+    if (canvas && ctx) {
+      ctx.fillStyle = '#ffffff';
+      ctx.fillRect(0, 0, canvas.width, canvas.height);
+      setSigHasStroke(false);
+    }
+  };
+
+  const handleSendProposalToQueue = (
+    item: VisitanteEnvioItem,
+    provedor: DocumentoAssinatura['provedor'] = item.assinaturaDigital?.provedor ||
+      'Assinatura Nativa MaisObra'
+  ) => {
+    const existingDoc = item.assinaturaDigital?.assinaturaDocId
+      ? project.assinaturas.find((d) => d.id === item.assinaturaDigital?.assinaturaDocId)
+      : undefined;
+
+    let docId = existingDoc?.id;
+    if (!docId) {
+      const created = onAddSignatureDoc({
+        titulo: `${TIPO_LABELS[item.tipo]}: ${item.titulo}`,
+        tipo: 'Orçamento / Proposta Comercial',
+        criadoEm: todayISO(),
+        etapaId: item.etapaId || '',
+        resumo: [
+          item.empresaSnapshot.razaoSocial
+            ? `Empresa: ${item.empresaSnapshot.razaoSocial}`
+            : '',
+          item.descricao,
+        ]
+          .filter(Boolean)
+          .join(' — '),
+        valorReferencia: item.valorProposto || 0,
+        metragemReferencia: 0,
+        unidadeReferencia: 'vb',
+        provedor,
+        status: 'pendente',
+      });
+      if (created && typeof created === 'object' && 'id' in created) {
+        docId = created.id;
+      }
+    }
+
+    onUpdateEnvio(item.id, {
+      assinaturaDigital: {
+        ...(item.assinaturaDigital || { status: 'pendente' }),
+        habilitada: true,
+        status: item.assinaturaDigital?.status || 'pendente',
+        provedor,
+        assinaturaDocId: docId || item.assinaturaDigital?.assinaturaDocId,
+      },
+    });
+  };
+
+  const handleConfirmProposalSignature = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!signingItem || !sigCanvasRef.current || !sigHasStroke) return;
+    const dataUrl = sigCanvasRef.current.toDataURL('image/png');
+    const nowIso = new Date().toISOString();
+    const hash = await generateSignatureHash(
+      `${signingItem.id}|${sigNome}|${sigDocumento}|${nowIso}`
+    );
+
+    let linkedDocId = signingItem.assinaturaDigital?.assinaturaDocId;
+    if (sigSyncRegistry) {
+      const existingDoc = linkedDocId
+        ? project.assinaturas.find((d) => d.id === linkedDocId)
+        : undefined;
+      if (!existingDoc) {
+        const created = onAddSignatureDoc({
+          titulo: `${TIPO_LABELS[signingItem.tipo]}: ${signingItem.titulo}`,
+          tipo: 'Orçamento / Proposta Comercial',
+          criadoEm: todayISO(),
+          etapaId: signingItem.etapaId || '',
+          resumo: [
+            signingItem.empresaSnapshot.razaoSocial
+              ? `Empresa: ${signingItem.empresaSnapshot.razaoSocial}`
+              : '',
+            signingItem.descricao,
+          ]
+            .filter(Boolean)
+            .join(' — '),
+          valorReferencia: signingItem.valorProposto || 0,
+          metragemReferencia: 0,
+          unidadeReferencia: 'vb',
+          provedor: sigProvedor,
+          status: 'pendente',
+        });
+        if (created && typeof created === 'object' && 'id' in created) {
+          linkedDocId = created.id;
+        }
+      }
+      if (linkedDocId) {
+        onSignDoc(linkedDocId, {
+          assinanteNome: sigNome.trim(),
+          assinanteDocumento: sigDocumento.trim(),
+          assinantePerfil: activeRole,
+          assinaturaDataUrl: dataUrl,
+          hashVerificacao: hash,
+        });
+      }
+    }
+
+    onUpdateEnvio(signingItem.id, {
+      assinaturaDigital: {
+        habilitada: true,
+        status: 'assinado',
+        provedor: sigProvedor,
+        assinaturaDocId: linkedDocId,
+        assinanteNome: sigNome.trim(),
+        assinanteDocumento: sigDocumento.trim(),
+        assinantePerfil: activeRole,
+        assinadoEm: nowIso,
+        assinaturaDataUrl: dataUrl,
+        hashVerificacao: hash,
+      },
+    });
+    setSigningItem(null);
+  };
 
   // Distinct categories present in current items
   const categoryStats = useMemo(() => {
@@ -297,6 +531,13 @@ export const OrcamentosPropostasView: React.FC<OrcamentosPropostasViewProps> = (
       arquivoNome: mArquivoNome || undefined,
       arquivoDataUrl: mArquivoDataUrl || undefined,
       status: 'recebida',
+      assinaturaDigital: mAssinaturaHabilitada
+        ? {
+            habilitada: true,
+            status: 'pendente',
+            provedor: mAssinaturaProvedor,
+          }
+        : undefined,
       empresaSnapshot: {
         razaoSocial: mRazaoSocial.trim(),
         cnpj: mCnpj.trim(),
@@ -321,6 +562,8 @@ export const OrcamentosPropostasView: React.FC<OrcamentosPropostasViewProps> = (
     setMEmail('');
     setMArquivoNome('');
     setMArquivoDataUrl('');
+    setMAssinaturaHabilitada(false);
+    setMAssinaturaProvedor('Assinatura Nativa MaisObra');
     setCreateOpen(false);
   };
 
@@ -524,6 +767,7 @@ export const OrcamentosPropostasView: React.FC<OrcamentosPropostasViewProps> = (
                     const statusInfo = STATUS_META[status];
                     const attachmentsCount =
                       (item.arquivoDataUrl ? 1 : 0) + (item.fotosUrls?.length || 0);
+                    const resolvedSig = getResolvedSignature(item);
 
                     return (
                       <button
@@ -577,6 +821,17 @@ export const OrcamentosPropostasView: React.FC<OrcamentosPropostasViewProps> = (
                                 {attachmentsCount} anexo(s)
                               </span>
                             )}
+                            {resolvedSig?.status === 'assinado' ? (
+                              <span className="inline-flex items-center gap-1 font-medium text-emerald-700">
+                                <ShieldCheck className="h-3 w-3" />
+                                Assinado digitalmente
+                              </span>
+                            ) : resolvedSig?.habilitada ? (
+                              <span className="inline-flex items-center gap-1 font-medium text-amber-700">
+                                <FileSignature className="h-3 w-3" />
+                                Assinatura pendente (opcional)
+                              </span>
+                            ) : null}
                           </div>
                         </div>
 
@@ -882,6 +1137,167 @@ export const OrcamentosPropostasView: React.FC<OrcamentosPropostasViewProps> = (
                   )}
                 </div>
               )}
+
+              {/* Assinatura Digital Opcional da Proposta / Orçamento */}
+              {(() => {
+                const resolvedSig = getResolvedSignature(selectedItem);
+                const linkedExists = Boolean(
+                  resolvedSig?.assinaturaDocId &&
+                    project.assinaturas.some((d) => d.id === resolvedSig.assinaturaDocId)
+                );
+
+                return (
+                  <div className="rounded-xl border border-slate-200 bg-white p-4 space-y-3">
+                    <div className="flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between border-b border-slate-100 pb-3">
+                      <div className="flex items-start gap-2">
+                        <FileSignature className="mt-0.5 h-4 w-4 text-blue-700 shrink-0" />
+                        <div>
+                          <h4 className="text-xs font-semibold text-slate-900">
+                            Assinatura Digital (Opcional)
+                          </h4>
+                          <p className="text-[11px] text-slate-500">
+                            Opcionalmente formalize a aprovação deste orçamento ou proposta com assinatura digital e hash SHA-256
+                          </p>
+                        </div>
+                      </div>
+
+                      {resolvedSig?.status === 'assinado' ? (
+                        <span className="inline-flex items-center gap-1 text-xs font-semibold text-emerald-700 shrink-0">
+                          <CheckCircle2 className="h-3.5 w-3.5" />
+                          Assinada Digitalmente
+                        </span>
+                      ) : resolvedSig?.habilitada ? (
+                        <span className="inline-flex items-center gap-1 text-xs font-semibold text-amber-700 shrink-0">
+                          <Clock className="h-3.5 w-3.5" />
+                          Aguardando Assinatura
+                        </span>
+                      ) : (
+                        <span className="text-[11px] font-medium text-slate-400 shrink-0">
+                          Não solicitada
+                        </span>
+                      )}
+                    </div>
+
+                    {resolvedSig?.status === 'assinado' && resolvedSig.assinaturaDataUrl ? (
+                      <div className="rounded-lg border border-emerald-200 bg-emerald-50/50 p-3.5 space-y-2.5">
+                        <div className="flex flex-wrap items-center justify-between gap-2">
+                          <div className="flex items-center gap-1.5 text-xs font-semibold text-emerald-800">
+                            <ShieldCheck className="h-4 w-4" />
+                            Autenticado via {resolvedSig.provedor}
+                          </div>
+                          {resolvedSig.hashVerificacao && (
+                            <span className="font-mono text-[11px] text-emerald-700 tabular-nums break-all">
+                              SHA-256: {resolvedSig.hashVerificacao}
+                            </span>
+                          )}
+                        </div>
+                        <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+                          <div className="flex items-center gap-3.5">
+                            <img
+                              src={resolvedSig.assinaturaDataUrl}
+                              alt={`Assinatura de ${resolvedSig.assinanteNome || 'Signatário'}`}
+                              className="h-14 w-36 rounded border border-emerald-200 bg-white object-contain p-1 shrink-0"
+                            />
+                            <div className="text-xs text-slate-700">
+                              <p className="font-semibold text-slate-900">
+                                {resolvedSig.assinanteNome}
+                              </p>
+                              <p className="text-slate-600">
+                                Doc: {resolvedSig.assinanteDocumento} · Perfil:{' '}
+                                {resolvedSig.assinantePerfil}
+                              </p>
+                              {resolvedSig.assinadoEm && (
+                                <p className="font-mono text-[11px] text-slate-500 tabular-nums">
+                                  Em {formatDateTimeBR(resolvedSig.assinadoEm)}
+                                </p>
+                              )}
+                            </div>
+                          </div>
+
+                          {canManage && (
+                            <button
+                              type="button"
+                              onClick={() =>
+                                onUpdateEnvio(selectedItem.id, {
+                                  assinaturaDigital: undefined,
+                                })
+                              }
+                              className="self-start sm:self-auto rounded-lg border border-slate-200 bg-white px-2.5 py-1.5 text-[11px] font-medium text-slate-600 hover:bg-slate-50"
+                            >
+                              Remover Assinatura
+                            </button>
+                          )}
+                        </div>
+                      </div>
+                    ) : (
+                      <div className="flex flex-col gap-2.5 sm:flex-row sm:items-center sm:justify-between">
+                        <p className="text-xs text-slate-600">
+                          {resolvedSig?.habilitada
+                            ? `Solicitação opcional ativa (${resolvedSig.provedor}). Pode ser assinada agora ou permanecer sem assinatura.`
+                            : 'Nenhuma assinatura digital exigida para este item. Utilize os botões ao lado caso deseje assinar ou solicitar assinatura.'}
+                        </p>
+
+                        <div className="flex flex-wrap items-center gap-2 shrink-0">
+                          {canSign && (
+                            <button
+                              type="button"
+                              onClick={() => setSigningItem(selectedItem)}
+                              className="inline-flex items-center gap-1.5 rounded-lg bg-blue-700 px-3 py-1.5 text-xs font-semibold text-white hover:bg-blue-800"
+                            >
+                              <FileSignature className="h-3.5 w-3.5" />
+                              Assinar Agora (Opcional)
+                            </button>
+                          )}
+
+                          {canManage && !resolvedSig?.habilitada && (
+                            <button
+                              type="button"
+                              onClick={() =>
+                                onUpdateEnvio(selectedItem.id, {
+                                  assinaturaDigital: {
+                                    habilitada: true,
+                                    status: 'pendente',
+                                    provedor: 'Assinatura Nativa MaisObra',
+                                  },
+                                })
+                              }
+                              className="inline-flex items-center gap-1.5 rounded-lg border border-slate-200 bg-white px-3 py-1.5 text-xs font-semibold text-slate-700 hover:bg-slate-50"
+                            >
+                              Habilitar Opção de Assinatura
+                            </button>
+                          )}
+
+                          {canManage && resolvedSig?.habilitada && !linkedExists && (
+                            <button
+                              type="button"
+                              onClick={() =>
+                                handleSendProposalToQueue(selectedItem, resolvedSig.provedor)
+                              }
+                              className="inline-flex items-center gap-1.5 rounded-lg border border-blue-200 bg-blue-50 px-3 py-1.5 text-xs font-semibold text-blue-800 hover:bg-blue-100"
+                            >
+                              Enviar p/ Fila de Assinaturas
+                            </button>
+                          )}
+
+                          {canManage && resolvedSig?.habilitada && (
+                            <button
+                              type="button"
+                              onClick={() =>
+                                onUpdateEnvio(selectedItem.id, {
+                                  assinaturaDigital: undefined,
+                                })
+                              }
+                              className="rounded-lg px-2.5 py-1.5 text-xs font-medium text-slate-500 hover:bg-slate-100"
+                            >
+                              Dispensar Assinatura
+                            </button>
+                          )}
+                        </div>
+                      </div>
+                    )}
+                  </div>
+                );
+              })()}
 
               {/* Evaluation & Management Controls */}
               {canManage && (
@@ -1220,6 +1636,46 @@ export const OrcamentosPropostasView: React.FC<OrcamentosPropostasViewProps> = (
                 </label>
               </div>
 
+              <div className="rounded-lg border border-slate-200 bg-slate-50/70 p-3.5 space-y-2.5">
+                <label className="flex items-start gap-2.5 cursor-pointer">
+                  <input
+                    type="checkbox"
+                    checked={mAssinaturaHabilitada}
+                    onChange={(e) => setMAssinaturaHabilitada(e.target.checked)}
+                    className="mt-0.5 h-4 w-4 rounded border-slate-300 text-blue-700 focus:ring-blue-600"
+                  />
+                  <div>
+                    <span className="block text-xs font-semibold text-slate-800">
+                      Habilitar opção de assinatura digital neste orçamento / proposta (opcional)
+                    </span>
+                    <span className="block text-[11px] text-slate-500">
+                      Permite formalizar a aprovação por assinatura eletrônica diretamente neste item
+                    </span>
+                  </div>
+                </label>
+
+                {mAssinaturaHabilitada && (
+                  <div className="pl-6">
+                    <label className="mb-1 block text-[11px] font-medium text-slate-700">
+                      Provedor de Assinatura
+                    </label>
+                    <select
+                      value={mAssinaturaProvedor}
+                      onChange={(e) =>
+                        setMAssinaturaProvedor(e.target.value as DocumentoAssinatura['provedor'])
+                      }
+                      className="w-full rounded-lg border border-slate-200 bg-white px-3 py-2 text-xs font-medium text-slate-800 focus:border-blue-600 focus:outline-none"
+                    >
+                      {SIGNATURE_PROVIDERS.map((p) => (
+                        <option key={p} value={p}>
+                          {p}
+                        </option>
+                      ))}
+                    </select>
+                  </div>
+                )}
+              </div>
+
               <div className="flex items-center justify-end gap-2 border-t border-slate-200 pt-4">
                 <button
                   type="button"
@@ -1233,6 +1689,136 @@ export const OrcamentosPropostasView: React.FC<OrcamentosPropostasViewProps> = (
                   className="rounded-lg bg-blue-700 px-4 py-2 text-xs font-semibold text-white hover:bg-blue-800"
                 >
                   Salvar Orçamento / Proposta
+                </button>
+              </div>
+            </form>
+          </div>
+        </div>
+      )}
+
+      {/* Modal: Assinatura Digital Opcional do Orçamento / Proposta */}
+      {signingItem && (
+        <div
+          className="fixed inset-0 z-[60] flex items-center justify-center bg-slate-900/60 p-4"
+          role="dialog"
+          aria-modal="true"
+        >
+          <div className="w-full max-w-lg rounded-xl border border-slate-200 bg-white shadow-2xl max-h-[92vh] overflow-y-auto">
+            <div className="flex items-center justify-between border-b border-slate-200 px-6 py-4">
+              <div className="min-w-0 pr-3">
+                <h3 className="text-base font-semibold text-slate-900">
+                  Assinar {TIPO_LABELS[signingItem.tipo]}
+                </h3>
+                <p className="text-xs text-slate-500 truncate">{signingItem.titulo}</p>
+              </div>
+              <button
+                type="button"
+                onClick={() => setSigningItem(null)}
+                className="rounded-lg p-1.5 text-slate-400 hover:bg-slate-100 hover:text-slate-700 shrink-0"
+              >
+                <X className="h-4 w-4" />
+              </button>
+            </div>
+
+            <form onSubmit={handleConfirmProposalSignature} className="space-y-4 p-6">
+              <div>
+                <label className="mb-1 block text-xs font-medium text-slate-700">
+                  Integração / Provedor
+                </label>
+                <select
+                  value={sigProvedor}
+                  onChange={(e) =>
+                    setSigProvedor(e.target.value as DocumentoAssinatura['provedor'])
+                  }
+                  className="w-full rounded-lg border border-slate-200 bg-white px-3 py-2 text-sm focus:border-blue-600 focus:outline-none"
+                >
+                  {SIGNATURE_PROVIDERS.map((p) => (
+                    <option key={p} value={p}>
+                      {p}
+                    </option>
+                  ))}
+                </select>
+              </div>
+
+              <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+                <div>
+                  <label className="mb-1 block text-xs font-medium text-slate-700">
+                    Nome Completo do Signatário *
+                  </label>
+                  <input
+                    type="text"
+                    required
+                    value={sigNome}
+                    onChange={(e) => setSigNome(e.target.value)}
+                    placeholder="Nome completo"
+                    className="w-full rounded-lg border border-slate-200 px-3 py-2 text-sm focus:border-blue-600 focus:outline-none"
+                  />
+                </div>
+                <div>
+                  <label className="mb-1 block text-xs font-medium text-slate-700">
+                    CPF / CNPJ / CREA *
+                  </label>
+                  <input
+                    type="text"
+                    required
+                    value={sigDocumento}
+                    onChange={(e) => setSigDocumento(e.target.value)}
+                    placeholder="000.000.000-00 ou CREA"
+                    className="w-full rounded-lg border border-slate-200 px-3 py-2 text-sm tabular-nums focus:border-blue-600 focus:outline-none"
+                  />
+                </div>
+              </div>
+
+              <div>
+                <div className="mb-1.5 flex items-center justify-between">
+                  <label className="text-xs font-medium text-slate-700">
+                    Desenhe sua assinatura abaixo *
+                  </label>
+                  <button
+                    type="button"
+                    onClick={clearSigCanvas}
+                    className="inline-flex items-center gap-1 text-xs font-medium text-slate-500 hover:text-slate-900"
+                  >
+                    <Eraser className="h-3.5 w-3.5" />
+                    Limpar
+                  </button>
+                </div>
+                <canvas
+                  ref={sigCanvasRef}
+                  width={460}
+                  height={160}
+                  onPointerDown={startSigDraw}
+                  onPointerMove={drawSig}
+                  onPointerUp={endSigDraw}
+                  onPointerLeave={endSigDraw}
+                  className="w-full touch-none rounded-lg border border-slate-300 bg-white cursor-crosshair"
+                />
+              </div>
+
+              <label className="flex items-center gap-2 text-xs text-slate-600 cursor-pointer">
+                <input
+                  type="checkbox"
+                  checked={sigSyncRegistry}
+                  onChange={(e) => setSigSyncRegistry(e.target.checked)}
+                  className="h-4 w-4 rounded border-slate-300 text-blue-700 focus:ring-blue-600"
+                />
+                Registrar cópia autenticada também na lista geral de Assinaturas Digitais
+              </label>
+
+              <div className="flex items-center justify-end gap-2 border-t border-slate-200 pt-4">
+                <button
+                  type="button"
+                  onClick={() => setSigningItem(null)}
+                  className="rounded-lg px-4 py-2 text-xs font-medium text-slate-600 hover:bg-slate-100"
+                >
+                  Cancelar
+                </button>
+                <button
+                  type="submit"
+                  disabled={!sigHasStroke}
+                  className="rounded-lg bg-emerald-600 px-4 py-2 text-xs font-semibold text-white hover:bg-emerald-700 disabled:opacity-50"
+                >
+                  Confirmar e Autenticar Assinatura
                 </button>
               </div>
             </form>

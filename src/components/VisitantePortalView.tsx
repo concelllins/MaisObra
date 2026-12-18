@@ -5,9 +5,11 @@ import {
   Check,
   Download,
   Eye,
+  FileSignature,
   FileText,
   ImagePlus,
   Send,
+  ShieldCheck,
   Trash2,
   Upload,
   X,
@@ -66,6 +68,7 @@ export const VisitantePortalView: React.FC<VisitantePortalViewProps> = ({
   const [arquivoNome, setArquivoNome] = useState('');
   const [arquivoDataUrl, setArquivoDataUrl] = useState('');
   const [fotosUrls, setFotosUrls] = useState<string[]>([]);
+  const [solicitarAssinatura, setSolicitarAssinatura] = useState(false);
   const [envioSaved, setEnvioSaved] = useState(false);
   const [previewItem, setPreviewItem] = useState<VisitanteEnvioItem | null>(null);
 
@@ -147,6 +150,14 @@ export const VisitantePortalView: React.FC<VisitantePortalViewProps> = ({
       arquivoNome: arquivoNome || undefined,
       arquivoDataUrl: arquivoDataUrl || undefined,
       fotosUrls: fotosUrls.length > 0 ? fotosUrls : undefined,
+      assinaturaDigital:
+        (tipo === 'proposta' || tipo === 'orcamento') && solicitarAssinatura
+          ? {
+              habilitada: true,
+              status: 'pendente',
+              provedor: 'Assinatura Nativa MaisObra',
+            }
+          : undefined,
       empresaSnapshot: snapshot,
     });
 
@@ -159,6 +170,7 @@ export const VisitantePortalView: React.FC<VisitantePortalViewProps> = ({
     setArquivoNome('');
     setArquivoDataUrl('');
     setFotosUrls([]);
+    setSolicitarAssinatura(false);
     setEnvioSaved(true);
     setTimeout(() => setEnvioSaved(false), 2500);
   };
@@ -535,6 +547,25 @@ export const VisitantePortalView: React.FC<VisitantePortalViewProps> = ({
               </div>
             )}
 
+            {isFinancialDoc && (
+              <label className="flex items-start gap-2.5 rounded-lg border border-slate-200 bg-slate-50/70 p-3 cursor-pointer">
+                <input
+                  type="checkbox"
+                  checked={solicitarAssinatura}
+                  onChange={(e) => setSolicitarAssinatura(e.target.checked)}
+                  className="mt-0.5 h-4 w-4 rounded border-slate-300 text-blue-700 focus:ring-blue-600"
+                />
+                <div>
+                  <span className="block text-xs font-semibold text-slate-800">
+                    Solicitar assinatura digital neste orçamento / proposta (opcional)
+                  </span>
+                  <span className="block text-[11px] text-slate-500">
+                    Caso aprovado, o gestor ou cliente poderá formalizar via assinatura digital
+                  </span>
+                </div>
+              </label>
+            )}
+
             <div className="flex items-center justify-between border-t border-slate-100 pt-3">
               {envioSaved ? (
                 <span className="inline-flex items-center gap-1 text-xs font-medium text-emerald-700">
@@ -618,6 +649,15 @@ export const VisitantePortalView: React.FC<VisitantePortalViewProps> = ({
                       ? ` · ${item.fotosUrls.length} foto(s)`
                       : ''}
                     {item.arquivoNome ? ` · Arquivo: ${item.arquivoNome}` : ''}
+                    {item.assinaturaDigital?.status === 'assinado' ? (
+                      <span className="ml-2 inline-flex items-center gap-1 font-medium text-emerald-700">
+                        <ShieldCheck className="h-3 w-3" /> Assinado digitalmente
+                      </span>
+                    ) : item.assinaturaDigital?.habilitada ? (
+                      <span className="ml-2 inline-flex items-center gap-1 font-medium text-amber-700">
+                        <FileSignature className="h-3 w-3" /> Assinatura solicitada (opcional)
+                      </span>
+                    ) : null}
                   </p>
                 </div>
 

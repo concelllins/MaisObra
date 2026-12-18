@@ -917,6 +917,12 @@ function sanitizeStateForLocalStorage(
             ...v,
             arquivoDataUrl: stripHeavyDataUri(v.arquivoDataUrl),
             fotosUrls: (v.fotosUrls || []).map(stripHeavyDataUri).filter(Boolean),
+            assinaturaDigital: v.assinaturaDigital
+              ? {
+                  ...v.assinaturaDigital,
+                  assinaturaDataUrl: stripHeavyDataUri(v.assinaturaDigital.assinaturaDataUrl),
+                }
+              : undefined,
           }))
         : p.visitanteEnvios,
       projectAccounts: {

@@ -96,6 +96,23 @@ export type VisitanteEnvioTipo =
 
 export type VisitanteEnvioStatus = 'recebida' | 'em_analise' | 'aprovada' | 'recusada';
 
+export interface VisitanteEnvioAssinatura {
+  habilitada: boolean;
+  status: 'pendente' | 'assinado';
+  provedor:
+    | 'Assinatura Nativa MaisObra'
+    | 'ICP-Brasil / Gov.br'
+    | 'Clicksign'
+    | 'DocuSign';
+  assinaturaDocId?: string;
+  assinanteNome?: string;
+  assinanteDocumento?: string;
+  assinantePerfil?: UserRole;
+  assinadoEm?: string;
+  assinaturaDataUrl?: string;
+  hashVerificacao?: string;
+}
+
 export interface VisitanteEnvioItem {
   id: string;
   tipo: VisitanteEnvioTipo;
@@ -112,6 +129,7 @@ export interface VisitanteEnvioItem {
   empresaSnapshot: VisitanteEmpresaCadastro;
   status?: VisitanteEnvioStatus;
   observacoesGestor?: string;
+  assinaturaDigital?: VisitanteEnvioAssinatura;
   criadoEm: string;
 }
 
@@ -451,7 +469,12 @@ export interface PerdaRetrabalho {
 export interface DocumentoAssinatura {
   id: string;
   titulo: string;
-  tipo: 'Relatório Fotográfico' | 'Boletim de Medição' | 'Diário de Obra' | 'Termo de Entrega';
+  tipo:
+    | 'Relatório Fotográfico'
+    | 'Boletim de Medição'
+    | 'Diário de Obra'
+    | 'Termo de Entrega'
+    | 'Orçamento / Proposta Comercial';
   criadoEm: string;
   etapaId: string;
   resumo: string;
