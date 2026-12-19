@@ -18,6 +18,7 @@ export const NAV_LABELS: Record<AppLanguage, Record<TabId, { label: string; shor
     permissoes: { label: 'Portais & Permissões', short: 'Portais' },
     classificados: { label: 'Classificados', short: 'Classif.' },
     visitante_portal: { label: 'Propostas & Portfólio', short: 'Enviar' },
+    planos: { label: 'Planos & Assinatura', short: 'Planos' },
     configuracoes: { label: 'Configurações', short: 'Config.' },
   },
   en: {
@@ -37,6 +38,7 @@ export const NAV_LABELS: Record<AppLanguage, Record<TabId, { label: string; shor
     permissoes: { label: 'Portals & Permissions', short: 'Portals' },
     classificados: { label: 'Classifieds', short: 'Classif.' },
     visitante_portal: { label: 'Proposals & Portfolio', short: 'Submit' },
+    planos: { label: 'Plans & Billing', short: 'Plans' },
     configuracoes: { label: 'Settings', short: 'Settings' },
   },
   es: {
@@ -56,6 +58,7 @@ export const NAV_LABELS: Record<AppLanguage, Record<TabId, { label: string; shor
     permissoes: { label: 'Portales & Permisos', short: 'Portales' },
     classificados: { label: 'Clasificados', short: 'Clasif.' },
     visitante_portal: { label: 'Propuestas & Portafolio', short: 'Enviar' },
+    planos: { label: 'Planes y Suscripción', short: 'Planes' },
     configuracoes: { label: 'Configuración', short: 'Config.' },
   },
 };

@@ -13,6 +13,8 @@ import {
   Fornecedor,
   ObraProject,
   RolePermissions,
+  SubscriptionState,
+  TeamMemberInvite,
   UserProfile,
   UserRole,
 } from '../types';
@@ -54,6 +56,8 @@ export interface RemoteWorkspaceSnapshot {
   gestorProfile: Partial<UserProfile> | null;
   gestorAccount: Partial<AuthAccount> | null;
   appSettings: Partial<AppSettings> | null;
+  subscription?: Partial<SubscriptionState> | null;
+  teamMembers?: TeamMemberInvite[];
   syncVersion?: number;
 }
 
@@ -228,6 +232,13 @@ function normalizeSnapshot(raw: unknown): RemoteWorkspaceSnapshot | undefined {
       obj.appSettings && typeof obj.appSettings === 'object'
         ? (obj.appSettings as Partial<AppSettings>)
         : null,
+    subscription:
+      obj.subscription && typeof obj.subscription === 'object'
+        ? (obj.subscription as Partial<SubscriptionState>)
+        : null,
+    teamMembers: Array.isArray(obj.teamMembers)
+      ? (obj.teamMembers as TeamMemberInvite[])
+      : undefined,
     syncVersion: typeof obj.syncVersion === 'number' ? obj.syncVersion : undefined,
   };
 }
@@ -409,6 +420,7 @@ export async function claimInitialWorkspaceInSupabase(
     readAlertIds: string[];
     gestorProfile: UserProfile;
     appSettings: AppSettings;
+    teamMembers?: TeamMemberInvite[];
   }
 ): Promise<PortalAuthResult> {
   if (!isSupabaseConfigured || !supabase) {
@@ -522,6 +534,7 @@ export async function saveWorkspaceToSupabase(
     gestorProfile?: UserProfile;
     gestorAccount?: AuthAccount;
     appSettings?: AppSettings;
+    teamMembers?: TeamMemberInvite[];
   }
 ): Promise<SupabaseSyncResult> {
   if (!isSupabaseConfigured || !supabase) {
@@ -655,6 +668,7 @@ export function flushWorkspaceKeepaliveToSupabase(
     gestorProfile?: UserProfile;
     gestorAccount?: AuthAccount;
     appSettings?: AppSettings;
+    teamMembers?: TeamMemberInvite[];
   }
 ): void {
   if (!isSupabaseConfigured || !configuredSupabaseUrl || !configuredSupabaseAnonKey) return;
@@ -739,7 +753,7 @@ export async function fetchWorkspaceFromSupabase(
     supabase
       .from('workspace_state')
       .select(
-        'active_project_id, permissions, fornecedores, classificados, read_alert_ids, gestor_profile, gestor_account, app_settings'
+        'active_project_id, permissions, fornecedores, classificados, read_alert_ids, gestor_profile, gestor_account, app_settings, team_members, plan_tier, subscription_status, max_active_projects, max_archived_projects, max_managers, max_builders, max_clients, current_period_end'
       )
       .eq('owner_id', ownerId)
       .maybeSingle(),
@@ -775,6 +789,24 @@ export async function fetchWorkspaceFromSupabase(
     gestorProfile: (ws?.gestor_profile as Partial<UserProfile> | null) ?? null,
     gestorAccount: (ws?.gestor_account as Partial<AuthAccount> | null) ?? null,
     appSettings: (ws?.app_settings as Partial<AppSettings> | null) ?? null,
+    teamMembers: Array.isArray(ws?.team_members) ? (ws.team_members as TeamMemberInvite[]) : undefined,
+    subscription: ws?.plan_tier
+      ? {
+          planTier: ws.plan_tier as SubscriptionState['planTier'],
+          subscriptionStatus: (ws.subscription_status as SubscriptionState['subscriptionStatus']) ?? 'active',
+          maxActiveProjects: Number(ws.max_active_projects ?? 1),
+          maxArchivedProjects: Number(ws.max_archived_projects ?? 1),
+          maxManagers: Number(ws.max_managers ?? 1),
+          maxBuilders: Number(
+            ws.plan_tier === 'bronze' ? Math.max(1, Number(ws.max_builders ?? 1)) : (ws.max_builders ?? 1)
+          ),
+          maxClients: Number(
+            ws.plan_tier === 'bronze' ? Math.max(1, Number(ws.max_clients ?? 1)) : (ws.max_clients ?? 1)
+          ),
+          maxVisitors: Number((ws as Record<string, unknown>).max_visitors ?? 1),
+          currentPeriodEnd: (ws.current_period_end as string) || new Date(Date.now() + 30 * 86400000).toISOString(),
+        }
+      : null,
   };
 }
 
@@ -790,6 +822,7 @@ export async function syncWorkspaceToSupabase(
     gestorProfile: UserProfile;
     gestorAccount: AuthAccount;
     appSettings: AppSettings;
+    teamMembers?: TeamMemberInvite[];
   }
 ): Promise<SupabaseSyncResult> {
   if (!isSupabaseConfigured || !supabase || !ownerId) {
@@ -818,6 +851,7 @@ export async function syncWorkspaceToSupabase(
       gestor_profile: safeWorkspace.gestorProfile ?? payload.gestorProfile,
       gestor_account: sanitizedGestorAccount,
       app_settings: safeWorkspace.appSettings ?? payload.appSettings,
+      ...(payload.teamMembers ? { team_members: payload.teamMembers } : {}),
       updated_at: new Date().toISOString(),
     },
     { onConflict: 'owner_id' }

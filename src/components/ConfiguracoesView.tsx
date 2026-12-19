@@ -8,6 +8,7 @@ import {
   Check,
   CheckCircle2,
   Copy,
+  Crown,
   Database,
   Download,
   Eye,
@@ -31,6 +32,8 @@ import {
   Unlock,
   User,
   UserCheck,
+  UserPlus,
+  Users,
 } from 'lucide-react';
 import {
   AccentColor,
@@ -44,9 +47,18 @@ import {
   PermissionKey,
   PushPreferences,
   RolePermissions,
+  SubscriptionState,
+  TeamInviteRole,
+  TeamMemberInvite,
   UserProfile,
   UserRole,
 } from '../types';
+import {
+  getPlanDisplayName,
+  isSubscriptionActive,
+  SUBSCRIPTION_STATUS_LABELS,
+  UsageCounts,
+} from '../config/plans';
 import { ROLE_LABELS_I18N, UI_COPY } from '../utils/i18n';
 import { formatCurrency, formatNumber } from '../utils/format';
 import {
@@ -96,7 +108,7 @@ interface ConfiguracoesViewProps {
   onUpdateProjectAuthAccount: (
     role: 'construtor' | 'cliente' | 'visitante',
     patch: Partial<AuthAccount>
-  ) => void;
+  ) => { ok: boolean } | void;
   onUpdateProjectRoleProfile: (
     role: 'construtor' | 'cliente' | 'visitante',
     patch: Partial<UserProfile>
@@ -117,6 +129,19 @@ interface ConfiguracoesViewProps {
   onResetPermissions: () => void;
   onUpdatePushPrefs: (patch: Partial<PushPreferences>) => void;
   onTestPush: (title: string, body: string) => void;
+  subscription?: SubscriptionState;
+  usageCounts?: UsageCounts;
+  teamMembers?: TeamMemberInvite[];
+  visitorPortalLocked?: boolean;
+  onRequestVisitorUpgrade?: () => void;
+  onOpenPricing?: () => void;
+  onAddTeamMemberInvite?: (input: {
+    nome: string;
+    emailOrUsername: string;
+    role: TeamInviteRole;
+  }) => { ok: boolean; error?: string };
+  onToggleTeamMemberActive?: (id: string) => { ok: boolean } | void;
+  onRemoveTeamMemberInvite?: (id: string) => void;
 }
 
 const LANGUAGE_OPTIONS: { id: AppLanguage; label: string; native: string }[] = [
@@ -248,6 +273,15 @@ export const ConfiguracoesView: React.FC<ConfiguracoesViewProps> = ({
   onResetPermissions,
   onUpdatePushPrefs,
   onTestPush,
+  subscription,
+  usageCounts,
+  teamMembers = [],
+  visitorPortalLocked = false,
+  onRequestVisitorUpgrade,
+  onOpenPricing,
+  onAddTeamMemberInvite,
+  onToggleTeamMemberActive,
+  onRemoveTeamMemberInvite,
 }) => {
   const driveUpload = useDrivePhotoUpload(project);
   const lang = appSettings.language;
@@ -257,6 +291,11 @@ export const ConfiguracoesView: React.FC<ConfiguracoesViewProps> = ({
   const archivedProjects = projects.filter((p) => p.arquivada);
   const isGestor = loggedInRole === 'gestor';
   const canEditProjectSummary = isGestor || loggedInRole === 'construtor';
+  const [inviteNome, setInviteNome] = useState('');
+  const [inviteIdent, setInviteIdent] = useState('');
+  const [inviteRole, setInviteRole] = useState<TeamInviteRole>('construtor');
+  const [inviteError, setInviteError] = useState<string | null>(null);
+  const [inviteSaved, setInviteSaved] = useState(false);
 
   // Supabase cloud setup & manual sync controls (hidden behind creator password)
   const [devUnlocked, setDevUnlocked] = useState(false);
@@ -583,18 +622,31 @@ export const ConfiguracoesView: React.FC<ConfiguracoesViewProps> = ({
     });
 
     const cPass = cPasswordDraft.trim();
-    onUpdateProjectAuthAccount('construtor', {
+    const cResult = onUpdateProjectAuthAccount('construtor', {
       username: cUsernameDraft.trim() || 'construtor',
       ...(cPass ? { password: cPass } : {}),
       ativo: cAtivoDraft,
     });
+    if (cResult && cResult.ok === false) {
+      setCAtivoDraft(project.projectAccounts.construtor.ativo);
+    }
 
     const clPass = clPasswordDraft.trim();
-    onUpdateProjectAuthAccount('cliente', {
+    const clResult = onUpdateProjectAuthAccount('cliente', {
       username: clUsernameDraft.trim() || 'cliente',
       ...(clPass ? { password: clPass } : {}),
       ativo: clAtivoDraft,
     });
+    if (clResult && clResult.ok === false) {
+      setClAtivoDraft(project.projectAccounts.cliente.ativo);
+    }
+
+    if (
+      (cResult && cResult.ok === false) ||
+      (clResult && clResult.ok === false)
+    ) {
+      return;
+    }
 
     setAccessesSaved(true);
     setTimeout(() => setAccessesSaved(false), 2500);
@@ -602,13 +654,21 @@ export const ConfiguracoesView: React.FC<ConfiguracoesViewProps> = ({
 
   const handleSaveVisitorConfig = (e: React.FormEvent) => {
     e.preventDefault();
-    onUpdateProjectAuthAccount('visitante', {
+    if (visitorPortalLocked) {
+      onRequestVisitorUpgrade?.();
+      return;
+    }
+    const vResult = onUpdateProjectAuthAccount('visitante', {
       username: vUsername.trim() || 'visitante',
       password: vPassword.trim() || '123',
       ativo: vAtivo,
       expiraEm: vExpiraEm,
       observacoes: vObs.trim(),
     });
+    if (vResult && vResult.ok === false) {
+      setVAtivo(project.projectAccounts.visitante.ativo);
+      return;
+    }
     onUpdateProjectRoleProfile('visitante', {
       nome: vDisplayName.trim() || 'Visitante',
     });
@@ -799,6 +859,16 @@ export const ConfiguracoesView: React.FC<ConfiguracoesViewProps> = ({
             <p className="text-xs text-slate-500">{copy.settingsSubtitle}</p>
           </div>
           <div className="flex flex-wrap items-center gap-2 shrink-0">
+            {isGestor && onOpenPricing && (
+              <button
+                type="button"
+                onClick={onOpenPricing}
+                className="inline-flex items-center gap-1.5 rounded-lg border border-blue-200 bg-blue-50 px-3.5 py-2 text-xs font-semibold text-blue-800 hover:bg-blue-100 whitespace-nowrap shrink-0"
+              >
+                <Crown className="h-3.5 w-3.5" />
+                Planos & Limites
+              </button>
+            )}
             {isGestor && (
               <button
                 type="button"
@@ -1132,6 +1202,206 @@ export const ConfiguracoesView: React.FC<ConfiguracoesViewProps> = ({
                 </button>
               </div>
             </form>
+          )}
+        </section>
+      )}
+
+      {/* Plano, Assinatura, Limites & Convites de Equipe — Oculto na Área do Programador */}
+      {devUnlocked && isGestor && subscription && usageCounts && (
+        <section
+          id="sec-cfg-plano"
+          className="rounded-xl border border-slate-200 bg-white p-6 space-y-5 scroll-mt-20"
+        >
+          <div className="flex flex-col gap-3 border-b border-slate-100 pb-4 sm:flex-row sm:items-center sm:justify-between">
+            <div className="flex items-start gap-2.5">
+              <Crown className="mt-0.5 h-5 w-5 text-blue-700 shrink-0" />
+              <div>
+                <h2 className="text-sm font-semibold text-slate-900">
+                  Plano Atual: {getPlanDisplayName(subscription.planTier)}
+                </h2>
+                <p className="text-xs text-slate-500">
+                  Status:{' '}
+                  <strong
+                    className={
+                      isSubscriptionActive(subscription) ? 'text-emerald-700' : 'text-red-600'
+                    }
+                  >
+                    {SUBSCRIPTION_STATUS_LABELS[subscription.subscriptionStatus]}
+                  </strong>{' '}
+                  · Gerencie limites de obras e convites da sua equipe. Seus dados nunca são
+                  apagados em caso de atraso ou cancelamento.
+                </p>
+              </div>
+            </div>
+
+            {onOpenPricing && (
+              <button
+                type="button"
+                onClick={onOpenPricing}
+                className="inline-flex items-center justify-center gap-1.5 rounded-lg bg-slate-900 px-3.5 py-2 text-xs font-semibold text-white hover:bg-slate-800 whitespace-nowrap shrink-0"
+              >
+                <Crown className="h-3.5 w-3.5" />
+                Gerenciar Plano
+              </button>
+            )}
+          </div>
+
+          <div className="grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-6">
+            <div className="rounded-lg border border-slate-200 bg-slate-50 px-3 py-2.5">
+              <p className="text-[11px] font-medium text-slate-500">Obras Ativas</p>
+              <p className="mt-0.5 font-mono text-sm font-bold tabular-nums text-slate-900">
+                {usageCounts.activeProjects}/{subscription.maxActiveProjects}
+              </p>
+            </div>
+            <div className="rounded-lg border border-slate-200 bg-slate-50 px-3 py-2.5">
+              <p className="text-[11px] font-medium text-slate-500">Obras Arquivadas</p>
+              <p className="mt-0.5 font-mono text-sm font-bold tabular-nums text-slate-900">
+                {usageCounts.archivedProjects}/{subscription.maxArchivedProjects}
+              </p>
+            </div>
+            <div className="rounded-lg border border-slate-200 bg-slate-50 px-3 py-2.5">
+              <p className="text-[11px] font-medium text-slate-500">Gestores</p>
+              <p className="mt-0.5 font-mono text-sm font-bold tabular-nums text-slate-900">
+                {usageCounts.managers}/{subscription.maxManagers}
+              </p>
+            </div>
+            <div className="rounded-lg border border-slate-200 bg-slate-50 px-3 py-2.5">
+              <p className="text-[11px] font-medium text-slate-500">Construtores</p>
+              <p className="mt-0.5 font-mono text-sm font-bold tabular-nums text-slate-900">
+                {usageCounts.builders}/{subscription.maxBuilders}
+              </p>
+            </div>
+            <div className="rounded-lg border border-slate-200 bg-slate-50 px-3 py-2.5">
+              <p className="text-[11px] font-medium text-slate-500">Clientes</p>
+              <p className="mt-0.5 font-mono text-sm font-bold tabular-nums text-slate-900">
+                {usageCounts.clients}/{subscription.maxClients}
+              </p>
+            </div>
+            <div className="rounded-lg border border-slate-200 bg-slate-50 px-3 py-2.5">
+              <p className="text-[11px] font-medium text-slate-500">Visitantes</p>
+              <p className="mt-0.5 font-mono text-sm font-bold tabular-nums text-slate-900">
+                {usageCounts.visitors}/{subscription.maxVisitors ?? 1}
+              </p>
+            </div>
+          </div>
+
+          {onAddTeamMemberInvite && (
+            <div className="border-t border-slate-100 pt-4 space-y-3">
+              <div className="flex items-center gap-2">
+                <Users className="h-4 w-4 text-slate-600" />
+                <h3 className="text-xs font-semibold text-slate-900">
+                  Convites de Equipe & Clientes (Controle por Plano)
+                </h3>
+              </div>
+
+              <form
+                onSubmit={(e) => {
+                  e.preventDefault();
+                  setInviteError(null);
+                  const res = onAddTeamMemberInvite({
+                    nome: inviteNome,
+                    emailOrUsername: inviteIdent,
+                    role: inviteRole,
+                  });
+                  if (!res.ok) {
+                    setInviteError(res.error ?? 'Limite do plano atingido.');
+                    return;
+                  }
+                  setInviteNome('');
+                  setInviteIdent('');
+                  setInviteSaved(true);
+                  setTimeout(() => setInviteSaved(false), 2500);
+                }}
+                className="grid grid-cols-1 gap-2.5 sm:grid-cols-12"
+              >
+                <input
+                  type="text"
+                  value={inviteNome}
+                  onChange={(e) => setInviteNome(e.target.value)}
+                  placeholder="Nome completo"
+                  className="sm:col-span-4 rounded-lg border border-slate-200 px-3 py-2 text-xs focus:border-blue-600 focus:outline-none"
+                />
+                <input
+                  type="text"
+                  value={inviteIdent}
+                  onChange={(e) => setInviteIdent(e.target.value)}
+                  placeholder="E-mail ou usuário"
+                  className="sm:col-span-4 rounded-lg border border-slate-200 px-3 py-2 text-xs focus:border-blue-600 focus:outline-none"
+                />
+                <select
+                  value={inviteRole}
+                  onChange={(e) => setInviteRole(e.target.value as TeamInviteRole)}
+                  className="sm:col-span-2 rounded-lg border border-slate-200 bg-white px-2.5 py-2 text-xs focus:border-blue-600 focus:outline-none"
+                >
+                  <option value="gestor">Gestor</option>
+                  <option value="construtor">Construtor</option>
+                  <option value="cliente">Cliente</option>
+                  <option value="visitante">Visitante</option>
+                </select>
+                <button
+                  type="submit"
+                  className="sm:col-span-2 inline-flex items-center justify-center gap-1.5 rounded-lg bg-blue-700 px-3 py-2 text-xs font-semibold text-white hover:bg-blue-800 whitespace-nowrap"
+                >
+                  <UserPlus className="h-3.5 w-3.5" />
+                  Convidar
+                </button>
+              </form>
+
+              {inviteError && (
+                <p className="text-xs font-medium text-amber-700">{inviteError}</p>
+              )}
+              {inviteSaved && (
+                <p className="inline-flex items-center gap-1 text-xs font-medium text-emerald-700">
+                  <Check className="h-3.5 w-3.5" /> Membro adicionado dentro da cota do plano.
+                </p>
+              )}
+
+              {teamMembers.length > 0 && (
+                <div className="divide-y divide-slate-100 rounded-lg border border-slate-200">
+                  {teamMembers.map((member) => (
+                    <div
+                      key={member.id}
+                      className="flex flex-wrap items-center justify-between gap-2 px-3 py-2 text-xs"
+                    >
+                      <div className="min-w-0">
+                        <p className="font-semibold text-slate-900 truncate">{member.nome}</p>
+                        <p className="text-[11px] text-slate-500 truncate">
+                          {member.emailOrUsername} ·{' '}
+                          {member.role === 'gestor'
+                            ? 'Gestor'
+                            : member.role === 'construtor'
+                              ? 'Construtor'
+                              : member.role === 'visitante'
+                                ? 'Visitante'
+                                : 'Cliente'}
+                        </p>
+                      </div>
+                      <div className="flex items-center gap-2">
+                        <button
+                          type="button"
+                          onClick={() => onToggleTeamMemberActive?.(member.id)}
+                          className={`rounded-md border px-2.5 py-1 text-[11px] font-semibold whitespace-nowrap ${
+                            member.ativo
+                              ? 'border-emerald-200 bg-emerald-50 text-emerald-800 hover:bg-emerald-100'
+                              : 'border-slate-200 bg-slate-100 text-slate-600 hover:bg-slate-200'
+                          }`}
+                        >
+                          {member.ativo ? 'Ativo' : 'Inativo'}
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => onRemoveTeamMemberInvite?.(member.id)}
+                          className="rounded-md border border-red-200 bg-white p-1.5 text-red-600 hover:bg-red-50"
+                          title="Remover convite"
+                        >
+                          <Trash2 className="h-3.5 w-3.5" />
+                        </button>
+                      </div>
+                    </div>
+                  ))}
+                </div>
+              )}
+            </div>
           )}
         </section>
       )}
@@ -2150,19 +2420,31 @@ export const ConfiguracoesView: React.FC<ConfiguracoesViewProps> = ({
               </div>
             </div>
 
-            <label className="inline-flex items-center gap-2 rounded-lg border border-slate-200 bg-slate-50 px-3 py-1.5 text-xs font-semibold text-slate-800 cursor-pointer shrink-0">
-              <input
-                type="checkbox"
-                checked={vAtivo}
-                onChange={(e) => {
-                  const next = e.target.checked;
-                  setVAtivo(next);
-                  onUpdateProjectAuthAccount('visitante', { ativo: next });
-                }}
-                className="h-4 w-4 rounded border-slate-300 text-blue-700 focus:ring-blue-600"
-              />
-              {vAtivo ? 'Portal Visitante Habilitado' : 'Portal Visitante Desabilitado'}
-            </label>
+            {visitorPortalLocked ? (
+              <button
+                type="button"
+                onClick={() => onRequestVisitorUpgrade?.()}
+                className="inline-flex items-center gap-1.5 rounded-lg border border-amber-300 bg-amber-50 px-3 py-1.5 text-xs font-semibold text-amber-900 hover:bg-amber-100 whitespace-nowrap shrink-0"
+              >
+                <Lock className="h-3.5 w-3.5 text-amber-600" />
+                Liberar no Plano Prata
+              </button>
+            ) : (
+              <label className="inline-flex items-center gap-2 rounded-lg border border-slate-200 bg-slate-50 px-3 py-1.5 text-xs font-semibold text-slate-800 cursor-pointer shrink-0">
+                <input
+                  type="checkbox"
+                  checked={vAtivo}
+                  onChange={(e) => {
+                    const next = e.target.checked;
+                    const res = onUpdateProjectAuthAccount('visitante', { ativo: next });
+                    if (res && res.ok === false) return;
+                    setVAtivo(next);
+                  }}
+                  className="h-4 w-4 rounded border-slate-300 text-blue-700 focus:ring-blue-600"
+                />
+                {vAtivo ? 'Portal Visitante Habilitado' : 'Portal Visitante Desabilitado'}
+              </label>
+            )}
           </div>
 
           <form onSubmit={handleSaveVisitorConfig} className="space-y-4">
@@ -2280,10 +2562,16 @@ export const ConfiguracoesView: React.FC<ConfiguracoesViewProps> = ({
               </div>
 
               <button
-                type="submit"
-                className="rounded-lg bg-blue-700 px-4 py-2 text-xs font-semibold text-white hover:bg-blue-800 whitespace-nowrap"
+                type={visitorPortalLocked ? 'button' : 'submit'}
+                onClick={visitorPortalLocked ? () => onRequestVisitorUpgrade?.() : undefined}
+                className={`inline-flex items-center gap-1.5 rounded-lg px-4 py-2 text-xs font-semibold whitespace-nowrap ${
+                  visitorPortalLocked
+                    ? 'border border-amber-300 bg-amber-50 text-amber-900 hover:bg-amber-100'
+                    : 'bg-blue-700 text-white hover:bg-blue-800'
+                }`}
               >
-                Salvar Login do Visitante
+                {visitorPortalLocked && <Lock className="h-3.5 w-3.5 text-amber-600" />}
+                {visitorPortalLocked ? 'Liberar no Plano Prata' : 'Salvar Login do Visitante'}
               </button>
             </div>
           </form>

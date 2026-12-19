@@ -13,6 +13,7 @@ import {
   Edit3,
   FileSignature,
   Images,
+  Lock,
   Maximize2,
   MessageCircle,
   Minimize2,
@@ -91,6 +92,8 @@ interface DashboardViewProps {
   onSaveHorizontalAd?: (next: AdSlotConfig) => void;
   horizontalAd2?: AdSlotConfig;
   onSaveHorizontalAd2?: (next: AdSlotConfig) => void;
+  signatureLocked?: boolean;
+  onRequestSignatureUpgrade?: () => void;
 }
 
 function niceCurrencyMax(rawMax: number): number {
@@ -146,6 +149,8 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
   onSaveHorizontalAd,
   horizontalAd2,
   onSaveHorizontalAd2,
+  signatureLocked = false,
+  onRequestSignatureUpgrade,
 }) => {
   const driveUpload = useDrivePhotoUpload(project);
   const [hubMode, setHubMode] = useState<DashboardHubMode>('geral');
@@ -2635,10 +2640,24 @@ Atualizado em ${formatDateBR(new Date().toISOString())}`;
               </button>
               <button
                 type="button"
-                onClick={() => onNavigate('assinaturas')}
-                className="flex items-center gap-2.5 rounded-xl border border-slate-200 bg-slate-50/70 px-3.5 py-3 text-xs font-semibold text-slate-900 hover:bg-white hover:border-blue-600 hover:shadow-xs transition-all"
+                onClick={() => {
+                  if (signatureLocked) {
+                    onRequestSignatureUpgrade?.();
+                    return;
+                  }
+                  onNavigate('assinaturas');
+                }}
+                className={`flex items-center gap-2.5 rounded-xl border px-3.5 py-3 text-xs font-semibold transition-all ${
+                  signatureLocked
+                    ? 'border-amber-200 bg-amber-50/70 text-amber-900 hover:bg-amber-100'
+                    : 'border-slate-200 bg-slate-50/70 text-slate-900 hover:bg-white hover:border-blue-600 hover:shadow-xs'
+                }`}
               >
-                <FileSignature className="h-4 w-4 text-blue-700 shrink-0" />
+                {signatureLocked ? (
+                  <Lock className="h-4 w-4 text-amber-600 shrink-0" />
+                ) : (
+                  <FileSignature className="h-4 w-4 text-blue-700 shrink-0" />
+                )}
                 <span className="truncate">Assinatura Digital</span>
               </button>
               <button

@@ -9,10 +9,12 @@ import {
   Check,
   ChevronRight,
   ClipboardList,
+  CreditCard,
   FileSpreadsheet,
   Headphones,
   LayoutDashboard,
   ListTree,
+  Lock,
   LogOut,
   Menu,
   MessageCircle,
@@ -54,6 +56,10 @@ import { SuporteModal } from './components/SuporteModal';
 import { OfflineBanner, PWAInstallButton } from './components/PWAInstallBanner';
 import { PropagandaSlot } from './components/PropagandaSlot';
 import { DriveImage } from './components/DriveImage';
+import { SubscriptionGuard } from './components/SubscriptionGuard';
+import { PricingPage } from './components/PricingPage';
+import { UpgradeModal } from './components/UpgradeModal';
+import { checkCanCreateOrActivateProject, PaidPlanTier } from './config/plans';
 import { ensureDriveAuthListener } from './lib/googleDrive';
 import { formatDateBR, formatNumber, todayISO } from './utils/format';
 import { NAV_LABELS, ROLE_LABELS_I18N, UI_COPY } from './utils/i18n';
@@ -76,6 +82,7 @@ const NAV_ITEM_DEFS: NavItemDef[] = [
   { id: 'estoque', icon: Package, permission: 'gerenciarEstoque' },
   { id: 'perdas', icon: BarChart3, permission: 'registrarPerdas' },
   { id: 'classificados', icon: Tag, permission: 'verDashboard' },
+  { id: 'planos', icon: CreditCard, permission: 'verDashboard' },
   { id: 'configuracoes', icon: Settings, permission: 'verDashboard' },
 ];
 
@@ -94,6 +101,7 @@ export function App() {
   const [galleryOpen, setGalleryOpen] = useState(false);
   const [bugModalOpen, setBugModalOpen] = useState(false);
   const [suporteOpen, setSuporteOpen] = useState(false);
+  const [highlightedPlan, setHighlightedPlan] = useState<PaidPlanTier | null>(null);
 
   const lang = store.appSettings.language;
   const copy = UI_COPY[lang];
@@ -161,7 +169,7 @@ export function App() {
     }
 
     return navItems.filter((item) => {
-      if (item.id === 'visitante_portal') {
+      if (item.id === 'visitante_portal' || item.id === 'planos') {
         return false;
       }
       if (item.id === 'diario') {
@@ -178,7 +186,9 @@ export function App() {
   }, [navItems, store]);
 
   const currentTabItem =
-    visibleNavItems.find((i) => i.id === activeTab) ?? visibleNavItems[0] ?? navItems[0];
+    activeTab === 'planos'
+      ? navItems.find((i) => i.id === 'planos') ?? visibleNavItems[0] ?? navItems[0]
+      : visibleNavItems.find((i) => i.id === activeTab) ?? visibleNavItems[0] ?? navItems[0];
 
   const topicGroups = useMemo(
     () =>
@@ -225,6 +235,26 @@ export function App() {
   };
 
   const handleNavigate = (tab: TabId, options?: { fromDrawer?: boolean }) => {
+    if (tab === 'classificados' && !store.hasFeature('classificados')) {
+      store.openFeatureUpgradeModal('classificados');
+      setMobileMenuOpen(false);
+      return;
+    }
+    if (tab === 'assinaturas' && !store.hasFeature('assinatura_digital')) {
+      store.openFeatureUpgradeModal('assinatura_digital');
+      setMobileMenuOpen(false);
+      return;
+    }
+    if (
+      tab === 'visitante_portal' &&
+      store.activeRole !== 'visitante' &&
+      !store.hasFeature('visitante_portal')
+    ) {
+      store.openFeatureUpgradeModal('visitante_portal');
+      setMobileMenuOpen(false);
+      return;
+    }
+
     const isHubModule = tab === 'financeiro' || tab === 'viabilidade' || tab === 'resumo';
     const targetTab: TabId = isHubModule
       ? 'dashboard'
@@ -384,6 +414,8 @@ export function App() {
             onSaveHorizontalAd2={(propagandaHorizontal2) =>
               store.updateAppSettings({ propagandaHorizontal2 })
             }
+            signatureLocked={!store.hasFeature('assinatura_digital')}
+            onRequestSignatureUpgrade={() => store.openFeatureUpgradeModal('assinatura_digital')}
           />
         );
       case 'cronograma':
@@ -428,7 +460,13 @@ export function App() {
               store.updateProjectDetails({ apenasGestorEditaDiario: enabled })
             }
             onOpenWhatsApp={(msg) => openWhatsApp(msg)}
+            signatureLocked={!store.hasFeature('assinatura_digital')}
+            onRequestSignatureUpgrade={() => store.openFeatureUpgradeModal('assinatura_digital')}
             onRequestSignature={(doc) => {
+              if (!store.hasFeature('assinatura_digital')) {
+                store.openFeatureUpgradeModal('assinatura_digital');
+                return;
+              }
               store.addAssinaturaDoc(doc);
               handleNavigate('assinaturas');
             }}
@@ -466,6 +504,8 @@ export function App() {
             onAddFornecedor={store.addFornecedor}
             onDeleteFornecedor={store.deleteFornecedor}
             onOpenWhatsApp={(msg, phone, label) => openWhatsApp(msg, phone, label)}
+            visitorPortalLocked={!store.hasFeature('visitante_portal')}
+            onRequestVisitorUpgrade={() => store.openFeatureUpgradeModal('visitante_portal')}
           />
         );
       case 'orcamentos':
@@ -487,6 +527,8 @@ export function App() {
             onSignDoc={store.signDocumento}
             onDeleteSignatureDoc={store.deleteAssinaturaDoc}
             onOpenWhatsApp={(msg, phone, label) => openWhatsApp(msg, phone, label)}
+            signatureLocked={!store.hasFeature('assinatura_digital')}
+            onRequestSignatureUpgrade={() => store.openFeatureUpgradeModal('assinatura_digital')}
           />
         );
       case 'estoque':
@@ -551,6 +593,23 @@ export function App() {
               }, 80);
             }}
             onOpenWhatsApp={(msg, phone, label) => openWhatsApp(msg, phone, label)}
+            visitorPortalLocked={!store.hasFeature('visitante_portal')}
+            onRequestVisitorUpgrade={() => store.openFeatureUpgradeModal('visitante_portal')}
+          />
+        );
+      case 'planos':
+        return (
+          <PricingPage
+            subscription={store.subscription}
+            usage={store.usageCounts}
+            highlightedTier={highlightedPlan}
+            customerEmail={store.gestorProfile.email}
+            onBack={() => handleNavigate('configuracoes')}
+            onActivatePlan={(tier, options) => {
+              store.activatePlanTier(tier, options);
+              setHighlightedPlan(null);
+            }}
+            onSimulateStatus={store.updateSubscriptionStatus}
           />
         );
       case 'configuracoes':
@@ -593,6 +652,18 @@ export function App() {
             onResetPermissions={store.resetPermissions}
             onUpdatePushPrefs={store.updatePushPreferences}
             onTestPush={store.triggerBrowserPush}
+            subscription={store.subscription}
+            usageCounts={store.usageCounts}
+            teamMembers={store.teamMembers}
+            visitorPortalLocked={!store.hasFeature('visitante_portal')}
+            onRequestVisitorUpgrade={() => store.openFeatureUpgradeModal('visitante_portal')}
+            onOpenPricing={() => {
+              setHighlightedPlan(null);
+              handleNavigate('planos');
+            }}
+            onAddTeamMemberInvite={store.addTeamMemberInvite}
+            onToggleTeamMemberActive={store.toggleTeamMemberActive}
+            onRemoveTeamMemberInvite={store.removeTeamMemberInvite}
           />
         );
     }
@@ -781,6 +852,15 @@ export function App() {
                     type="button"
                     onClick={() => {
                       setMobileMenuOpen(false);
+                      const gate = checkCanCreateOrActivateProject(
+                        store.subscription,
+                        store.allProjects,
+                        'create'
+                      );
+                      if (!gate.allowed) {
+                        store.openUpgradeModal(gate.upgrade);
+                        return;
+                      }
                       setProjectModal({ open: true, mode: 'create' });
                     }}
                     className="inline-flex w-full items-center justify-center gap-1.5 rounded-lg border border-slate-700 bg-slate-800/90 px-2.5 py-1.5 text-[11px] font-semibold text-white hover:bg-slate-700 transition-colors"
@@ -807,12 +887,14 @@ export function App() {
             {visibleNavItems.map((item) => {
               const Icon = item.icon;
               const active = currentTabItem.id === item.id;
+              const isLocked =
+                item.id === 'classificados' && !store.hasFeature('classificados');
               return (
                 <button
                   key={item.id}
                   type="button"
                   onClick={() => handleNavigate(item.id, { fromDrawer: inDrawer })}
-                  title={item.label}
+                  title={isLocked ? `${item.label} (Bloqueado no plano atual)` : item.label}
                   className={`group flex w-full items-center ${
                     compact
                       ? 'justify-center p-2.5'
@@ -820,26 +902,35 @@ export function App() {
                   } rounded-xl font-medium transition-all duration-150 whitespace-nowrap ${
                     active
                       ? 'bg-blue-700 text-white font-semibold shadow-sm'
-                      : 'text-slate-200 hover:bg-slate-800/85 hover:text-white'
+                      : isLocked
+                        ? 'text-slate-400 hover:bg-slate-800/70 hover:text-amber-200'
+                        : 'text-slate-200 hover:bg-slate-800/85 hover:text-white'
                   }`}
                 >
                   <span className="flex items-center gap-2.5 min-w-0">
                     <Icon
                       className={`h-4 w-4 shrink-0 transition-transform duration-150 ${
-                        active ? 'text-white' : 'text-slate-300 group-hover:text-white'
+                        active
+                          ? 'text-white'
+                          : isLocked
+                            ? 'text-amber-400/90'
+                            : 'text-slate-300 group-hover:text-white'
                       }`}
                     />
                     {!compact && <span className="truncate">{item.label}</span>}
                   </span>
-                  {!compact && (
-                    <ChevronRight
-                      className={`h-3.5 w-3.5 shrink-0 transition-transform duration-150 ${
-                        active
-                          ? 'text-white translate-x-0.5'
-                          : 'text-slate-400 opacity-60 group-hover:opacity-100'
-                      }`}
-                    />
-                  )}
+                  {!compact &&
+                    (isLocked ? (
+                      <Lock className="h-3.5 w-3.5 shrink-0 text-amber-400" />
+                    ) : (
+                      <ChevronRight
+                        className={`h-3.5 w-3.5 shrink-0 transition-transform duration-150 ${
+                          active
+                            ? 'text-white translate-x-0.5'
+                            : 'text-slate-400 opacity-60 group-hover:opacity-100'
+                        }`}
+                      />
+                    ))}
                 </button>
               );
             })}
@@ -1099,18 +1190,33 @@ export function App() {
     flatTopics.length > 1;
 
   return (
-    <div
-      data-theme={store.appSettings.themeMode}
-      data-accent={store.appSettings.accentColor}
-      data-font={store.appSettings.fontFamily}
-      data-layout={resolvedLayout}
-      data-device={effectiveDevice}
-      data-orientation={deviceProfile.orientation}
-      data-res-tier={mobilePreview ? 'mobile_standard' : deviceProfile.resolutionTier}
-      className={`maisobra-shell min-h-dvh bg-[#eef2f7] text-slate-900 ${
-        mobilePreview ? 'flex items-center justify-center bg-slate-300 p-4' : ''
-      }`}
+    <SubscriptionGuard
+      subscription={store.subscription}
+      projects={store.allProjects}
+      usage={store.usageCounts}
+      currentRole={store.loggedInRole ?? store.activeRole}
+      customerEmail={store.gestorProfile.email}
+      onReactivatePlan={(tier, options) => {
+        store.activatePlanTier(tier, options);
+      }}
+      onOpenPricing={() => {
+        setHighlightedPlan(null);
+        handleNavigate('planos');
+      }}
+      onLogout={store.logout}
     >
+      <div
+        data-theme={store.appSettings.themeMode}
+        data-accent={store.appSettings.accentColor}
+        data-font={store.appSettings.fontFamily}
+        data-layout={resolvedLayout}
+        data-device={effectiveDevice}
+        data-orientation={deviceProfile.orientation}
+        data-res-tier={mobilePreview ? 'mobile_standard' : deviceProfile.resolutionTier}
+        className={`maisobra-shell min-h-dvh bg-[#eef2f7] text-slate-900 ${
+          mobilePreview ? 'flex items-center justify-center bg-slate-300 p-4' : ''
+        }`}
+      >
       <div
         className={
           mobilePreview
@@ -1383,6 +1489,8 @@ export function App() {
                 {visibleNavItems.map((item) => {
                   const Icon = item.icon;
                   const active = currentTabItem.id === item.id;
+                  const isLocked =
+                    item.id === 'classificados' && !store.hasFeature('classificados');
                   return (
                     <button
                       key={item.id}
@@ -1391,11 +1499,14 @@ export function App() {
                       className={`inline-flex items-center gap-1.5 rounded-lg px-3 py-1.5 text-xs font-semibold transition-colors whitespace-nowrap shrink-0 ${
                         active
                           ? 'bg-blue-700 text-white shadow-xs'
-                          : 'text-slate-200 hover:bg-slate-800 hover:text-white'
+                          : isLocked
+                            ? 'text-slate-400 hover:bg-slate-800 hover:text-amber-200'
+                            : 'text-slate-200 hover:bg-slate-800 hover:text-white'
                       }`}
                     >
                       <Icon className="h-3.5 w-3.5 shrink-0" />
                       <span>{item.shortLabel}</span>
+                      {isLocked && <Lock className="h-3 w-3 text-amber-400 shrink-0" />}
                     </button>
                   );
                 })}
@@ -1524,6 +1635,8 @@ export function App() {
               {visibleNavItems.slice(0, 4).map((item) => {
                 const Icon = item.icon;
                 const active = currentTabItem.id === item.id;
+                const isLocked =
+                  item.id === 'classificados' && !store.hasFeature('classificados');
                 const isLandscapeCompact =
                   !mobilePreview &&
                   deviceProfile.orientation === 'landscape' &&
@@ -1533,18 +1646,23 @@ export function App() {
                     key={item.id}
                     type="button"
                     onClick={() => handleNavigate(item.id)}
-                    className={`flex min-w-0 flex-1 items-center justify-center rounded-xl transition-colors ${
+                    className={`relative flex min-w-0 flex-1 items-center justify-center rounded-xl transition-colors ${
                       isLandscapeCompact
                         ? 'min-h-[38px] flex-row gap-1.5 px-1.5 text-[11px]'
                         : 'min-h-[44px] min-[360px]:min-h-[48px] flex-col gap-0.5 px-0.5 min-[360px]:px-1 text-[10px]'
                     } ${
                       active
                         ? 'bg-blue-700 text-white font-bold shadow-xs'
-                        : 'font-medium text-slate-300 hover:bg-slate-800/80 hover:text-white'
+                        : isLocked
+                          ? 'font-medium text-slate-400 hover:bg-slate-800/80 hover:text-amber-200'
+                          : 'font-medium text-slate-300 hover:bg-slate-800/80 hover:text-white'
                     }`}
                   >
                     <Icon className="h-3.5 w-3.5 min-[360px]:h-4 min-[360px]:w-4 shrink-0" />
                     <span className="truncate max-w-full">{item.shortLabel}</span>
+                    {isLocked && (
+                      <Lock className="absolute right-1.5 top-1 h-2.5 w-2.5 text-amber-400" />
+                    )}
                   </button>
                 );
               })}
@@ -1663,7 +1781,20 @@ export function App() {
           }, 80);
         }}
       />
-    </div>
+
+      <UpgradeModal
+        prompt={store.upgradePrompt}
+        currentTier={store.subscription.planTier}
+        onClose={store.closeUpgradeModal}
+        onGoToPricing={(recommendedPlan) => {
+          store.closeUpgradeModal();
+          setHighlightedPlan(recommendedPlan);
+          handleNavigate('planos');
+        }}
+        onActivateSandboxPlan={store.activatePlanTier}
+      />
+      </div>
+    </SubscriptionGuard>
   );
 }
 

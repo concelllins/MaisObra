@@ -25,17 +25,40 @@ import {
   OfflineChatMensagemItem,
   PerdaRetrabalho,
   PermissionKey,
+  PlanTier,
   ProjectAccounts,
   ProjectProfiles,
   PushPreferences,
   RolePermissions,
+  SubscriptionFeatureKey,
+  SubscriptionState,
+  SubscriptionStatus,
   SuporteMensagemItem,
+  TeamInviteRole,
+  TeamMemberInvite,
   UserProfile,
   UserRole,
   ViabilidadeConfig,
   VisitanteEmpresaCadastro,
   VisitanteEnvioItem,
 } from '../types';
+import {
+  addDaysISO,
+  buildSubscriptionFromTier,
+  checkCanAddUserRole,
+  checkCanArchiveProject,
+  checkCanCreateOrActivateProject,
+  computeUsageCounts,
+  createDefaultSubscription,
+  getMinimumPlanForFeature,
+  getPlanDisplayName,
+  hasPlanFeature,
+  isSubscriptionActive,
+  PaidPlanTier,
+  PLAN_CONFIGS,
+  FEATURE_META,
+  UpgradeModalPayload,
+} from '../config/plans';
 import { todayISO } from '../utils/format';
 import { computeProjectFinancialSummary, roundTwo } from '../utils/viability';
 import { configuredSupabaseUrl, isSupabaseConfigured, supabase } from '../lib/supabase';
@@ -223,13 +246,13 @@ export function createDefaultProjectAccounts(suffix = ''): ProjectAccounts {
       role: 'construtor',
       username: `construtor${suffix}`,
       password: '123',
-      ativo: true,
+      ativo: false,
     },
     cliente: {
       role: 'cliente',
       username: `cliente${suffix}`,
       password: '123',
-      ativo: true,
+      ativo: false,
     },
     visitante: {
       role: 'visitante',
@@ -569,6 +592,8 @@ interface PersistedState {
   userProfiles?: Record<UserRole, UserProfile>;
   authAccounts?: Record<UserRole, AuthAccount>;
   appSettings?: AppSettings;
+  subscription?: SubscriptionState;
+  teamMembers?: TeamMemberInvite[];
   pendingSyncObraFields?: Record<string, string[]>;
   pendingSyncWorkspace?: boolean;
 }
@@ -696,6 +721,21 @@ function loadInitialState(): PersistedState {
               role: 'gestor',
             },
             appSettings: { ...DEFAULT_APP_SETTINGS, ...parsed.appSettings },
+            subscription: parsed.subscription
+              ? buildSubscriptionFromTier(parsed.subscription.planTier ?? 'bronze', parsed.subscription.subscriptionStatus ?? 'active', {
+                  ...parsed.subscription,
+                  maxBuilders:
+                    parsed.subscription.planTier === 'bronze'
+                      ? Math.max(1, parsed.subscription.maxBuilders ?? 1)
+                      : (parsed.subscription.maxBuilders ?? 1),
+                  maxClients:
+                    parsed.subscription.planTier === 'bronze'
+                      ? Math.max(1, parsed.subscription.maxClients ?? 1)
+                      : (parsed.subscription.maxClients ?? 1),
+                  maxVisitors: parsed.subscription.maxVisitors ?? 1,
+                })
+              : createDefaultSubscription(),
+            teamMembers: Array.isArray(parsed.teamMembers) ? parsed.teamMembers : [],
             pendingSyncObraFields:
               parsed.pendingSyncObraFields && typeof parsed.pendingSyncObraFields === 'object'
                 ? parsed.pendingSyncObraFields
@@ -725,6 +765,8 @@ function loadInitialState(): PersistedState {
     gestorProfile: DEFAULT_GESTOR_PROFILE,
     gestorAccount: DEFAULT_GESTOR_ACCOUNT,
     appSettings: DEFAULT_APP_SETTINGS,
+    subscription: createDefaultSubscription(),
+    teamMembers: [],
     pendingSyncObraFields: {},
     pendingSyncWorkspace: false,
   };
@@ -870,6 +912,15 @@ function mergeRemoteSnapshot(
       ...(prev.appSettings || {}),
       ...(remote.appSettings || {}),
     },
+    subscription: remote.subscription
+      ? {
+          ...(prev.subscription ?? createDefaultSubscription()),
+          ...remote.subscription,
+        }
+      : prev.subscription ?? createDefaultSubscription(),
+    teamMembers: Array.isArray(remote.teamMembers)
+      ? remote.teamMembers
+      : prev.teamMembers ?? [],
   };
 }
 
@@ -1018,6 +1069,7 @@ export function useObraStore() {
   const [supabaseSyncState, setSupabaseSyncState] = useState<'idle' | 'syncing' | 'synced' | 'error'>('idle');
   const [supabaseLastSyncAt, setSupabaseLastSyncAt] = useState<string | null>(null);
   const [supabaseLastError, setSupabaseLastError] = useState<string | null>(null);
+  const [upgradePrompt, setUpgradePrompt] = useState<UpgradeModalPayload | null>(null);
   const [localMutationSeq, setLocalMutationSeq] = useState<number>(() =>
     state.pendingSyncWorkspace ||
     (state.pendingSyncObraFields && Object.keys(state.pendingSyncObraFields).length > 0)
@@ -1217,6 +1269,7 @@ export function useObraStore() {
                   nome: curr.gestorProfile?.nome || metaName,
                 },
                 appSettings: curr.appSettings ?? DEFAULT_APP_SETTINGS,
+                teamMembers: curr.teamMembers ?? [],
               }
             );
             if (active && claimRes.ok && claimRes.snapshot) {
@@ -1341,6 +1394,7 @@ export function useObraStore() {
             gestorProfile: snapshot.gestorProfile ?? DEFAULT_GESTOR_PROFILE,
             gestorAccount: snapshot.gestorAccount ?? DEFAULT_GESTOR_ACCOUNT,
             appSettings: snapshot.appSettings ?? DEFAULT_APP_SETTINGS,
+            teamMembers: snapshot.teamMembers ?? [],
           });
           if (res.ok) {
             snapshot.projects.forEach((p) => knownRemoteObraIdsRef.current.add(p.id));
@@ -1386,6 +1440,7 @@ export function useObraStore() {
                 readAlertIds: snapshot.readAlertIds,
                 gestorProfile: gProf,
                 appSettings: snapshot.appSettings ?? DEFAULT_APP_SETTINGS,
+                teamMembers: snapshot.teamMembers ?? [],
               }
             );
             if (!claimRes.ok || !claimRes.snapshot) {
@@ -1455,6 +1510,7 @@ export function useObraStore() {
             gestorProfile: snapshot.gestorProfile ?? DEFAULT_GESTOR_PROFILE,
             gestorAccount: snapshot.gestorAccount ?? DEFAULT_GESTOR_ACCOUNT,
             appSettings: snapshot.appSettings ?? DEFAULT_APP_SETTINGS,
+            teamMembers: snapshot.teamMembers ?? [],
           });
           if (!wsRes.ok) {
             setSupabaseSyncState('error');
@@ -1550,6 +1606,7 @@ export function useObraStore() {
             gestorProfile: snapshot.gestorProfile ?? DEFAULT_GESTOR_PROFILE,
             gestorAccount: snapshot.gestorAccount ?? DEFAULT_GESTOR_ACCOUNT,
             appSettings: snapshot.appSettings ?? DEFAULT_APP_SETTINGS,
+            teamMembers: snapshot.teamMembers ?? [],
           }
         );
       }
@@ -1745,9 +1802,69 @@ export function useObraStore() {
     [activeProject.pushPreferences.browserEnabled]
   );
 
+  const subscription: SubscriptionState = useMemo(
+    () => state.subscription ?? createDefaultSubscription(),
+    [state.subscription]
+  );
+
+  const teamMembers: TeamMemberInvite[] = useMemo(
+    () => state.teamMembers ?? [],
+    [state.teamMembers]
+  );
+
+  const subscriptionActive = useMemo(
+    () => isSubscriptionActive(subscription),
+    [subscription]
+  );
+
+  const usageCounts = useMemo(
+    () => computeUsageCounts(state.projects, teamMembers),
+    [state.projects, teamMembers]
+  );
+
+  const hasFeature = useCallback(
+    (feature: SubscriptionFeatureKey) => hasPlanFeature(subscription, feature),
+    [subscription]
+  );
+
+  const openUpgradeModal = useCallback((payload: UpgradeModalPayload) => {
+    setUpgradePrompt(payload);
+  }, []);
+
+  const openFeatureUpgradeModal = useCallback(
+    (feature: SubscriptionFeatureKey) => {
+      const meta = FEATURE_META[feature];
+      const minPlan = getMinimumPlanForFeature(feature);
+      setUpgradePrompt({
+        reason: 'feature_locked',
+        feature,
+        title: `${meta.label} bloqueado no ${getPlanDisplayName(subscription.planTier)}`,
+        description: `${meta.description} Disponível a partir do ${PLAN_CONFIGS[minPlan].name} (${PLAN_CONFIGS[minPlan].priceFormatted}/mês).`,
+        recommendedPlan: minPlan,
+      });
+    },
+    [subscription.planTier]
+  );
+
+  const closeUpgradeModal = useCallback(() => {
+    setUpgradePrompt(null);
+  }, []);
+
   const updateActiveProject = useCallback(
     (updater: (proj: ObraProject) => ObraProject, obraKeys?: string[]) => {
       const curr = stateRef.current;
+      const currSub = curr.subscription ?? createDefaultSubscription();
+      if (!isSubscriptionActive(currSub)) {
+        setUpgradePrompt({
+          reason: 'inactive_subscription',
+          title: 'Assinatura Inativa ou Pendente',
+          description:
+            'Regularize sua assinatura para editar dados da obra. Seus registros e fotos permanecem salvos com segurança.',
+          recommendedPlan: currSub.planTier === 'none' ? 'bronze' : currSub.planTier,
+        });
+        return;
+      }
+
       const targetId =
         curr.loggedInRole && curr.loggedInRole !== 'gestor' && curr.loggedInProjectId
           ? curr.loggedInProjectId
@@ -1786,8 +1903,16 @@ export function useObraStore() {
   );
 
   const createProject = useCallback(
-    (data: Partial<ObraProject>) => {
-      const suffix = String(stateRef.current.projects.length + 1);
+    (data: Partial<ObraProject>): ObraProject | null => {
+      const curr = stateRef.current;
+      const currSub = curr.subscription ?? createDefaultSubscription();
+      const gate = checkCanCreateOrActivateProject(currSub, curr.projects, 'create');
+      if (!gate.allowed) {
+        setUpgradePrompt(gate.upgrade);
+        return null;
+      }
+
+      const suffix = String(curr.projects.length + 1);
       const safeData: Partial<ObraProject> = {
         ...data,
         ...(data.capaUrl !== undefined
@@ -2056,23 +2181,37 @@ export function useObraStore() {
   );
 
   const toggleArchiveProject = useCallback(
-    (id: string) => {
+    (id: string): { ok: boolean } => {
+      const curr = stateRef.current;
+      const currSub = curr.subscription ?? createDefaultSubscription();
+      const target = curr.projects.find((p) => p.id === id);
+      if (!target) return { ok: false };
+
+      const nextArchived = !target.arquivada;
+      const gate = nextArchived
+        ? checkCanArchiveProject(currSub, curr.projects)
+        : checkCanCreateOrActivateProject(currSub, curr.projects, 'unarchive');
+      if (!gate.allowed) {
+        setUpgradePrompt(gate.upgrade);
+        return { ok: false };
+      }
+
       commitLocalState(
         (prev) => {
-          const target = prev.projects.find((p) => p.id === id);
-          if (!target) return prev;
-          const nextArchived = !target.arquivada;
+          const prevTarget = prev.projects.find((p) => p.id === id);
+          if (!prevTarget) return prev;
+          const prevNextArchived = !prevTarget.arquivada;
           const updatedProjects = prev.projects.map((p) =>
             p.id === id
               ? {
                   ...p,
-                  arquivada: nextArchived,
-                  arquivadaEm: nextArchived ? new Date().toISOString() : undefined,
+                  arquivada: prevNextArchived,
+                  arquivadaEm: prevNextArchived ? new Date().toISOString() : undefined,
                 }
               : p
           );
           let nextActiveId = prev.activeProjectId;
-          if (nextArchived && prev.activeProjectId === id) {
+          if (prevNextArchived && prev.activeProjectId === id) {
             const anotherActive = updatedProjects.find((p) => !p.arquivada && p.id !== id);
             if (anotherActive) {
               nextActiveId = anotherActive.id;
@@ -2086,6 +2225,7 @@ export function useObraStore() {
         },
         { obraId: id, obraKeys: ['arquivada', 'arquivadaEm'], workspace: true }
       );
+      return { ok: true };
     },
     [commitLocalState]
   );
@@ -2918,7 +3058,47 @@ export function useObraStore() {
   );
 
   const updateProjectAuthAccount = useCallback(
-    (role: 'construtor' | 'cliente' | 'visitante', patch: Partial<AuthAccount>) => {
+    (role: 'construtor' | 'cliente' | 'visitante', patch: Partial<AuthAccount>): { ok: boolean } => {
+      const curr = stateRef.current;
+      const currSub = curr.subscription ?? createDefaultSubscription();
+      const targetProj = curr.projects.find((p) => p.id === curr.activeProjectId) ?? curr.projects[0];
+      const existingAcc = targetProj?.projectAccounts?.[role];
+      const willBeActive = patch.ativo !== undefined ? patch.ativo : Boolean(existingAcc?.ativo);
+
+      if (willBeActive) {
+        if (role === 'visitante') {
+          if (!hasPlanFeature(currSub, 'visitante_portal')) {
+            openFeatureUpgradeModal('visitante_portal');
+            return { ok: false };
+          }
+          const candidateUsername = patch.username ?? existingAcc?.username;
+          const vGate = checkCanAddUserRole(
+            currSub,
+            curr.projects,
+            curr.teamMembers ?? [],
+            'visitante',
+            candidateUsername
+          );
+          if (!vGate.allowed) {
+            setUpgradePrompt(vGate.upgrade);
+            return { ok: false };
+          }
+        } else {
+          const candidateUsername = patch.username ?? existingAcc?.username;
+          const gate = checkCanAddUserRole(
+            currSub,
+            curr.projects,
+            curr.teamMembers ?? [],
+            role,
+            candidateUsername
+          );
+          if (!gate.allowed) {
+            setUpgradePrompt(gate.upgrade);
+            return { ok: false };
+          }
+        }
+      }
+
       updateActiveProject(
         (p) => ({
           ...p,
@@ -2929,8 +3109,154 @@ export function useObraStore() {
         }),
         ['projectAccounts']
       );
+      return { ok: true };
     },
-    [updateActiveProject]
+    [openFeatureUpgradeModal, updateActiveProject]
+  );
+
+  const addTeamMemberInvite = useCallback(
+    (input: { nome: string; emailOrUsername: string; role: TeamInviteRole }): { ok: boolean; error?: string } => {
+      const curr = stateRef.current;
+      const currSub = curr.subscription ?? createDefaultSubscription();
+      const cleanName = input.nome.trim();
+      const cleanIdent = input.emailOrUsername.trim();
+      if (!cleanName || !cleanIdent) {
+        return { ok: false, error: 'Informe nome e usuário/e-mail para o convite.' };
+      }
+
+      const gate = checkCanAddUserRole(
+        currSub,
+        curr.projects,
+        curr.teamMembers ?? [],
+        input.role,
+        cleanIdent
+      );
+      if (!gate.allowed) {
+        setUpgradePrompt(gate.upgrade);
+        return { ok: false, error: gate.upgrade.title };
+      }
+
+      const nextMember: TeamMemberInvite = {
+        id: `mbr_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
+        nome: cleanName,
+        emailOrUsername: cleanIdent,
+        role: input.role,
+        ativo: true,
+        criadoEm: new Date().toISOString(),
+      };
+
+      commitLocalState(
+        (prev) => ({
+          ...prev,
+          teamMembers: [nextMember, ...(prev.teamMembers ?? [])],
+        }),
+        { workspace: true }
+      );
+      return { ok: true };
+    },
+    [commitLocalState]
+  );
+
+  const toggleTeamMemberActive = useCallback(
+    (id: string): { ok: boolean } => {
+      const curr = stateRef.current;
+      const currSub = curr.subscription ?? createDefaultSubscription();
+      const target = (curr.teamMembers ?? []).find((m) => m.id === id);
+      if (!target) return { ok: false };
+
+      if (!target.ativo) {
+        const gate = checkCanAddUserRole(
+          currSub,
+          curr.projects,
+          curr.teamMembers ?? [],
+          target.role,
+          target.emailOrUsername
+        );
+        if (!gate.allowed) {
+          setUpgradePrompt(gate.upgrade);
+          return { ok: false };
+        }
+      }
+
+      commitLocalState(
+        (prev) => ({
+          ...prev,
+          teamMembers: (prev.teamMembers ?? []).map((m) =>
+            m.id === id ? { ...m, ativo: !m.ativo } : m
+          ),
+        }),
+        { workspace: true }
+      );
+      return { ok: true };
+    },
+    [commitLocalState]
+  );
+
+  const removeTeamMemberInvite = useCallback(
+    (id: string) => {
+      commitLocalState(
+        (prev) => ({
+          ...prev,
+          teamMembers: (prev.teamMembers ?? []).filter((m) => m.id !== id),
+        }),
+        { workspace: true }
+      );
+    },
+    [commitLocalState]
+  );
+
+  const activatePlanTier = useCallback(
+    (
+      tier: PaidPlanTier,
+      options?: {
+        provider?: SubscriptionState['billingProvider'];
+        periodDays?: number;
+      }
+    ) => {
+      const nextSub = buildSubscriptionFromTier(tier, 'active', {
+        currentPeriodEnd: addDaysISO(options?.periodDays ?? 30),
+        billingProvider: options?.provider ?? 'manual',
+        lastPaymentAt: new Date().toISOString(),
+      });
+      commitLocalState(
+        (prev) => ({
+          ...prev,
+          subscription: nextSub,
+        }),
+        { workspace: true }
+      );
+      setUpgradePrompt(null);
+      return nextSub;
+    },
+    [commitLocalState]
+  );
+
+  const updateSubscriptionStatus = useCallback(
+    (status: SubscriptionStatus, options?: { periodEndIso?: string; tier?: PlanTier }) => {
+      commitLocalState(
+        (prev) => {
+          const current = prev.subscription ?? createDefaultSubscription();
+          const nextTier = options?.tier ?? current.planTier;
+          const base =
+            options?.tier !== undefined
+              ? buildSubscriptionFromTier(nextTier, status, {
+                  currentPeriodEnd: options?.periodEndIso ?? current.currentPeriodEnd,
+                })
+              : {
+                  ...current,
+                  subscriptionStatus: status,
+                  currentPeriodEnd: options?.periodEndIso ?? current.currentPeriodEnd,
+                  updatedAt: new Date().toISOString(),
+                };
+          return {
+            ...prev,
+            subscription: base,
+          };
+        },
+        { workspace: true }
+      );
+    },
+    [commitLocalState]
   );
 
   const updateProjectRoleProfile = useCallback(
@@ -4690,6 +5016,20 @@ export function useObraStore() {
     offlineChatMessages: state.offlineChatMessages || [],
     criticalAlerts,
     supabaseStatus,
+    subscription,
+    subscriptionActive,
+    teamMembers,
+    usageCounts,
+    upgradePrompt,
+    hasFeature,
+    openUpgradeModal,
+    openFeatureUpgradeModal,
+    closeUpgradeModal,
+    addTeamMemberInvite,
+    toggleTeamMemberActive,
+    removeTeamMemberInvite,
+    activatePlanTier,
+    updateSubscriptionStatus,
     refreshSupabaseHealth,
     syncNowToSupabase,
     hasPermission,

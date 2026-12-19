@@ -11,6 +11,7 @@ import {
   Home,
   KeyRound,
   LandPlot,
+  Lock,
   MapPin,
   MessageCircle,
   Phone,
@@ -55,6 +56,8 @@ interface ClassificadosViewProps {
   onUpdateVisitanteAccount: (patch: Partial<AuthAccount>) => void;
   onOpenConfigVisitante: () => void;
   onOpenWhatsApp: (message?: string, phone?: string, label?: string) => void;
+  visitorPortalLocked?: boolean;
+  onRequestVisitorUpgrade?: () => void;
 }
 
 const CATEGORIA_META: Record<
@@ -181,6 +184,8 @@ export const ClassificadosView: React.FC<ClassificadosViewProps> = ({
   onUpdateVisitanteAccount,
   onOpenConfigVisitante,
   onOpenWhatsApp,
+  visitorPortalLocked = false,
+  onRequestVisitorUpgrade,
 }) => {
   const canPublish = activeRole === 'gestor' || activeRole === 'visitante';
   const isGestor = activeRole === 'gestor';
@@ -559,14 +564,34 @@ export const ClassificadosView: React.FC<ClassificadosViewProps> = ({
             </div>
 
             <div className="flex flex-wrap items-center gap-2 shrink-0">
-              <label className="inline-flex items-center gap-2 rounded-lg border border-slate-200 bg-slate-50 px-3 py-2 text-xs font-semibold text-slate-800 cursor-pointer">
-                <input
-                  type="checkbox"
-                  checked={Boolean(visitanteAcc.ativo)}
-                  onChange={(e) => onUpdateVisitanteAccount({ ativo: e.target.checked })}
-                  className="h-4 w-4 rounded border-slate-300 text-blue-700 focus:ring-blue-600"
-                />
-                {visitanteAcc.ativo ? 'Acesso Liberado' : 'Liberar Acesso'}
+              <label
+                onClick={(e) => {
+                  if (visitorPortalLocked) {
+                    e.preventDefault();
+                    onRequestVisitorUpgrade?.();
+                  }
+                }}
+                className={`inline-flex items-center gap-2 rounded-lg border px-3 py-2 text-xs font-semibold cursor-pointer ${
+                  visitorPortalLocked
+                    ? 'border-amber-300 bg-amber-50 text-amber-800'
+                    : 'border-slate-200 bg-slate-50 text-slate-800'
+                }`}
+              >
+                {visitorPortalLocked ? (
+                  <Lock className="h-3.5 w-3.5 text-amber-600" />
+                ) : (
+                  <input
+                    type="checkbox"
+                    checked={Boolean(visitanteAcc.ativo)}
+                    onChange={(e) => onUpdateVisitanteAccount({ ativo: e.target.checked })}
+                    className="h-4 w-4 rounded border-slate-300 text-blue-700 focus:ring-blue-600"
+                  />
+                )}
+                {visitorPortalLocked
+                  ? 'Plano Prata+'
+                  : visitanteAcc.ativo
+                    ? 'Acesso Liberado'
+                    : 'Liberar Acesso'}
               </label>
 
               <button

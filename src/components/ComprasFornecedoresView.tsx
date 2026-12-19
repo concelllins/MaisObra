@@ -6,6 +6,7 @@ import {
   Download,
   Eye,
   FileText,
+  Lock,
   MessageCircle,
   Plus,
   Receipt,
@@ -61,6 +62,8 @@ interface ComprasFornecedoresViewProps {
   onAddFornecedor: (forn: Omit<Fornecedor, 'id'>) => void;
   onDeleteFornecedor: (id: string) => void;
   onOpenWhatsApp: (message: string, phone?: string, label?: string) => void;
+  visitorPortalLocked?: boolean;
+  onRequestVisitorUpgrade?: () => void;
 }
 
 const UNITS: UnitMeasure[] = ['un', 'sc', 'm³', 'm²', 'm', 'kg', 'L', 'vb'];
@@ -100,12 +103,18 @@ export const ComprasFornecedoresView: React.FC<ComprasFornecedoresViewProps> = (
   onAddFornecedor,
   onDeleteFornecedor,
   onOpenWhatsApp,
+  visitorPortalLocked = false,
+  onRequestVisitorUpgrade,
 }) => {
   const [subTab, setSubTab] = useState<'compras' | 'fornecedores' | 'visitantes'>('compras');
   const [searchTerm, setSearchTerm] = useState('');
 
   React.useEffect(() => {
     if (!navSignal || navSignal.type !== 'subtab') return;
+    if (navSignal.value === 'visitantes' && visitorPortalLocked) {
+      onRequestVisitorUpgrade?.();
+      return;
+    }
     if (
       navSignal.value === 'compras' ||
       (navSignal.value === 'fornecedores' && canManageSuppliers) ||
@@ -113,7 +122,7 @@ export const ComprasFornecedoresView: React.FC<ComprasFornecedoresViewProps> = (
     ) {
       setSubTab(navSignal.value);
     }
-  }, [navSignal?.seq, canManageSuppliers, activeRole]);
+  }, [navSignal?.seq, canManageSuppliers, activeRole, visitorPortalLocked, onRequestVisitorUpgrade]);
 
   React.useEffect(() => {
     onTopicSync?.(`sub:${subTab}`);
@@ -473,13 +482,22 @@ export const ComprasFornecedoresView: React.FC<ComprasFornecedoresViewProps> = (
             {canSeeVisitorSubmissions && (
               <button
                 type="button"
-                onClick={() => setSubTab('visitantes')}
-                className={`rounded-md px-3 py-1.5 text-xs font-medium transition-colors whitespace-nowrap shrink-0 ${
+                onClick={() => {
+                  if (visitorPortalLocked) {
+                    onRequestVisitorUpgrade?.();
+                    return;
+                  }
+                  setSubTab('visitantes');
+                }}
+                className={`inline-flex items-center gap-1.5 rounded-md px-3 py-1.5 text-xs font-medium transition-colors whitespace-nowrap shrink-0 ${
                   subTab === 'visitantes'
                     ? 'bg-white text-slate-900 shadow-sm'
-                    : 'text-slate-600 hover:text-slate-900'
+                    : visitorPortalLocked
+                      ? 'text-amber-800 hover:text-amber-900'
+                      : 'text-slate-600 hover:text-slate-900'
                 }`}
               >
+                {visitorPortalLocked && <Lock className="h-3 w-3 text-amber-600" />}
                 Propostas & Fotos Visitantes ({visitanteEnvios.length})
               </button>
             )}

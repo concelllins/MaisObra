@@ -36,6 +36,7 @@ export type TabId =
   | 'permissoes'
   | 'classificados'
   | 'visitante_portal'
+  | 'planos'
   | 'configuracoes';
 
 export type AppLanguage = 'pt' | 'en' | 'es';
@@ -600,3 +601,42 @@ export interface ObraProject {
   arquivadaEm?: string;
   googleDriveConfig?: GoogleDriveProjectConfig;
 }
+
+export type PlanTier = 'none' | 'bronze' | 'prata' | 'ouro' | 'platinum';
+
+export type SubscriptionStatus = 'active' | 'past_due' | 'canceled' | 'unpaid';
+
+export type SubscriptionFeatureKey =
+  | 'visitante_portal'
+  | 'assinatura_digital'
+  | 'classificados';
+
+export type TeamInviteRole = 'gestor' | 'construtor' | 'cliente' | 'visitante';
+
+export interface TeamMemberInvite {
+  id: string;
+  nome: string;
+  emailOrUsername: string;
+  role: TeamInviteRole;
+  projetoId?: string;
+  ativo: boolean;
+  criadoEm: string;
+}
+
+export interface SubscriptionState {
+  planTier: PlanTier;
+  subscriptionStatus: SubscriptionStatus;
+  maxActiveProjects: number;
+  maxArchivedProjects: number;
+  maxManagers: number;
+  maxBuilders: number;
+  maxClients: number;
+  maxVisitors: number;
+  currentPeriodEnd: string;
+  billingProvider?: 'asaas' | 'mercadopago' | 'stripe' | 'manual';
+  externalCustomerId?: string;
+  externalSubscriptionId?: string;
+  lastPaymentAt?: string;
+  updatedAt: string;
+}
+

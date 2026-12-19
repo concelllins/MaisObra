@@ -4,6 +4,7 @@ import {
   Clock,
   Eraser,
   FileSignature,
+  Lock,
   Plus,
   ShieldCheck,
   Trash2,
@@ -39,6 +40,8 @@ interface AssinaturasViewProps {
   ) => void;
   onDeleteDoc: (id: string) => void;
   embedded?: boolean;
+  signatureLocked?: boolean;
+  onRequestUpgrade?: () => void;
 }
 
 const PROVIDERS: DocumentoAssinatura['provedor'][] = [
@@ -58,6 +61,8 @@ export const AssinaturasView: React.FC<AssinaturasViewProps> = ({
   onSignDoc,
   onDeleteDoc,
   embedded = false,
+  signatureLocked = false,
+  onRequestUpgrade,
 }) => {
   const [createOpen, setCreateOpen] = useState(false);
   const [signingDoc, setSigningDoc] = useState<DocumentoAssinatura | null>(null);
@@ -233,14 +238,44 @@ export const AssinaturasView: React.FC<AssinaturasViewProps> = ({
           {canSign && (
             <button
               type="button"
-              onClick={() => setCreateOpen(true)}
-              className="inline-flex items-center gap-1.5 rounded-lg bg-blue-700 px-4 py-2 text-xs font-semibold text-white hover:bg-blue-800 whitespace-nowrap shrink-0 self-start sm:self-auto"
+              onClick={() => {
+                if (signatureLocked) {
+                  onRequestUpgrade?.();
+                  return;
+                }
+                setCreateOpen(true);
+              }}
+              className={`inline-flex items-center gap-1.5 rounded-lg px-4 py-2 text-xs font-semibold whitespace-nowrap shrink-0 self-start sm:self-auto ${
+                signatureLocked
+                  ? 'border border-amber-300 bg-amber-50 text-amber-800 hover:bg-amber-100'
+                  : 'bg-blue-700 text-white hover:bg-blue-800'
+              }`}
             >
-              <Plus className="h-3.5 w-3.5" />
-              Novo Documento p/ Assinatura
+              {signatureLocked ? <Lock className="h-3.5 w-3.5" /> : <Plus className="h-3.5 w-3.5" />}
+              {signatureLocked ? 'Assinatura Digital (Plano Prata+)' : 'Novo Documento p/ Assinatura'}
             </button>
           )}
         </div>
+
+        {signatureLocked && (
+          <div className="flex flex-col gap-2 rounded-lg border border-amber-200 bg-amber-50/70 px-4 py-3 text-xs text-amber-900 sm:flex-row sm:items-center sm:justify-between">
+            <div className="flex items-center gap-2">
+              <Lock className="h-4 w-4 shrink-0 text-amber-600" />
+              <span>
+                Módulo <strong>Assinatura Digital</strong> bloqueado no Plano Bronze. Faça upgrade para o <strong>Plano Prata</strong> para assinar documentos com hash SHA-256.
+              </span>
+            </div>
+            {onRequestUpgrade && (
+              <button
+                type="button"
+                onClick={onRequestUpgrade}
+                className="shrink-0 whitespace-nowrap rounded-md bg-slate-900 px-3 py-1.5 text-[11px] font-semibold text-white hover:bg-slate-800"
+              >
+                Liberar Recurso
+              </button>
+            )}
+          </div>
+        )}
 
         {embedded && project.assinaturas.length > 0 && (
           <div className="flex flex-wrap items-center gap-1.5 border-t border-slate-100 pt-3">
@@ -280,11 +315,21 @@ export const AssinaturasView: React.FC<AssinaturasViewProps> = ({
           {canSign && (
             <button
               type="button"
-              onClick={() => setCreateOpen(true)}
-              className="mt-5 inline-flex items-center gap-1.5 rounded-lg bg-blue-700 px-4 py-2 text-xs font-semibold text-white hover:bg-blue-800"
+              onClick={() => {
+                if (signatureLocked) {
+                  onRequestUpgrade?.();
+                  return;
+                }
+                setCreateOpen(true);
+              }}
+              className={`mt-5 inline-flex items-center gap-1.5 rounded-lg px-4 py-2 text-xs font-semibold ${
+                signatureLocked
+                  ? 'border border-amber-300 bg-amber-50 text-amber-800 hover:bg-amber-100'
+                  : 'bg-blue-700 text-white hover:bg-blue-800'
+              }`}
             >
-              <Plus className="h-3.5 w-3.5" />
-              Emitir Primeiro Documento
+              {signatureLocked ? <Lock className="h-3.5 w-3.5" /> : <Plus className="h-3.5 w-3.5" />}
+              {signatureLocked ? 'Desbloquear Assinatura Digital' : 'Emitir Primeiro Documento'}
             </button>
           )}
         </div>
@@ -372,11 +417,25 @@ export const AssinaturasView: React.FC<AssinaturasViewProps> = ({
                   {canSign ? (
                     <button
                       type="button"
-                      onClick={() => setSigningDoc(doc)}
-                      className="inline-flex items-center gap-1.5 rounded-lg bg-blue-700 px-3.5 py-2 text-xs font-semibold text-white hover:bg-blue-800"
+                      onClick={() => {
+                        if (signatureLocked) {
+                          onRequestUpgrade?.();
+                          return;
+                        }
+                        setSigningDoc(doc);
+                      }}
+                      className={`inline-flex items-center gap-1.5 rounded-lg px-3.5 py-2 text-xs font-semibold ${
+                        signatureLocked
+                          ? 'border border-amber-300 bg-amber-50 text-amber-800 hover:bg-amber-100'
+                          : 'bg-blue-700 text-white hover:bg-blue-800'
+                      }`}
                     >
-                      <FileSignature className="h-3.5 w-3.5" />
-                      Assinar Documento Agora
+                      {signatureLocked ? (
+                        <Lock className="h-3.5 w-3.5" />
+                      ) : (
+                        <FileSignature className="h-3.5 w-3.5" />
+                      )}
+                      {signatureLocked ? 'Bloqueado no Plano Bronze' : 'Assinar Documento Agora'}
                     </button>
                   ) : (
                     <span className="text-xs text-slate-400">Sem permissão de assinatura</span>

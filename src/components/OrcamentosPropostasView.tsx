@@ -11,6 +11,7 @@ import {
   FileSpreadsheet,
   FileText,
   FolderOpen,
+  Lock,
   MessageCircle,
   Plus,
   Search,
@@ -78,6 +79,8 @@ interface OrcamentosPropostasViewProps {
   ) => void;
   onDeleteSignatureDoc: (id: string) => void;
   onOpenWhatsApp: (message: string, phone?: string, label?: string) => void;
+  signatureLocked?: boolean;
+  onRequestSignatureUpgrade?: () => void;
 }
 
 const SIGNATURE_PROVIDERS: DocumentoAssinatura['provedor'][] = [
@@ -141,6 +144,8 @@ export const OrcamentosPropostasView: React.FC<OrcamentosPropostasViewProps> = (
   onSignDoc,
   onDeleteSignatureDoc,
   onOpenWhatsApp,
+  signatureLocked = false,
+  onRequestSignatureUpgrade,
 }) => {
   const [searchTerm, setSearchTerm] = useState('');
   const [selectedCategory, setSelectedCategory] = useState<string>('todas');
@@ -608,14 +613,26 @@ export const OrcamentosPropostasView: React.FC<OrcamentosPropostasViewProps> = (
         <div className="flex flex-wrap items-center gap-2 shrink-0">
           <button
             type="button"
-            onClick={() =>
+            onClick={() => {
+              if (signatureLocked) {
+                onRequestSignatureUpgrade?.();
+                return;
+              }
               document
                 .getElementById('sec-orc-assinaturas')
-                ?.scrollIntoView({ behavior: 'smooth', block: 'start' })
-            }
-            className="inline-flex items-center gap-1.5 rounded-lg border border-slate-200 bg-white px-3.5 py-2 text-xs font-semibold text-slate-700 hover:bg-slate-50 whitespace-nowrap"
+                ?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+            }}
+            className={`inline-flex items-center gap-1.5 rounded-lg border px-3.5 py-2 text-xs font-semibold whitespace-nowrap ${
+              signatureLocked
+                ? 'border-amber-300 bg-amber-50 text-amber-800 hover:bg-amber-100'
+                : 'border-slate-200 bg-white text-slate-700 hover:bg-slate-50'
+            }`}
           >
-            <FileSignature className="h-3.5 w-3.5 text-blue-700" />
+            {signatureLocked ? (
+              <Lock className="h-3.5 w-3.5 text-amber-600" />
+            ) : (
+              <FileSignature className="h-3.5 w-3.5 text-blue-700" />
+            )}
             Assinatura Digital ({project.assinaturas.length})
           </button>
 
@@ -894,6 +911,8 @@ export const OrcamentosPropostasView: React.FC<OrcamentosPropostasViewProps> = (
           onAddDoc={onAddSignatureDoc}
           onSignDoc={onSignDoc}
           onDeleteDoc={onDeleteSignatureDoc}
+          signatureLocked={signatureLocked}
+          onRequestUpgrade={onRequestSignatureUpgrade}
         />
       </section>
 
@@ -1285,28 +1304,47 @@ export const OrcamentosPropostasView: React.FC<OrcamentosPropostasViewProps> = (
                           {canSign && (
                             <button
                               type="button"
-                              onClick={() => setSigningItem(selectedItem)}
-                              className="inline-flex items-center gap-1.5 rounded-lg bg-blue-700 px-3 py-1.5 text-xs font-semibold text-white hover:bg-blue-800"
+                              onClick={() => {
+                                if (signatureLocked) {
+                                  onRequestSignatureUpgrade?.();
+                                  return;
+                                }
+                                setSigningItem(selectedItem);
+                              }}
+                              className={`inline-flex items-center gap-1.5 rounded-lg px-3 py-1.5 text-xs font-semibold ${
+                                signatureLocked
+                                  ? 'border border-amber-300 bg-amber-50 text-amber-800 hover:bg-amber-100'
+                                  : 'bg-blue-700 text-white hover:bg-blue-800'
+                              }`}
                             >
-                              <FileSignature className="h-3.5 w-3.5" />
-                              Assinar Agora (Opcional)
+                              {signatureLocked ? (
+                                <Lock className="h-3.5 w-3.5" />
+                              ) : (
+                                <FileSignature className="h-3.5 w-3.5" />
+                              )}
+                              {signatureLocked ? 'Assinatura (Plano Prata+)' : 'Assinar Agora (Opcional)'}
                             </button>
                           )}
 
                           {canManage && !resolvedSig?.habilitada && (
                             <button
                               type="button"
-                              onClick={() =>
+                              onClick={() => {
+                                if (signatureLocked) {
+                                  onRequestSignatureUpgrade?.();
+                                  return;
+                                }
                                 onUpdateEnvio(selectedItem.id, {
                                   assinaturaDigital: {
                                     habilitada: true,
                                     status: 'pendente',
                                     provedor: 'Assinatura Nativa MaisObra',
                                   },
-                                })
-                              }
+                                });
+                              }}
                               className="inline-flex items-center gap-1.5 rounded-lg border border-slate-200 bg-white px-3 py-1.5 text-xs font-semibold text-slate-700 hover:bg-slate-50"
                             >
+                              {signatureLocked && <Lock className="h-3 w-3 text-amber-600" />}
                               Habilitar Opção de Assinatura
                             </button>
                           )}
@@ -1695,15 +1733,24 @@ export const OrcamentosPropostasView: React.FC<OrcamentosPropostasViewProps> = (
                   <input
                     type="checkbox"
                     checked={mAssinaturaHabilitada}
-                    onChange={(e) => setMAssinaturaHabilitada(e.target.checked)}
+                    onChange={(e) => {
+                      if (signatureLocked) {
+                        onRequestSignatureUpgrade?.();
+                        return;
+                      }
+                      setMAssinaturaHabilitada(e.target.checked);
+                    }}
                     className="mt-0.5 h-4 w-4 rounded border-slate-300 text-blue-700 focus:ring-blue-600"
                   />
                   <div>
-                    <span className="block text-xs font-semibold text-slate-800">
+                    <span className="inline-flex items-center gap-1.5 text-xs font-semibold text-slate-800">
+                      {signatureLocked && <Lock className="h-3 w-3 text-amber-600" />}
                       Habilitar opção de assinatura digital neste orçamento / proposta (opcional)
                     </span>
                     <span className="block text-[11px] text-slate-500">
-                      Permite formalizar a aprovação por assinatura eletrônica diretamente neste item
+                      {signatureLocked
+                        ? 'Disponível a partir do Plano Prata (R$ 149,90/mês)'
+                        : 'Permite formalizar a aprovação por assinatura eletrônica diretamente neste item'}
                     </span>
                   </div>
                 </label>

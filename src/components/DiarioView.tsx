@@ -75,6 +75,8 @@ interface DiarioViewProps {
   onToggleGestorOnlyEdit: (enabled: boolean) => void;
   onOpenWhatsApp: (message: string) => void;
   onRequestSignature: (doc: Omit<DocumentoAssinatura, 'id'>) => void;
+  signatureLocked?: boolean;
+  onRequestSignatureUpgrade?: () => void;
 }
 
 interface DayStockConsumption {
@@ -163,6 +165,8 @@ export const DiarioView: React.FC<DiarioViewProps> = ({
   onToggleGestorOnlyEdit,
   onOpenWhatsApp,
   onRequestSignature,
+  signatureLocked = false,
+  onRequestSignatureUpgrade,
 }) => {
   const today = todayISO();
   const initialDate = new Date();
@@ -891,7 +895,11 @@ Atividades: ${entry.atividades}${
             </button>
             <button
               type="button"
-              onClick={() =>
+              onClick={() => {
+                if (signatureLocked) {
+                  onRequestSignatureUpgrade?.();
+                  return;
+                }
                 onRequestSignature({
                   titulo: `RDO ${formatDateBR(entry.data)} — ${stageName}`,
                   tipo: 'Diário de Obra',
@@ -903,12 +911,20 @@ Atividades: ${entry.atividades}${
                   unidadeReferencia: entry.unidadeDia,
                   provedor: 'Assinatura Nativa MaisObra',
                   status: 'pendente',
-                })
+                });
+              }}
+              className={`inline-flex items-center gap-1 rounded-lg border px-2.5 py-1.5 text-[11px] font-medium whitespace-nowrap shrink-0 ${
+                signatureLocked
+                  ? 'border-amber-200 bg-amber-50 text-amber-800 hover:bg-amber-100'
+                  : 'border-slate-200 bg-white text-slate-700 hover:bg-slate-50'
+              }`}
+              title={
+                signatureLocked
+                  ? 'Assinatura Digital disponível a partir do Plano Prata'
+                  : 'Enviar para assinatura digital'
               }
-              className="inline-flex items-center gap-1 rounded-lg border border-slate-200 bg-white px-2.5 py-1.5 text-[11px] font-medium text-slate-700 hover:bg-slate-50 whitespace-nowrap shrink-0"
-              title="Enviar para assinatura digital"
             >
-              <FileSignature className="h-3.5 w-3.5" />
+              {signatureLocked ? <Lock className="h-3.5 w-3.5" /> : <FileSignature className="h-3.5 w-3.5" />}
               Assinar
             </button>
             {canEditOrDeleteEntries ? (
