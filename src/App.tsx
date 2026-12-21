@@ -661,6 +661,11 @@ export function App() {
               setHighlightedPlan(null);
               handleNavigate('planos');
             }}
+            onEnableFullAccess={store.enableDeveloperFullAccess}
+            onDisableFullAccess={store.disableDeveloperFullAccess}
+            onActivatePlanTier={(tier) => {
+              store.activatePlanTier(tier, { provider: 'manual', periodDays: 30 });
+            }}
             onAddTeamMemberInvite={store.addTeamMemberInvite}
             onToggleTeamMemberActive={store.toggleTeamMemberActive}
             onRemoveTeamMemberInvite={store.removeTeamMemberInvite}

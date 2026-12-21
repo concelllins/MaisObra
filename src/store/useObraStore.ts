@@ -44,6 +44,7 @@ import {
 } from '../types';
 import {
   addDaysISO,
+  buildDeveloperFullAccessSubscription,
   buildSubscriptionFromTier,
   checkCanAddUserRole,
   checkCanArchiveProject,
@@ -240,24 +241,76 @@ export function createHighEndStandardEtapas(startISO: string, endISO: string): E
   });
 }
 
+function onlyDigits(value: string): string {
+  return value.replace(/\D/g, '');
+}
+
+function normalizePhoneDigitsBR(value: string): string {
+  const digits = onlyDigits(value);
+  if (digits.length >= 12 && digits.startsWith('55')) {
+    return digits.slice(2);
+  }
+  return digits;
+}
+
+function isValidCpfDigits(digits: string): boolean {
+  if (digits.length !== 11 || /^(\d)\1{10}$/.test(digits)) return false;
+  let sum = 0;
+  for (let i = 0; i < 9; i++) sum += Number(digits[i]) * (10 - i);
+  let check = (sum * 10) % 11;
+  if (check === 10) check = 0;
+  if (check !== Number(digits[9])) return false;
+  sum = 0;
+  for (let i = 0; i < 10; i++) sum += Number(digits[i]) * (11 - i);
+  check = (sum * 10) % 11;
+  if (check === 10) check = 0;
+  return check === Number(digits[10]);
+}
+
+function matchesGestorIdentifier(
+  rawIdentifier: string,
+  username: string,
+  profile: UserProfile
+): boolean {
+  const normalized = rawIdentifier.trim().toLowerCase();
+  if (!normalized) return false;
+  if (username.trim().toLowerCase() === normalized) return true;
+  if (profile.email && profile.email.trim().toLowerCase() === normalized) return true;
+
+  const identDigits = onlyDigits(rawIdentifier);
+  if (!identDigits) return false;
+
+  const identPhone = normalizePhoneDigitsBR(rawIdentifier);
+  const profilePhone = normalizePhoneDigitsBR(profile.telefone || '');
+  if (profilePhone.length >= 8 && identPhone === profilePhone) return true;
+
+  const rawCpfDigits = onlyDigits(profile.cpf || '');
+  const docDigits = onlyDigits(profile.documentoProfissional || '');
+  const profileCpf =
+    rawCpfDigits.length === 11 ? rawCpfDigits : docDigits.length === 11 ? docDigits : '';
+  if (profileCpf.length === 11 && identDigits === profileCpf) return true;
+
+  return false;
+}
+
 export function createDefaultProjectAccounts(suffix = ''): ProjectAccounts {
   return {
     construtor: {
       role: 'construtor',
       username: `construtor${suffix}`,
-      password: '123',
+      password: '',
       ativo: false,
     },
     cliente: {
       role: 'cliente',
       username: `cliente${suffix}`,
-      password: '123',
+      password: '',
       ativo: false,
     },
     visitante: {
       role: 'visitante',
       username: `visitante${suffix}`,
-      password: '123',
+      password: '',
       ativo: false,
       expiraEm: '',
       observacoes: 'Acesso panorâmico e envio de propostas/portfólio configurado pelo gestor',
@@ -560,6 +613,7 @@ export const DEFAULT_GESTOR_PROFILE: UserProfile = {
   nome: '',
   email: '',
   telefone: '',
+  cpf: '',
   cargo: 'Gestor de Obras',
   documentoProfissional: '',
   empresa: '',
@@ -2331,7 +2385,13 @@ export function useObraStore() {
     ): Promise<{ ok: boolean; error?: string; role?: UserRole; projectId?: string }> => {
       const normalized = identifier.trim().toLowerCase();
       if (!normalized || !password) {
-        return { ok: false, error: 'Informe usuário/e-mail e senha.' };
+        return {
+          ok: false,
+          error:
+            expectedRole === 'gestor'
+              ? 'Informe e-mail, celular, CPF ou usuário e sua senha.'
+              : 'Informe o login e a senha fornecidos pelo gestor.',
+        };
       }
 
       const health = healthRef.current ?? (await refreshSupabaseHealth());
@@ -2538,8 +2598,7 @@ export function useObraStore() {
           const passMatchesConfigured =
             effectiveLocalPass === password || effectiveLocalPass.trim() === password.trim();
           const matchConfiguredLocal =
-            (gAcc.username.trim().toLowerCase() === normalized ||
-              (gProf.email && gProf.email.trim().toLowerCase() === normalized)) &&
+            matchesGestorIdentifier(identifier, gAcc.username, gProf) &&
             passMatchesConfigured;
           const matchFactoryDefault =
             !health.workspaceInitialized &&
@@ -2598,49 +2657,8 @@ export function useObraStore() {
           }
         }
 
-        // If DB is completely empty and a non-gestor tries their local initial portal credentials,
-        // seed the initial obras into Supabase first so portalLoginInSupabase can authenticate them.
-        if (
-          !health.workspaceInitialized &&
-          health.obrasCount === 0 &&
-          expectedRole &&
-          expectedRole !== 'gestor'
-        ) {
-          const matchedLocalProj = curr.projects.some((proj) => {
-            const acc = proj.projectAccounts?.[expectedRole];
-            const prof = proj.projectProfiles?.[expectedRole];
-            if (!acc) return false;
-            const userOk =
-              acc.username.trim().toLowerCase() === normalized ||
-              (prof?.email && prof.email.trim().toLowerCase() === normalized);
-            const expectedPass = acc.password || '123';
-            return (
-              userOk &&
-              (expectedPass === password || expectedPass.trim() === password.trim())
-            );
-          });
-          if (matchedLocalProj) {
-            const seedRes = await claimInitialWorkspaceInSupabase(
-              gAcc.username.trim() || 'gestor',
-              gAcc.password || '123',
-              curr.projects,
-              {
-                activeProjectId: curr.activeProjectId,
-                permissions: curr.permissions,
-                fornecedores: curr.fornecedores,
-                readAlertIds: curr.readAlertIds,
-                gestorProfile: gProf,
-                appSettings: curr.appSettings ?? DEFAULT_APP_SETTINGS,
-              }
-            );
-            if (seedRes.ok) {
-              if (seedRes.sessionToken) {
-                await portalLogoutInSupabase(seedRes.sessionToken);
-              }
-              await refreshSupabaseHealth();
-            }
-          }
-        }
+        // Only Gestor initializes the workspace in Supabase.
+        // Construtor, Cliente and Visitante depend strictly on credentials configured by the Gestor.
 
         const portalRes = await portalLoginInSupabase(identifier, password, expectedRole);
         if (portalRes.ok && portalRes.role && portalRes.snapshot) {
@@ -2701,8 +2719,7 @@ export function useObraStore() {
       const gProf = curr.gestorProfile ?? DEFAULT_GESTOR_PROFILE;
       const expectedGestorPass = gAcc.password || '123';
       const matchGestor =
-        (gAcc.username.trim().toLowerCase() === normalized ||
-          (gProf.email && gProf.email.trim().toLowerCase() === normalized)) &&
+        matchesGestorIdentifier(identifier, gAcc.username, gProf) &&
         (expectedGestorPass === password || expectedGestorPass.trim() === password.trim());
 
       if (matchGestor) {
@@ -2739,17 +2756,18 @@ export function useObraStore() {
       for (const role of orderedRoles) {
         for (const proj of curr.projects) {
           const pAccounts = proj.projectAccounts ?? createDefaultProjectAccounts();
-          const pProfiles = proj.projectProfiles ?? createDefaultProjectProfiles();
           const acc = pAccounts[role];
-          const prof = pProfiles[role];
-          const matchUser =
-            acc.username.trim().toLowerCase() === normalized ||
-            (prof.email && prof.email.trim().toLowerCase() === normalized);
-          const expectedProjPass = acc.password || '123';
+          // Construtor, Cliente e Visitante acessam exclusivamente com login e senha definidos pelo Gestor
+          const configuredUser = (acc.username || '').trim().toLowerCase();
+          const expectedProjPass = (acc.password || '').trim();
+          if (!configuredUser || !expectedProjPass) {
+            continue;
+          }
+          const matchUser = configuredUser === normalized;
 
           if (
             matchUser &&
-            (expectedProjPass === password || expectedProjPass.trim() === password.trim())
+            (acc.password === password || expectedProjPass === password.trim())
           ) {
             if (expectedRole && expectedRole !== role) {
               mismatchedRole = role;
@@ -2783,6 +2801,80 @@ export function useObraStore() {
         }
       }
 
+      // Check extra Gestores added within plan quota
+      const extraMembers = curr.teamMembers ?? [];
+      for (const m of extraMembers) {
+        if (m.role !== 'gestor') continue;
+        const memberPass = (m.password || '').trim();
+        if (!memberPass) continue;
+        const memberProf: UserProfile = {
+          nome: m.nome,
+          email: m.emailOrUsername,
+          telefone: m.telefone || '',
+          cpf: m.cpf || '',
+          cargo: 'Gestor de Obras',
+          documentoProfissional: '',
+          empresa: '',
+        };
+        const memberUser = (m.username || '').trim();
+        if (
+          matchesGestorIdentifier(identifier, memberUser, memberProf) &&
+          (m.password === password || memberPass === password.trim())
+        ) {
+          if (expectedRole && expectedRole !== 'gestor') {
+            return {
+              ok: false,
+              error: 'Estas credenciais pertencem ao portal Gestor. Selecione Gestor acima.',
+            };
+          }
+          if (!m.ativo) {
+            return { ok: false, error: 'Esta conta de Gestor está desativada.' };
+          }
+          setState((prev) => ({
+            ...prev,
+            loggedInRole: 'gestor',
+            loggedInProjectId: null,
+            activeRole: 'gestor',
+          }));
+          return { ok: true, role: 'gestor' };
+        }
+      }
+
+      // Check extra Construtores, Clientes e Visitantes added by Gestor within plan quota
+      for (const m of extraMembers) {
+        if (m.role === 'gestor') continue;
+        const configuredUser = (m.username || m.emailOrUsername || '').trim().toLowerCase();
+        const memberPass = (m.password || '').trim();
+        if (!configuredUser || !memberPass) continue;
+        if (configuredUser === normalized && (m.password === password || memberPass === password.trim())) {
+          if (expectedRole && expectedRole !== m.role) {
+            mismatchedRole = m.role;
+            continue;
+          }
+          if (!m.ativo) {
+            return {
+              ok: false,
+              error:
+                m.role === 'visitante'
+                  ? 'O acesso deste visitante está desativado pelo gestor.'
+                  : 'Este acesso está desativado pelo gestor da obra.',
+            };
+          }
+          const targetProjId =
+            m.projetoId && curr.projects.some((p) => p.id === m.projetoId)
+              ? m.projetoId
+              : curr.activeProjectId;
+          setState((prev) => ({
+            ...prev,
+            loggedInRole: m.role,
+            loggedInProjectId: targetProjId,
+            activeProjectId: targetProjId,
+            activeRole: m.role,
+          }));
+          return { ok: true, role: m.role, projectId: targetProjId };
+        }
+      }
+
       if (mismatchedRole) {
         const labelMap: Record<'construtor' | 'cliente' | 'visitante', string> = {
           construtor: 'Construtor',
@@ -2804,7 +2896,8 @@ export function useObraStore() {
     async (
       fullName: string,
       email: string,
-      password: string
+      password: string,
+      extra?: { telefone?: string; cpf?: string }
     ): Promise<{ ok: boolean; needsEmailConfirm?: boolean; error?: string }> => {
       if (!isSupabaseConfigured) {
         return {
@@ -2812,10 +2905,29 @@ export function useObraStore() {
           error: 'Configure VITE_SUPABASE_URL e VITE_SUPABASE_ANON_KEY no arquivo .env para criar contas.',
         };
       }
-      if (!email.trim() || password.length < 6) {
+      const trimmedEmail = email.trim();
+      const trimmedName = fullName.trim();
+      const trimmedPhone = (extra?.telefone ?? '').trim();
+      const trimmedCpf = (extra?.cpf ?? '').trim();
+      const phoneDigits = normalizePhoneDigitsBR(trimmedPhone);
+      const cpfDigits = onlyDigits(trimmedCpf);
+
+      if (!trimmedEmail || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(trimmedEmail) || password.length < 6) {
         return {
           ok: false,
           error: 'Informe um e-mail válido e senha com pelo menos 6 caracteres.',
+        };
+      }
+      if (trimmedPhone && phoneDigits.length < 10) {
+        return {
+          ok: false,
+          error: 'Informe um número de celular válido com DDD.',
+        };
+      }
+      if (trimmedCpf && !isValidCpfDigits(cpfDigits)) {
+        return {
+          ok: false,
+          error: 'Informe um CPF válido.',
         };
       }
 
@@ -2829,7 +2941,10 @@ export function useObraStore() {
         };
       }
 
-      const res = await signUpSupabaseEmail(email, password, fullName);
+      const res = await signUpSupabaseEmail(trimmedEmail, password, trimmedName, {
+        telefone: trimmedPhone || undefined,
+        cpf: trimmedCpf || undefined,
+      });
       if (res.error) {
         return { ok: false, error: res.error };
       }
@@ -2839,7 +2954,7 @@ export function useObraStore() {
       if (res.user) {
         const user = res.user;
         setSupabaseUserId(user.id);
-        setSupabaseUserEmail(user.email ?? email.trim());
+        setSupabaseUserEmail(user.email ?? trimmedEmail);
 
         if (health.multiUserReady) {
           if (linkingFromGestorSession) {
@@ -2849,8 +2964,10 @@ export function useObraStore() {
                 ...prev,
                 gestorProfile: {
                   ...(prev.gestorProfile ?? DEFAULT_GESTOR_PROFILE),
-                  nome: fullName.trim() || prev.gestorProfile?.nome || '',
-                  email: email.trim(),
+                  nome: trimmedName || prev.gestorProfile?.nome || '',
+                  email: trimmedEmail,
+                  telefone: trimmedPhone || prev.gestorProfile?.telefone || '',
+                  cpf: trimmedCpf || prev.gestorProfile?.cpf || '',
                 },
               }),
               { workspace: true }
@@ -2868,8 +2985,10 @@ export function useObraStore() {
                 readAlertIds: curr.readAlertIds,
                 gestorProfile: {
                   ...(curr.gestorProfile ?? DEFAULT_GESTOR_PROFILE),
-                  nome: fullName.trim() || curr.gestorProfile?.nome || '',
-                  email: email.trim(),
+                  nome: trimmedName || curr.gestorProfile?.nome || '',
+                  email: trimmedEmail,
+                  telefone: trimmedPhone || curr.gestorProfile?.telefone || '',
+                  cpf: trimmedCpf || curr.gestorProfile?.cpf || '',
                 },
                 appSettings: curr.appSettings ?? DEFAULT_APP_SETTINGS,
               }
@@ -2884,9 +3003,17 @@ export function useObraStore() {
               dirtyObraFieldsRef.current.clear();
               dirtyWorkspaceRef.current = false;
               setState((prev) => ({
-                ...mergeRemoteSnapshot(prev, claimRes.snapshot!, email.trim(), fullName.trim(), true),
+                ...mergeRemoteSnapshot(prev, claimRes.snapshot!, trimmedEmail, trimmedName, true),
                 pendingSyncWorkspace: false,
                 pendingSyncObraFields: {},
+                gestorProfile: {
+                  ...(prev.gestorProfile ?? DEFAULT_GESTOR_PROFILE),
+                  ...(claimRes.snapshot!.gestorProfile ?? {}),
+                  nome: trimmedName || claimRes.snapshot!.gestorProfile?.nome || prev.gestorProfile?.nome || '',
+                  email: trimmedEmail,
+                  telefone: trimmedPhone || claimRes.snapshot!.gestorProfile?.telefone || prev.gestorProfile?.telefone || '',
+                  cpf: trimmedCpf || claimRes.snapshot!.gestorProfile?.cpf || prev.gestorProfile?.cpf || '',
+                },
                 loggedInRole: 'gestor',
                 loggedInProjectId: null,
                 activeRole: 'gestor',
@@ -2900,8 +3027,10 @@ export function useObraStore() {
               ...prev,
               gestorProfile: {
                 ...(prev.gestorProfile ?? DEFAULT_GESTOR_PROFILE),
-                nome: fullName.trim() || prev.gestorProfile?.nome || '',
-                email: email.trim(),
+                nome: trimmedName || prev.gestorProfile?.nome || '',
+                email: trimmedEmail,
+                telefone: trimmedPhone || prev.gestorProfile?.telefone || '',
+                cpf: trimmedCpf || prev.gestorProfile?.cpf || '',
               },
               loggedInRole: 'gestor',
               loggedInProjectId: null,
@@ -2964,8 +3093,11 @@ export function useObraStore() {
       const curr = stateRef.current;
       const role = curr.loggedInRole;
       if (!role) return { ok: false, error: 'Usuário não autenticado.' };
-      if (role === 'visitante') {
-        return { ok: false, error: 'O usuário visitante não tem permissão para alterar a senha.' };
+      if (role !== 'gestor') {
+        return {
+          ok: false,
+          error: 'Apenas o Gestor pode definir ou alterar o login e a senha deste perfil.',
+        };
       }
 
       if (healthRef.current?.multiUserReady) {
@@ -2977,80 +3109,30 @@ export function useObraStore() {
         if (!rpcRes.ok) {
           return { ok: false, error: rpcRes.error || 'Senha atual incorreta.' };
         }
-        if (role === 'gestor' && supabaseUserId) {
-          await updateSupabaseUserPassword(trimmedNew);
-        } else if (role !== 'gestor') {
-          const targetProjId = curr.loggedInProjectId ?? curr.activeProjectId;
-          setState((prev) => ({
-            ...prev,
-            projects: prev.projects.map((p) =>
-              p.id === targetProjId
-                ? {
-                    ...p,
-                    projectAccounts: {
-                      ...p.projectAccounts,
-                      [role]: { ...p.projectAccounts[role], password: trimmedNew },
-                    },
-                  }
-                : p
-            ),
-          }));
-        }
-        return { ok: true };
-      }
-
-      if (role === 'gestor') {
-        const gAcc = curr.gestorAccount ?? DEFAULT_GESTOR_ACCOUNT;
-        const expectedPass = gAcc.password || '123';
-        if (
-          !supabaseUserId &&
-          expectedPass !== currentPassword &&
-          expectedPass.trim() !== currentPassword.trim()
-        ) {
-          return { ok: false, error: 'Senha atual incorreta.' };
-        }
         if (supabaseUserId) {
-          void updateSupabaseUserPassword(trimmedNew);
+          await updateSupabaseUserPassword(trimmedNew);
         }
-        commitLocalState(
-          (prev) => ({
-            ...prev,
-            gestorAccount: { ...(prev.gestorAccount ?? DEFAULT_GESTOR_ACCOUNT), password: trimmedNew },
-          }),
-          { workspace: true }
-        );
         return { ok: true };
       }
 
-      const targetProjId = curr.loggedInProjectId ?? curr.activeProjectId;
-      const targetProj = curr.projects.find((p) => p.id === targetProjId);
-      if (!targetProj) return { ok: false, error: 'Obra não encontrada.' };
-
-      const acc = targetProj.projectAccounts?.[role];
-      const expectedProjPass = acc?.password || '123';
+      const gAcc = curr.gestorAccount ?? DEFAULT_GESTOR_ACCOUNT;
+      const expectedPass = gAcc.password || '123';
       if (
-        !acc ||
-        (expectedProjPass !== currentPassword && expectedProjPass.trim() !== currentPassword.trim())
+        !supabaseUserId &&
+        expectedPass !== currentPassword &&
+        expectedPass.trim() !== currentPassword.trim()
       ) {
         return { ok: false, error: 'Senha atual incorreta.' };
       }
-
+      if (supabaseUserId) {
+        void updateSupabaseUserPassword(trimmedNew);
+      }
       commitLocalState(
         (prev) => ({
           ...prev,
-          projects: prev.projects.map((p) =>
-            p.id === targetProjId
-              ? {
-                  ...p,
-                  projectAccounts: {
-                    ...p.projectAccounts,
-                    [role]: { ...p.projectAccounts[role], password: trimmedNew },
-                  },
-                }
-              : p
-          ),
+          gestorAccount: { ...(prev.gestorAccount ?? DEFAULT_GESTOR_ACCOUNT), password: trimmedNew },
         }),
-        { obraId: targetProjId, obraKeys: ['projectAccounts'] }
+        { workspace: true }
       );
       return { ok: true };
     },
@@ -3115,13 +3197,71 @@ export function useObraStore() {
   );
 
   const addTeamMemberInvite = useCallback(
-    (input: { nome: string; emailOrUsername: string; role: TeamInviteRole }): { ok: boolean; error?: string } => {
+    (input: {
+      nome: string;
+      emailOrUsername: string;
+      username?: string;
+      password?: string;
+      telefone?: string;
+      cpf?: string;
+      projetoId?: string;
+      role: TeamInviteRole;
+    }): { ok: boolean; error?: string } => {
       const curr = stateRef.current;
       const currSub = curr.subscription ?? createDefaultSubscription();
       const cleanName = input.nome.trim();
       const cleanIdent = input.emailOrUsername.trim();
+      const cleanUser = (input.username ?? '').trim();
+      const cleanPass = (input.password ?? '').trim();
+      const cleanPhone = (input.telefone ?? '').trim();
+      const cleanCpf = (input.cpf ?? '').trim();
+
       if (!cleanName || !cleanIdent) {
-        return { ok: false, error: 'Informe nome e usuário/e-mail para o convite.' };
+        return {
+          ok: false,
+          error:
+            input.role === 'gestor'
+              ? 'Informe o nome completo e o e-mail do Gestor.'
+              : 'Informe o nome completo e o login de acesso.',
+        };
+      }
+
+      if (input.role === 'gestor') {
+        if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(cleanIdent)) {
+          return { ok: false, error: 'Informe um e-mail válido para o Gestor.' };
+        }
+        if (cleanPhone && normalizePhoneDigitsBR(cleanPhone).length < 10) {
+          return { ok: false, error: 'Informe um celular válido com DDD.' };
+        }
+        if (cleanCpf && !isValidCpfDigits(onlyDigits(cleanCpf))) {
+          return { ok: false, error: 'Informe um CPF válido.' };
+        }
+        if (cleanPass && cleanPass.length < 6) {
+          return { ok: false, error: 'A senha do Gestor deve ter pelo menos 6 caracteres.' };
+        }
+      } else {
+        if (!cleanPass || cleanPass.length < 3) {
+          return { ok: false, error: 'Defina uma senha com pelo menos 3 caracteres.' };
+        }
+      }
+
+      if (input.role === 'visitante' && !hasPlanFeature(currSub, 'visitante_portal')) {
+        openFeatureUpgradeModal('visitante_portal');
+        return { ok: false, error: 'Portal do Visitante não está disponível no plano atual.' };
+      }
+
+      const normalizedKey = (cleanUser || cleanIdent).toLowerCase();
+      const normalizedIdent = cleanIdent.toLowerCase();
+      const existingDup = (curr.teamMembers ?? []).some((m) => {
+        const mIdent = (m.emailOrUsername || '').trim().toLowerCase();
+        const mUser = (m.username || '').trim().toLowerCase();
+        return (
+          (normalizedIdent && (mIdent === normalizedIdent || mUser === normalizedIdent)) ||
+          (normalizedKey && (mIdent === normalizedKey || mUser === normalizedKey))
+        );
+      });
+      if (existingDup) {
+        return { ok: false, error: 'Já existe um usuário cadastrado com este login ou e-mail.' };
       }
 
       const gate = checkCanAddUserRole(
@@ -3129,7 +3269,7 @@ export function useObraStore() {
         curr.projects,
         curr.teamMembers ?? [],
         input.role,
-        cleanIdent
+        cleanUser || cleanIdent
       );
       if (!gate.allowed) {
         setUpgradePrompt(gate.upgrade);
@@ -3140,6 +3280,11 @@ export function useObraStore() {
         id: `mbr_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
         nome: cleanName,
         emailOrUsername: cleanIdent,
+        ...(cleanUser ? { username: cleanUser } : input.role !== 'gestor' ? { username: cleanIdent } : {}),
+        ...(cleanPass ? { password: cleanPass } : {}),
+        ...(cleanPhone ? { telefone: cleanPhone } : {}),
+        ...(cleanCpf ? { cpf: cleanCpf } : {}),
+        ...(input.projetoId ? { projetoId: input.projetoId } : {}),
         role: input.role,
         ativo: true,
         criadoEm: new Date().toISOString(),
@@ -3154,7 +3299,7 @@ export function useObraStore() {
       );
       return { ok: true };
     },
-    [commitLocalState]
+    [commitLocalState, openFeatureUpgradeModal]
   );
 
   const toggleTeamMemberActive = useCallback(
@@ -3217,6 +3362,7 @@ export function useObraStore() {
         currentPeriodEnd: addDaysISO(options?.periodDays ?? 30),
         billingProvider: options?.provider ?? 'manual',
         lastPaymentAt: new Date().toISOString(),
+        developerFullAccess: false,
       });
       commitLocalState(
         (prev) => ({
@@ -3226,6 +3372,38 @@ export function useObraStore() {
         { workspace: true }
       );
       setUpgradePrompt(null);
+      return nextSub;
+    },
+    [commitLocalState]
+  );
+
+  const enableDeveloperFullAccess = useCallback(() => {
+    const nextSub = buildDeveloperFullAccessSubscription();
+    commitLocalState(
+      (prev) => ({
+        ...prev,
+        subscription: nextSub,
+      }),
+      { workspace: true }
+    );
+    setUpgradePrompt(null);
+    return nextSub;
+  }, [commitLocalState]);
+
+  const disableDeveloperFullAccess = useCallback(
+    (tier: PaidPlanTier = 'bronze') => {
+      const nextSub = buildSubscriptionFromTier(tier, 'active', {
+        currentPeriodEnd: addDaysISO(30),
+        billingProvider: 'manual',
+        developerFullAccess: false,
+      });
+      commitLocalState(
+        (prev) => ({
+          ...prev,
+          subscription: nextSub,
+        }),
+        { workspace: true }
+      );
       return nextSub;
     },
     [commitLocalState]
@@ -3241,10 +3419,12 @@ export function useObraStore() {
             options?.tier !== undefined
               ? buildSubscriptionFromTier(nextTier, status, {
                   currentPeriodEnd: options?.periodEndIso ?? current.currentPeriodEnd,
+                  developerFullAccess: false,
                 })
               : {
                   ...current,
                   subscriptionStatus: status,
+                  developerFullAccess: false,
                   currentPeriodEnd: options?.periodEndIso ?? current.currentPeriodEnd,
                   updatedAt: new Date().toISOString(),
                 };
@@ -5029,6 +5209,8 @@ export function useObraStore() {
     toggleTeamMemberActive,
     removeTeamMemberInvite,
     activatePlanTier,
+    enableDeveloperFullAccess,
+    disableDeveloperFullAccess,
     updateSubscriptionStatus,
     refreshSupabaseHealth,
     syncNowToSupabase,

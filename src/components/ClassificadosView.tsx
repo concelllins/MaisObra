@@ -317,12 +317,12 @@ export const ClassificadosView: React.FC<ClassificadosViewProps> = ({
   const visitanteAcc = project.projectAccounts?.visitante ?? {
     role: 'visitante' as const,
     username: 'visitante',
-    password: '123',
+    password: '',
     ativo: false,
   };
 
   const buildInviteText = () => {
-    const passText = visitanteAcc.password || '123';
+    const passText = visitanteAcc.password.trim() || '(defina a senha em Configurações)';
     return (
       `Convite para publicar nos *Classificados MaisObra* (Obra: ${project.nome})\n` +
       `• Perfil de login: *Visitante*\n` +
@@ -638,7 +638,11 @@ export const ClassificadosView: React.FC<ClassificadosViewProps> = ({
               <div className="min-w-0">
                 <span className="text-[11px] font-medium text-slate-500 block">Senha Atual</span>
                 <span className="font-mono font-semibold text-slate-900">
-                  {showVisitorPass ? visitanteAcc.password || '123' : '••••••'}
+                  {showVisitorPass
+                    ? visitanteAcc.password.trim() || 'Não definida'
+                    : visitanteAcc.password.trim()
+                      ? '••••••'
+                      : 'Não definida'}
                 </span>
               </div>
               <button

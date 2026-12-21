@@ -223,7 +223,27 @@ export function createDefaultSubscription(): SubscriptionState {
   });
 }
 
+export function buildDeveloperFullAccessSubscription(): SubscriptionState {
+  const nowIso = new Date().toISOString();
+  return {
+    planTier: 'platinum',
+    subscriptionStatus: 'active',
+    maxActiveProjects: 999,
+    maxArchivedProjects: 999,
+    maxManagers: 999,
+    maxBuilders: 999,
+    maxClients: 999,
+    maxVisitors: 999,
+    currentPeriodEnd: addDaysISO(3650),
+    billingProvider: 'manual',
+    lastPaymentAt: nowIso,
+    developerFullAccess: true,
+    updatedAt: nowIso,
+  };
+}
+
 export function isSubscriptionPeriodExpired(sub: SubscriptionState, now = new Date()): boolean {
+  if (sub.developerFullAccess) return false;
   if (!sub.currentPeriodEnd) return true;
   const endTs = Date.parse(sub.currentPeriodEnd);
   if (!Number.isFinite(endTs)) return true;
@@ -231,6 +251,7 @@ export function isSubscriptionPeriodExpired(sub: SubscriptionState, now = new Da
 }
 
 export function isSubscriptionActive(sub: SubscriptionState, now = new Date()): boolean {
+  if (sub.developerFullAccess) return true;
   if (sub.planTier === 'none') return false;
   if (sub.subscriptionStatus !== 'active') return false;
   return !isSubscriptionPeriodExpired(sub, now);
@@ -245,6 +266,7 @@ export function hasPlanFeature(
   sub: SubscriptionState,
   feature: SubscriptionFeatureKey
 ): boolean {
+  if (sub.developerFullAccess) return true;
   if (sub.planTier === 'none') return false;
   const cfg = PLAN_CONFIGS[sub.planTier];
   if (!cfg) return false;
@@ -290,7 +312,7 @@ export function computeUsageCounts(
 
   for (const m of teamMembers) {
     if (!m.ativo) continue;
-    const key = m.emailOrUsername.trim().toLowerCase() || m.id;
+    const key = (m.username || m.emailOrUsername || m.id).trim().toLowerCase();
     if (m.role === 'construtor') builderSet.add(key);
     if (m.role === 'cliente') clientSet.add(key);
     if (m.role === 'visitante') visitorSet.add(key);
@@ -351,6 +373,9 @@ export function checkCanCreateOrActivateProject(
   projects: ObraProject[],
   action: 'create' | 'unarchive'
 ): { allowed: true } | { allowed: false; upgrade: UpgradeModalPayload } {
+  if (sub.developerFullAccess) {
+    return { allowed: true };
+  }
   if (!isSubscriptionActive(sub)) {
     return {
       allowed: false,
@@ -397,6 +422,9 @@ export function checkCanArchiveProject(
   sub: SubscriptionState,
   projects: ObraProject[]
 ): { allowed: true } | { allowed: false; upgrade: UpgradeModalPayload } {
+  if (sub.developerFullAccess) {
+    return { allowed: true };
+  }
   if (!isSubscriptionActive(sub)) {
     return {
       allowed: false,
@@ -438,6 +466,9 @@ export function checkCanAddUserRole(
   role: TeamInviteRole,
   candidateIdentifier?: string
 ): { allowed: true } | { allowed: false; upgrade: UpgradeModalPayload } {
+  if (sub.developerFullAccess) {
+    return { allowed: true };
+  }
   if (!isSubscriptionActive(sub)) {
     return {
       allowed: false,
@@ -484,7 +515,7 @@ export function checkCanAddUserRole(
     const existingBuilderKeys = new Set<string>();
     teamMembers
       .filter((m) => m.ativo && m.role === 'construtor')
-      .forEach((m) => existingBuilderKeys.add((m.emailOrUsername || m.id).trim().toLowerCase()));
+      .forEach((m) => existingBuilderKeys.add((m.username || m.emailOrUsername || m.id).trim().toLowerCase()));
     projects.forEach((p) => {
       if (p.projectAccounts?.construtor?.ativo && p.projectAccounts.construtor.username) {
         existingBuilderKeys.add(p.projectAccounts.construtor.username.trim().toLowerCase());
@@ -519,7 +550,7 @@ export function checkCanAddUserRole(
     const existingVisitorKeys = new Set<string>();
     teamMembers
       .filter((m) => m.ativo && m.role === 'visitante')
-      .forEach((m) => existingVisitorKeys.add((m.emailOrUsername || m.id).trim().toLowerCase()));
+      .forEach((m) => existingVisitorKeys.add((m.username || m.emailOrUsername || m.id).trim().toLowerCase()));
     projects.forEach((p) => {
       if (p.projectAccounts?.visitante?.ativo && p.projectAccounts.visitante.username) {
         existingVisitorKeys.add(p.projectAccounts.visitante.username.trim().toLowerCase());
@@ -550,7 +581,7 @@ export function checkCanAddUserRole(
   const existingClientKeys = new Set<string>();
   teamMembers
     .filter((m) => m.ativo && m.role === 'cliente')
-    .forEach((m) => existingClientKeys.add((m.emailOrUsername || m.id).trim().toLowerCase()));
+    .forEach((m) => existingClientKeys.add((m.username || m.emailOrUsername || m.id).trim().toLowerCase()));
   projects.forEach((p) => {
     if (p.projectAccounts?.cliente?.ativo && p.projectAccounts.cliente.username) {
       existingClientKeys.add(p.projectAccounts.cliente.username.trim().toLowerCase());

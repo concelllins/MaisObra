@@ -954,14 +954,24 @@ export function getTabTopics(params: {
         },
       ];
       if (activeRole === 'gestor') {
-        items.push({
-          id: 'sec:sec-cfg-visitante',
-          label: 'Login do Visitante',
-          shortLabel: 'Visitante',
-          actionType: 'section',
-          actionValue: 'visitante',
-          sectionId: 'sec-cfg-visitante',
-        });
+        items.push(
+          {
+            id: 'sec:sec-cfg-equipe',
+            label: 'Equipe & Usuários do Plano',
+            shortLabel: 'Equipe',
+            actionType: 'section',
+            actionValue: 'equipe',
+            sectionId: 'sec-cfg-equipe',
+          },
+          {
+            id: 'sec:sec-cfg-visitante',
+            label: 'Login do Visitante',
+            shortLabel: 'Visitante',
+            actionType: 'section',
+            actionValue: 'visitante',
+            sectionId: 'sec-cfg-visitante',
+          }
+        );
       }
       if (canManagePermissions || activeRole === 'gestor') {
         items.push(

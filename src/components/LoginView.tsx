@@ -11,8 +11,10 @@ import {
   Globe,
   HardHat,
   Home,
+  IdCard,
   Lock,
   Moon,
+  Phone,
   Ruler,
   ShieldCheck,
   Sun,
@@ -25,6 +27,37 @@ import { BrandMark } from './BrandMark';
 
 const HERO_ARCHITECTURE_IMAGE = './src/assets/images/hero_login_architecture_1796146627711.jpg';
 
+function formatPhoneBR(raw: string): string {
+  const digits = raw.replace(/\D/g, '').slice(0, 11);
+  if (digits.length <= 2) return digits;
+  if (digits.length <= 6) return `(${digits.slice(0, 2)}) ${digits.slice(2)}`;
+  if (digits.length <= 10) return `(${digits.slice(0, 2)}) ${digits.slice(2, 6)}-${digits.slice(6)}`;
+  return `(${digits.slice(0, 2)}) ${digits.slice(2, 7)}-${digits.slice(7)}`;
+}
+
+function formatCpfBR(raw: string): string {
+  const digits = raw.replace(/\D/g, '').slice(0, 11);
+  if (digits.length <= 3) return digits;
+  if (digits.length <= 6) return `${digits.slice(0, 3)}.${digits.slice(3)}`;
+  if (digits.length <= 9) return `${digits.slice(0, 3)}.${digits.slice(3, 6)}.${digits.slice(6)}`;
+  return `${digits.slice(0, 3)}.${digits.slice(3, 6)}.${digits.slice(6, 9)}-${digits.slice(9)}`;
+}
+
+function isValidCpfClient(raw: string): boolean {
+  const digits = raw.replace(/\D/g, '');
+  if (digits.length !== 11 || /^(\d)\1{10}$/.test(digits)) return false;
+  let sum = 0;
+  for (let i = 0; i < 9; i++) sum += Number(digits[i]) * (10 - i);
+  let check = (sum * 10) % 11;
+  if (check === 10) check = 0;
+  if (check !== Number(digits[9])) return false;
+  sum = 0;
+  for (let i = 0; i < 10; i++) sum += Number(digits[i]) * (11 - i);
+  check = (sum * 10) % 11;
+  if (check === 10) check = 0;
+  return check === Number(digits[10]);
+}
+
 const LOGIN_HERO_COPY: Record<
   AppLanguage,
   {
@@ -33,17 +66,19 @@ const LOGIN_HERO_COPY: Record<
     subtext: string;
     portalContext: string;
     pillars: { title: string; desc: string }[];
-    hintsToggleHide: string;
-    hintsToggleShow: string;
     footerLine: string;
-    userPlaceholder: string;
+    gestorUserLabel: string;
+    gestorUserPlaceholder: string;
+    portalUserLabel: string;
+    portalUserPlaceholder: string;
+    portalNotice: string;
   }
 > = {
   pt: {
     eyebrow: 'Gestão Executiva de Canteiro · Portais Isolados',
     headline: 'Engenharia, custos e acompanhamento em um único padrão visual.',
     subtext:
-      'Cada obra opera com credenciais independentes para Gestor, Construtor, Cliente e Visitante autorizado.',
+      'Somente o Gestor possui cadastro por e-mail, celular, CPF e senha. Construtor, Cliente e Visitante acessam com o login e a senha fornecidos pelo Gestor.',
     portalContext: 'Acesso Restrito por Obra',
     pillars: [
       {
@@ -59,16 +94,18 @@ const LOGIN_HERO_COPY: Record<
         desc: 'Envio de propostas com CNPJ e publicação de terrenos e imóveis.',
       },
     ],
-    hintsToggleHide: 'Ocultar credenciais iniciais',
-    hintsToggleShow: 'Acessos iniciais padrão (altere em Configurações)',
     footerLine: 'MaisObra · Controle Isolado por Empreendimento',
-    userPlaceholder: 'Digite seu usuário ou e-mail',
+    gestorUserLabel: 'E-mail, Celular, CPF ou Usuário',
+    gestorUserPlaceholder: 'seu@email.com, (11) 99999-9999 ou CPF',
+    portalUserLabel: 'Login fornecido pelo Gestor',
+    portalUserPlaceholder: 'Digite o login informado pelo gestor',
+    portalNotice: 'Acesso exclusivo com o login e a senha escolhidos pelo Gestor desta obra.',
   },
   en: {
     eyebrow: 'Executive Site Management · Isolated Portals',
     headline: 'Engineering, costs, and field tracking in one cohesive standard.',
     subtext:
-      'Every project operates with dedicated credentials for Manager, Builder, Client, and authorized Visitors.',
+      'Only the Manager registers with email, phone, CPF, and password. Builder, Client, and Visitor sign in strictly with the login and password assigned by the Manager.',
     portalContext: 'Project-Isolated Access',
     pillars: [
       {
@@ -84,16 +121,18 @@ const LOGIN_HERO_COPY: Record<
         desc: 'Panoramic view, proposals with company ID, and property/land listings.',
       },
     ],
-    hintsToggleHide: 'Hide initial credentials',
-    hintsToggleShow: 'Default initial credentials (update in Settings)',
     footerLine: 'MaisObra · Project-Isolated Portals',
-    userPlaceholder: 'Enter your username or email',
+    gestorUserLabel: 'Email, Phone, CPF or Username',
+    gestorUserPlaceholder: 'you@email.com, phone or CPF',
+    portalUserLabel: 'Manager-assigned login',
+    portalUserPlaceholder: 'Enter the login provided by the manager',
+    portalNotice: 'Access uses strictly the login and password defined by this project Manager.',
   },
   es: {
     eyebrow: 'Gestión Ejecutiva de Obra · Portales Aislados',
     headline: 'Ingeniería, costos y seguimiento de campo en un solo estándar.',
     subtext:
-      'Cada obra opera con credenciales independientes para Gestor, Constructor, Cliente y Visitante autorizado.',
+      'Solo el Gestor se registra con correo, celular, CPF y contraseña. Constructor, Cliente y Visitante ingresan únicamente con el usuario y la contraseña definidos por el Gestor.',
     portalContext: 'Acceso Aislado por Obra',
     pillars: [
       {
@@ -109,10 +148,12 @@ const LOGIN_HERO_COPY: Record<
         desc: 'Vista panorámica, envío de propuestas y publicación de terrenos o casas.',
       },
     ],
-    hintsToggleHide: 'Ocultar credenciales iniciales',
-    hintsToggleShow: 'Accesos iniciales estándar (cambiar en Configuración)',
     footerLine: 'MaisObra · Control Aislado por Obra',
-    userPlaceholder: 'Ingrese su usuario o correo',
+    gestorUserLabel: 'Correo, Celular, CPF o Usuario',
+    gestorUserPlaceholder: 'correo@empresa.com, celular o CPF',
+    portalUserLabel: 'Usuario asignado por el Gestor',
+    portalUserPlaceholder: 'Ingrese el usuario entregado por el gestor',
+    portalNotice: 'Acceso exclusivo con el usuario y la contraseña elegidos por el Gestor de esta obra.',
   },
 };
 
@@ -128,30 +169,30 @@ const ROLE_SELECTOR_COPY: Record<
     selectorLabel: 'Selecione seu perfil de acesso',
     enterAsPrefix: 'Entrar como',
     descriptions: {
-      gestor: 'Controle completo das obras, finanças, compras, equipe e portais.',
-      construtor: 'Cronograma, diário de obra, fotos, estoque e compras da sua obra.',
-      cliente: 'Acompanhamento da sua obra, fotos, financeiro e assinaturas.',
-      visitante: 'Visão panorâmica, envio de propostas e postagem nos Classificados (terrenos e casas).',
+      gestor: 'Acesso completo com e-mail, celular, CPF ou usuário e senha.',
+      construtor: 'Use apenas o login e a senha fornecidos pelo Gestor da obra.',
+      cliente: 'Use apenas o login e a senha fornecidos pelo Gestor da obra.',
+      visitante: 'Use apenas o login e a senha temporários fornecidos pelo Gestor da obra.',
     },
   },
   en: {
     selectorLabel: 'Select your access profile',
     enterAsPrefix: 'Sign in as',
     descriptions: {
-      gestor: 'Full control over projects, finances, purchases, team, and portals.',
-      construtor: 'Schedule, daily site log, photos, inventory, and site purchases.',
-      cliente: 'Track your project progress, photos, budget, and digital signatures.',
-      visitante: 'Panoramic view, proposals, and Classifieds (land & houses).',
+      gestor: 'Full access with email, phone, CPF, or username and password.',
+      construtor: 'Use only the login and password assigned by the project Manager.',
+      cliente: 'Use only the login and password assigned by the project Manager.',
+      visitante: 'Use only the login and password assigned by the project Manager.',
     },
   },
   es: {
     selectorLabel: 'Seleccione su perfil de acceso',
     enterAsPrefix: 'Ingresar como',
     descriptions: {
-      gestor: 'Control total de obras, finanzas, compras, equipo y portales.',
-      construtor: 'Cronograma, diario de obra, fotos, inventario y compras de su obra.',
-      cliente: 'Seguimiento de su obra, fotos, finanzas y firmas digitales.',
-      visitante: 'Vista panorámica, propuestas y Clasificados (terrenos y casas).',
+      gestor: 'Acceso completo con correo, celular, CPF o usuario y contraseña.',
+      construtor: 'Use solo el usuario y la contraseña proporcionados por el Gestor.',
+      cliente: 'Use solo el usuario y la contraseña proporcionados por el Gestor.',
+      visitante: 'Use solo el usuario y la contraseña proporcionados por el Gestor.',
     },
   },
 };
@@ -174,13 +215,13 @@ interface LoginViewProps {
   onRegister?: (
     fullName: string,
     email: string,
-    password: string
+    password: string,
+    extra?: { telefone?: string; cpf?: string }
   ) => Promise<{ ok: boolean; needsEmailConfirm?: boolean; error?: string }>;
   onOpenBugReport?: () => void;
 }
 
 export const LoginView: React.FC<LoginViewProps> = ({
-  projects,
   language,
   themeMode = 'light',
   deviceType = 'desktop',
@@ -201,19 +242,19 @@ export const LoginView: React.FC<LoginViewProps> = ({
   const [mode, setMode] = useState<'login' | 'register'>('login');
   const [fullName, setFullName] = useState('');
   const [identifier, setIdentifier] = useState('');
+  const [telefone, setTelefone] = useState('');
+  const [cpf, setCpf] = useState('');
   const [password, setPassword] = useState('');
   const [showPass, setShowPass] = useState(false);
   const [loading, setLoading] = useState(false);
   const [errorMsg, setErrorMsg] = useState('');
   const [successMsg, setSuccessMsg] = useState('');
-  const [showInitialHints, setShowInitialHints] = useState(false);
   const [heroSrc, setHeroSrc] = useState(HERO_ARCHITECTURE_IMAGE);
 
   const handleSelectRole = (role: UserRole) => {
     setSelectedRole(role);
     setErrorMsg('');
     setSuccessMsg('');
-    setShowInitialHints(false);
     if (role !== 'gestor' && mode === 'register') {
       setMode('login');
     }
@@ -221,12 +262,28 @@ export const LoginView: React.FC<LoginViewProps> = ({
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
-    setLoading(true);
     setErrorMsg('');
     setSuccessMsg('');
+
+    if (mode === 'register' && onRegister && selectedRole === 'gestor') {
+      const phoneDigits = telefone.replace(/\D/g, '');
+      if (phoneDigits.length < 10) {
+        setErrorMsg('Informe um número de celular válido com DDD.');
+        return;
+      }
+      if (!isValidCpfClient(cpf)) {
+        setErrorMsg('Informe um CPF válido (11 dígitos).');
+        return;
+      }
+    }
+
+    setLoading(true);
     try {
-      if (mode === 'register' && onRegister) {
-        const res = await onRegister(fullName, identifier, password);
+      if (mode === 'register' && onRegister && selectedRole === 'gestor') {
+        const res = await onRegister(fullName, identifier, password, {
+          telefone: telefone.trim(),
+          cpf: cpf.trim(),
+        });
         if (!res.ok) {
           setErrorMsg(res.error || 'Não foi possível criar a conta.');
         } else if (res.needsEmailConfirm) {
@@ -245,25 +302,6 @@ export const LoginView: React.FC<LoginViewProps> = ({
       setLoading(false);
     }
   };
-
-  // Show only factory-default onboarding credentials for non-gestor portals
-  const firstProject = projects[0];
-  const allDefaultHints: { role: UserRole; label: string; username: string; password: string }[] = [];
-  if (firstProject) {
-    (['construtor', 'cliente', 'visitante'] as const).forEach((r) => {
-      const acc = firstProject.projectAccounts?.[r];
-      if (acc && acc.ativo && acc.password === '123') {
-        allDefaultHints.push({
-          role: r,
-          label: roleLabels[r],
-          username: acc.username,
-          password: acc.password,
-        });
-      }
-    });
-  }
-  const defaultHints =
-    selectedRole === 'gestor' ? [] : allDefaultHints.filter((h) => h.role === selectedRole);
 
   const roleChoices: {
     id: UserRole;
@@ -421,7 +459,7 @@ export const LoginView: React.FC<LoginViewProps> = ({
         <div
           className={`mx-auto my-auto w-full py-3 min-[360px]:py-6 ${
             useSplitLayout
-              ? 'max-w-[390px]'
+              ? 'max-w-[400px]'
               : deviceType === 'tablet'
                 ? 'max-w-lg'
                 : 'max-w-md'
@@ -457,7 +495,7 @@ export const LoginView: React.FC<LoginViewProps> = ({
             </h1>
             <p className="text-sm text-slate-500 leading-relaxed">
               {mode === 'register'
-                ? 'Cadastre seu e-mail e senha para gerenciar suas obras com sincronização na nuvem'
+                ? 'Cadastro exclusivo do Gestor com e-mail, celular, CPF e senha'
                 : copy.loginSubtitle}
             </p>
           </div>
@@ -495,7 +533,7 @@ export const LoginView: React.FC<LoginViewProps> = ({
           </div>
 
           <form onSubmit={handleSubmit} className="mt-5 space-y-4">
-            {mode === 'register' && (
+            {mode === 'register' && selectedRole === 'gestor' && (
               <div>
                 <label
                   htmlFor="login-fullname"
@@ -523,7 +561,11 @@ export const LoginView: React.FC<LoginViewProps> = ({
                 htmlFor="login-user"
                 className="mb-1.5 block text-xs font-semibold text-slate-700"
               >
-                {mode === 'register' ? 'E-mail' : copy.loginUserLabel}
+                {mode === 'register'
+                  ? 'E-mail'
+                  : selectedRole === 'gestor'
+                    ? heroCopy.gestorUserLabel
+                    : heroCopy.portalUserLabel}
               </label>
               <div className="relative">
                 <User className="pointer-events-none absolute left-3.5 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-400" />
@@ -537,11 +579,69 @@ export const LoginView: React.FC<LoginViewProps> = ({
                     setIdentifier(e.target.value);
                     if (errorMsg) setErrorMsg('');
                   }}
-                  placeholder={mode === 'register' ? 'nome@empresa.com.br' : heroCopy.userPlaceholder}
+                  placeholder={
+                    mode === 'register'
+                      ? 'nome@empresa.com.br'
+                      : selectedRole === 'gestor'
+                        ? heroCopy.gestorUserPlaceholder
+                        : heroCopy.portalUserPlaceholder
+                  }
                   className="w-full rounded-xl border border-slate-200 bg-slate-50/70 pl-10 pr-4 py-3 text-sm text-slate-900 placeholder:text-slate-400 transition-colors focus:bg-white focus:border-blue-700 focus:outline-none"
                 />
               </div>
             </div>
+
+            {mode === 'register' && selectedRole === 'gestor' && (
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                <div>
+                  <label
+                    htmlFor="login-phone"
+                    className="mb-1.5 block text-xs font-semibold text-slate-700"
+                  >
+                    Celular (WhatsApp)
+                  </label>
+                  <div className="relative">
+                    <Phone className="pointer-events-none absolute left-3.5 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-400" />
+                    <input
+                      id="login-phone"
+                      type="tel"
+                      required
+                      value={telefone}
+                      onChange={(e) => {
+                        setTelefone(formatPhoneBR(e.target.value));
+                        if (errorMsg) setErrorMsg('');
+                      }}
+                      placeholder="(11) 99999-9999"
+                      className="w-full rounded-xl border border-slate-200 bg-slate-50/70 pl-10 pr-3 py-3 text-sm tabular-nums text-slate-900 placeholder:text-slate-400 transition-colors focus:bg-white focus:border-blue-700 focus:outline-none"
+                    />
+                  </div>
+                </div>
+                <div>
+                  <label
+                    htmlFor="login-cpf"
+                    className="mb-1.5 block text-xs font-semibold text-slate-700"
+                  >
+                    CPF
+                  </label>
+                  <div className="relative">
+                    <IdCard className="pointer-events-none absolute left-3.5 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-400" />
+                    <input
+                      id="login-cpf"
+                      type="text"
+                      inputMode="numeric"
+                      required
+                      value={cpf}
+                      onChange={(e) => {
+                        setCpf(formatCpfBR(e.target.value));
+                        if (errorMsg) setErrorMsg('');
+                      }}
+                      placeholder="000.000.000-00"
+                      className="w-full rounded-xl border border-slate-200 bg-slate-50/70 pl-10 pr-3 py-3 text-sm tabular-nums text-slate-900 placeholder:text-slate-400 transition-colors focus:bg-white focus:border-blue-700 focus:outline-none"
+                    />
+                  </div>
+                </div>
+              </div>
+            )}
 
             <div>
               <label
@@ -621,44 +721,16 @@ export const LoginView: React.FC<LoginViewProps> = ({
                 </button>
               </div>
             )}
+
+            {selectedRole !== 'gestor' && (
+              <div className="rounded-xl border border-slate-200 bg-slate-50/70 px-3.5 py-2.5 flex items-start gap-2">
+                <ShieldCheck className="h-4 w-4 text-blue-700 shrink-0 mt-0.5" />
+                <p className="text-[11px] leading-relaxed text-slate-600">
+                  {heroCopy.portalNotice}
+                </p>
+              </div>
+            )}
           </form>
-
-          {selectedRole !== 'gestor' && defaultHints.length > 0 && (
-            <div className="mt-7 border-t border-slate-100 pt-5 space-y-3">
-              <button
-                type="button"
-                onClick={() => setShowInitialHints((s) => !s)}
-                className="inline-flex items-center gap-1.5 text-xs font-medium text-slate-500 transition-colors hover:text-slate-900"
-              >
-                <ShieldCheck className="h-3.5 w-3.5 text-blue-700 shrink-0" />
-                {showInitialHints ? heroCopy.hintsToggleHide : heroCopy.hintsToggleShow}
-              </button>
-
-              {showInitialHints && (
-                <div className="divide-y divide-slate-100 rounded-xl border border-slate-200 bg-slate-50/70 overflow-hidden">
-                  {defaultHints.map((hint) => (
-                    <button
-                      key={`${hint.role}_${hint.username}`}
-                      type="button"
-                      onClick={() => {
-                        setIdentifier(hint.username);
-                        setPassword(hint.password);
-                        setErrorMsg('');
-                      }}
-                      className="flex w-full items-center justify-between gap-3 px-3.5 py-2.5 text-left transition-colors hover:bg-white"
-                    >
-                      <span className="text-xs font-semibold text-slate-900 truncate">
-                        {hint.label}
-                      </span>
-                      <span className="font-mono text-[11px] text-slate-500 shrink-0 tabular-nums">
-                        {hint.username} · {hint.password}
-                      </span>
-                    </button>
-                  ))}
-                </div>
-              )}
-            </div>
-          )}
         </div>
 
         {/* Quiet Footer */}

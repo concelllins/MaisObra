@@ -2,7 +2,8 @@ import 'dotenv/config';
 import crypto from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
-import express, { Request, Response } from 'express';
+import express from 'express';
+import type { Request, Response } from 'express';
 import { createClient } from '@supabase/supabase-js';
 
 type PlanTier = 'bronze' | 'prata' | 'ouro' | 'platinum';
@@ -549,7 +550,9 @@ async function startServer() {
   });
 
   // Frontend middleware (Vite in dev, static dist in production)
-  if (process.env.NODE_ENV !== 'production') {
+  const isProduction =
+    process.env.NODE_ENV === 'production' || process.env.npm_lifecycle_event === 'start';
+  if (!isProduction) {
     const { createServer: createViteServer } = await import('vite');
     const vite = await createViteServer({
       server: { middlewareMode: true },

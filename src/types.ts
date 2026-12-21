@@ -50,6 +50,7 @@ export interface UserProfile {
   nome: string;
   email: string;
   telefone: string;
+  cpf?: string;
   cargo: string;
   documentoProfissional: string;
   empresa: string;
@@ -617,6 +618,10 @@ export interface TeamMemberInvite {
   id: string;
   nome: string;
   emailOrUsername: string;
+  username?: string;
+  password?: string;
+  telefone?: string;
+  cpf?: string;
   role: TeamInviteRole;
   projetoId?: string;
   ativo: boolean;
@@ -637,6 +642,7 @@ export interface SubscriptionState {
   externalCustomerId?: string;
   externalSubscriptionId?: string;
   lastPaymentAt?: string;
+  developerFullAccess?: boolean;
   updatedAt: string;
 }
 

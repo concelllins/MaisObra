@@ -371,15 +371,21 @@ export async function signInSupabaseEmail(
 export async function signUpSupabaseEmail(
   email: string,
   password: string,
-  fullName?: string
+  fullName?: string,
+  extra?: { telefone?: string; cpf?: string }
 ): Promise<{ user: User | null; needsEmailConfirm?: boolean; error?: string }> {
   if (!isSupabaseConfigured || !supabase) {
     return { user: null, error: 'Supabase não configurado no .env.' };
   }
+  const metadata: Record<string, string> = {};
+  if (fullName?.trim()) metadata.full_name = fullName.trim();
+  if (extra?.telefone?.trim()) metadata.telefone = extra.telefone.trim();
+  if (extra?.cpf?.trim()) metadata.cpf = extra.cpf.trim();
+
   const { data, error } = await supabase.auth.signUp({
     email: email.trim(),
     password,
-    options: fullName ? { data: { full_name: fullName.trim() } } : undefined,
+    options: Object.keys(metadata).length > 0 ? { data: metadata } : undefined,
   });
   if (error) {
     return { user: null, error: error.message };
@@ -805,6 +811,7 @@ export async function fetchWorkspaceFromSupabase(
           ),
           maxVisitors: Number((ws as Record<string, unknown>).max_visitors ?? 1),
           currentPeriodEnd: (ws.current_period_end as string) || new Date(Date.now() + 30 * 86400000).toISOString(),
+          ...(Number(ws.max_active_projects ?? 0) >= 999 ? { developerFullAccess: true } : {}),
         }
       : null,
   };

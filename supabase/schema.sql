@@ -2070,6 +2070,8 @@ set search_path = public, extensions
 as $$
 declare
   v_ident text := lower(btrim(coalesce(p_identifier, '')));
+  v_ident_digits text := regexp_replace(coalesce(p_identifier, ''), '\D', '', 'g');
+  v_ident_phone text;
   v_pass text := coalesce(p_password, '');
   v_pass_trimmed text := btrim(coalesce(p_password, ''));
   v_ws_found boolean := false;
@@ -2079,6 +2081,10 @@ declare
   v_ws_g_prof jsonb := '{}'::jsonb;
   v_g_user text;
   v_g_email text;
+  v_g_phone text;
+  v_g_cpf text;
+  v_g_doc_digits text;
+  v_g_ident_match boolean := false;
   v_g_ativo boolean;
   v_match_gestor boolean := false;
   v_roles text[];
@@ -2089,7 +2095,13 @@ declare
   v_token_hash text;
 begin
   if v_ident = '' or v_pass_trimmed = '' then
-    return jsonb_build_object('ok', false, 'error', 'Informe usuário/e-mail e senha.');
+    return jsonb_build_object('ok', false, 'error', 'Informe login e senha para entrar.');
+  end if;
+
+  if length(v_ident_digits) >= 12 and left(v_ident_digits, 2) = '55' then
+    v_ident_phone := substr(v_ident_digits, 3);
+  else
+    v_ident_phone := v_ident_digits;
   end if;
 
   delete from public.portal_sessions where expires_at <= now();
@@ -2103,10 +2115,30 @@ begin
   if v_ws_found then
     v_g_user := lower(btrim(coalesce(nullif(btrim(v_ws_g_acc->>'username'), ''), 'gestor')));
     v_g_email := lower(btrim(coalesce(v_ws_g_prof->>'email', '')));
+    v_g_phone := regexp_replace(coalesce(v_ws_g_prof->>'telefone', ''), '\D', '', 'g');
+    if length(v_g_phone) >= 12 and left(v_g_phone, 2) = '55' then
+      v_g_phone := substr(v_g_phone, 3);
+    end if;
+    v_g_cpf := regexp_replace(coalesce(v_ws_g_prof->>'cpf', ''), '\D', '', 'g');
+    if length(v_g_cpf) <> 11 then
+      v_g_doc_digits := regexp_replace(coalesce(v_ws_g_prof->>'documentoProfissional', ''), '\D', '', 'g');
+      if length(v_g_doc_digits) = 11 then
+        v_g_cpf := v_g_doc_digits;
+      else
+        v_g_cpf := '';
+      end if;
+    end if;
     v_g_ativo := public.safe_boolean(v_ws_g_acc->>'ativo', true);
 
+    v_g_ident_match := (
+      v_ident = v_g_user
+      or (v_g_email <> '' and v_ident = v_g_email)
+      or (length(v_g_phone) >= 8 and v_ident_phone = v_g_phone)
+      or (length(v_g_cpf) = 11 and v_ident_digits = v_g_cpf)
+    );
+
     if v_ws_hash is not null then
-      if (v_ident = v_g_user or (v_g_email <> '' and v_ident = v_g_email))
+      if v_g_ident_match
          and (
            crypt(v_pass, v_ws_hash) = v_ws_hash
            or (v_pass_trimmed <> v_pass and crypt(v_pass_trimmed, v_ws_hash) = v_ws_hash)
@@ -2136,7 +2168,7 @@ begin
         );
       end if;
     elsif v_ws_owner is not null
-       and (v_ident = v_g_user or (v_g_email <> '' and v_ident = v_g_email))
+       and v_g_ident_match
        and (p_expected_role is null or p_expected_role = '' or p_expected_role = 'gestor') then
       return jsonb_build_object(
         'ok', false,
@@ -2159,10 +2191,7 @@ begin
       where o.workspace_id = 'default'
         and a.role = v_r
         and a.password_hash is not null
-        and (
-          lower(btrim(a.username)) = v_ident
-          or (coalesce(btrim(a.profile->>'email'), '') <> '' and lower(btrim(a.profile->>'email')) = v_ident)
-        )
+        and lower(btrim(a.username)) = v_ident
       order by o.created_at asc
     loop
       if crypt(v_pass, v_acesso.password_hash) = v_acesso.password_hash
@@ -2764,8 +2793,8 @@ begin
   if not coalesce(v_actor.valid, false) then
     return jsonb_build_object('ok', false, 'error', 'Usuário não autenticado.');
   end if;
-  if v_actor.role = 'visitante' then
-    return jsonb_build_object('ok', false, 'error', 'O usuário visitante não tem permissão para alterar a senha.');
+  if v_actor.role <> 'gestor' then
+    return jsonb_build_object('ok', false, 'error', 'Apenas o Gestor pode definir ou alterar o login e a senha deste perfil.');
   end if;
 
   if v_actor.role = 'gestor' then

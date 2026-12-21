@@ -55,7 +55,11 @@ import {
 } from '../types';
 import {
   getPlanDisplayName,
+  hasPlanFeature,
   isSubscriptionActive,
+  PaidPlanTier,
+  PLAN_CONFIGS,
+  PLAN_ORDER,
   SUBSCRIPTION_STATUS_LABELS,
   UsageCounts,
 } from '../config/plans';
@@ -97,7 +101,8 @@ interface ConfiguracoesViewProps {
   onSupabaseRegister: (
     fullName: string,
     email: string,
-    password: string
+    password: string,
+    extra?: { telefone?: string; cpf?: string }
   ) => Promise<{ ok: boolean; needsEmailConfirm?: boolean; error?: string }>;
   onUpdateUserProfile: (patch: Partial<UserProfile>) => void;
   onChangeOwnPassword: (
@@ -135,9 +140,17 @@ interface ConfiguracoesViewProps {
   visitorPortalLocked?: boolean;
   onRequestVisitorUpgrade?: () => void;
   onOpenPricing?: () => void;
+  onEnableFullAccess?: () => void;
+  onDisableFullAccess?: (tier?: PaidPlanTier) => void;
+  onActivatePlanTier?: (tier: PaidPlanTier) => void;
   onAddTeamMemberInvite?: (input: {
     nome: string;
     emailOrUsername: string;
+    username?: string;
+    password?: string;
+    telefone?: string;
+    cpf?: string;
+    projetoId?: string;
     role: TeamInviteRole;
   }) => { ok: boolean; error?: string };
   onToggleTeamMemberActive?: (id: string) => { ok: boolean } | void;
@@ -279,6 +292,9 @@ export const ConfiguracoesView: React.FC<ConfiguracoesViewProps> = ({
   visitorPortalLocked = false,
   onRequestVisitorUpgrade,
   onOpenPricing,
+  onEnableFullAccess,
+  onDisableFullAccess,
+  onActivatePlanTier,
   onAddTeamMemberInvite,
   onToggleTeamMemberActive,
   onRemoveTeamMemberInvite,
@@ -291,11 +307,62 @@ export const ConfiguracoesView: React.FC<ConfiguracoesViewProps> = ({
   const archivedProjects = projects.filter((p) => p.arquivada);
   const isGestor = loggedInRole === 'gestor';
   const canEditProjectSummary = isGestor || loggedInRole === 'construtor';
+  const [activeAddRole, setActiveAddRole] = useState<TeamInviteRole | null>(null);
   const [inviteNome, setInviteNome] = useState('');
   const [inviteIdent, setInviteIdent] = useState('');
-  const [inviteRole, setInviteRole] = useState<TeamInviteRole>('construtor');
+  const [inviteUsername, setInviteUsername] = useState('');
+  const [invitePassword, setInvitePassword] = useState('');
+  const [inviteShowPass, setInviteShowPass] = useState(false);
+  const [inviteTelefone, setInviteTelefone] = useState('');
+  const [inviteCpf, setInviteCpf] = useState('');
+  const [inviteProjectId, setInviteProjectId] = useState(project.id);
+  const [revealedMemberPass, setRevealedMemberPass] = useState<Record<string, boolean>>({});
+  const [copiedMemberId, setCopiedMemberId] = useState<string | null>(null);
   const [inviteError, setInviteError] = useState<string | null>(null);
-  const [inviteSaved, setInviteSaved] = useState(false);
+  const [inviteSaved, setInviteSaved] = useState<string | null>(null);
+
+  useEffect(() => {
+    setInviteProjectId(project.id);
+  }, [project.id]);
+
+  const resetInviteForm = () => {
+    setInviteNome('');
+    setInviteIdent('');
+    setInviteUsername('');
+    setInvitePassword('');
+    setInviteShowPass(false);
+    setInviteTelefone('');
+    setInviteCpf('');
+    setInviteProjectId(project.id);
+    setInviteError(null);
+  };
+
+  const generateInvitePassword = () => {
+    const chars = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
+    let code = '';
+    for (let i = 0; i < 8; i++) {
+      code += chars[Math.floor(Math.random() * chars.length)];
+    }
+    setInvitePassword(code);
+    setInviteShowPass(true);
+    setInviteError(null);
+  };
+
+  const formatPhoneInput = (raw: string) => {
+    const digits = raw.replace(/\D/g, '').slice(0, 11);
+    if (digits.length <= 2) return digits;
+    if (digits.length <= 6) return `(${digits.slice(0, 2)}) ${digits.slice(2)}`;
+    if (digits.length <= 10) return `(${digits.slice(0, 2)}) ${digits.slice(2, 6)}-${digits.slice(6)}`;
+    return `(${digits.slice(0, 2)}) ${digits.slice(2, 7)}-${digits.slice(7)}`;
+  };
+
+  const formatCpfInput = (raw: string) => {
+    const digits = raw.replace(/\D/g, '').slice(0, 11);
+    if (digits.length <= 3) return digits;
+    if (digits.length <= 6) return `${digits.slice(0, 3)}.${digits.slice(3)}`;
+    if (digits.length <= 9) return `${digits.slice(0, 3)}.${digits.slice(3, 6)}.${digits.slice(6)}`;
+    return `${digits.slice(0, 3)}.${digits.slice(3, 6)}.${digits.slice(6, 9)}-${digits.slice(9)}`;
+  };
 
   // Supabase cloud setup & manual sync controls (hidden behind creator password)
   const [devUnlocked, setDevUnlocked] = useState(false);
@@ -592,6 +659,8 @@ export const ConfiguracoesView: React.FC<ConfiguracoesViewProps> = ({
   const [clPasswordDraft, setClPasswordDraft] = useState(project.projectAccounts.cliente.password);
   const [clAtivoDraft, setClAtivoDraft] = useState(project.projectAccounts.cliente.ativo);
   const [accessesSaved, setAccessesSaved] = useState(false);
+  const [accessesError, setAccessesError] = useState('');
+  const [visitorError, setVisitorError] = useState('');
 
   useEffect(() => {
     setGUsernameDraft(gestorAccount.username);
@@ -615,15 +684,39 @@ export const ConfiguracoesView: React.FC<ConfiguracoesViewProps> = ({
 
   const handleSavePortalAccesses = (e: React.FormEvent) => {
     e.preventDefault();
+    setAccessesError('');
+    setAccessesSaved(false);
+
+    const cUser = cUsernameDraft.trim();
+    const cPass = cPasswordDraft.trim();
+    const clUser = clUsernameDraft.trim();
+    const clPass = clPasswordDraft.trim();
+
+    if (cAtivoDraft && (!cUser || (!cPass && !project.projectAccounts.construtor.password.trim() && !supabaseStatus.multiUserReady))) {
+      setAccessesError('Defina o login e a senha do Construtor antes de ativar o acesso.');
+      return;
+    }
+    if (cAtivoDraft && !cUser) {
+      setAccessesError('Defina o login do Construtor.');
+      return;
+    }
+    if (clAtivoDraft && (!clUser || (!clPass && !project.projectAccounts.cliente.password.trim() && !supabaseStatus.multiUserReady))) {
+      setAccessesError('Defina o login e a senha do Cliente antes de ativar o acesso.');
+      return;
+    }
+    if (clAtivoDraft && !clUser) {
+      setAccessesError('Defina o login do Cliente.');
+      return;
+    }
+
     const gPass = gPasswordDraft.trim();
     onUpdateGestorAccount({
       username: gUsernameDraft.trim() || 'gestor',
       ...(gPass ? { password: gPass } : {}),
     });
 
-    const cPass = cPasswordDraft.trim();
     const cResult = onUpdateProjectAuthAccount('construtor', {
-      username: cUsernameDraft.trim() || 'construtor',
+      username: cUser || 'construtor',
       ...(cPass ? { password: cPass } : {}),
       ativo: cAtivoDraft,
     });
@@ -631,9 +724,8 @@ export const ConfiguracoesView: React.FC<ConfiguracoesViewProps> = ({
       setCAtivoDraft(project.projectAccounts.construtor.ativo);
     }
 
-    const clPass = clPasswordDraft.trim();
     const clResult = onUpdateProjectAuthAccount('cliente', {
-      username: clUsernameDraft.trim() || 'cliente',
+      username: clUser || 'cliente',
       ...(clPass ? { password: clPass } : {}),
       ativo: clAtivoDraft,
     });
@@ -654,13 +746,25 @@ export const ConfiguracoesView: React.FC<ConfiguracoesViewProps> = ({
 
   const handleSaveVisitorConfig = (e: React.FormEvent) => {
     e.preventDefault();
+    setVisitorError('');
+    setVisitorSaved(false);
     if (visitorPortalLocked) {
       onRequestVisitorUpgrade?.();
       return;
     }
+    const nextUser = vUsername.trim();
+    const nextPass = vPassword.trim();
+    if (!nextUser) {
+      setVisitorError('Informe o login do Visitante.');
+      return;
+    }
+    if (vAtivo && !nextPass && !project.projectAccounts.visitante.password.trim() && !supabaseStatus.multiUserReady) {
+      setVisitorError('Defina uma senha para o Visitante antes de ativar o acesso.');
+      return;
+    }
     const vResult = onUpdateProjectAuthAccount('visitante', {
-      username: vUsername.trim() || 'visitante',
-      password: vPassword.trim() || '123',
+      username: nextUser,
+      ...(nextPass ? { password: nextPass } : {}),
       ativo: vAtivo,
       expiraEm: vExpiraEm,
       observacoes: vObs.trim(),
@@ -684,9 +788,10 @@ export const ConfiguracoesView: React.FC<ConfiguracoesViewProps> = ({
     }
     setVPassword(code);
     setShowVisitorPass(true);
+    setVisitorError('');
   };
 
-  const visitorInviteText = `Acesso ao Portal do Visitante — *MaisObra* (${project.nome}):\nUsuário: ${vUsername.trim() || 'visitante'}\nSenha: ${vPassword.trim() || '123'}${
+  const visitorInviteText = `Acesso ao Portal do Visitante — *MaisObra* (${project.nome}):\nLogin: ${vUsername.trim() || 'visitante'}\nSenha: ${vPassword.trim() || '(defina a senha)'}${
     vExpiraEm ? `\nVálido até: ${vExpiraEm.split('-').reverse().join('/')}` : ''
   }`;
 
@@ -702,6 +807,7 @@ export const ConfiguracoesView: React.FC<ConfiguracoesViewProps> = ({
   const [uNome, setUNome] = useState(userProfile.nome);
   const [uEmail, setUEmail] = useState(userProfile.email);
   const [uTelefone, setUTelefone] = useState(userProfile.telefone);
+  const [uCpf, setUCpf] = useState(userProfile.cpf || '');
   const [uCargo, setUCargo] = useState(userProfile.cargo);
   const [uDoc, setUDoc] = useState(userProfile.documentoProfissional);
   const [uEmpresa, setUEmpresa] = useState(userProfile.empresa);
@@ -743,6 +849,7 @@ export const ConfiguracoesView: React.FC<ConfiguracoesViewProps> = ({
     setUNome(userProfile.nome);
     setUEmail(userProfile.email);
     setUTelefone(userProfile.telefone);
+    setUCpf(userProfile.cpf || '');
     setUCargo(userProfile.cargo);
     setUDoc(userProfile.documentoProfissional);
     setUEmpresa(userProfile.empresa);
@@ -803,6 +910,7 @@ export const ConfiguracoesView: React.FC<ConfiguracoesViewProps> = ({
       nome: uNome.trim(),
       email: uEmail.trim(),
       telefone: uTelefone.trim(),
+      ...(isGestor ? { cpf: uCpf.trim() } : {}),
       cargo: uCargo.trim(),
       documentoProfissional: uDoc.trim(),
       empresa: uEmpresa.trim(),
@@ -859,7 +967,7 @@ export const ConfiguracoesView: React.FC<ConfiguracoesViewProps> = ({
             <p className="text-xs text-slate-500">{copy.settingsSubtitle}</p>
           </div>
           <div className="flex flex-wrap items-center gap-2 shrink-0">
-            {isGestor && onOpenPricing && (
+            {onOpenPricing && (
               <button
                 type="button"
                 onClick={onOpenPricing}
@@ -869,17 +977,15 @@ export const ConfiguracoesView: React.FC<ConfiguracoesViewProps> = ({
                 Planos & Limites
               </button>
             )}
-            {isGestor && (
-              <button
-                type="button"
-                disabled={sbBusy}
-                onClick={() => void handleTestSupabaseConnection()}
-                className="inline-flex items-center gap-1.5 rounded-lg border border-blue-200 bg-blue-50 px-3.5 py-2 text-xs font-semibold text-blue-800 hover:bg-blue-100 disabled:opacity-60 whitespace-nowrap shrink-0"
-              >
-                <RefreshCw className={`h-3.5 w-3.5 ${sbBusy ? 'animate-spin' : ''}`} />
-                Testar Conexão Supabase
-              </button>
-            )}
+            <button
+              type="button"
+              disabled={sbBusy}
+              onClick={() => void handleTestSupabaseConnection()}
+              className="inline-flex items-center gap-1.5 rounded-lg border border-blue-200 bg-blue-50 px-3.5 py-2 text-xs font-semibold text-blue-800 hover:bg-blue-100 disabled:opacity-60 whitespace-nowrap shrink-0"
+            >
+              <RefreshCw className={`h-3.5 w-3.5 ${sbBusy ? 'animate-spin' : ''}`} />
+              Testar Conexão Supabase
+            </button>
             <button
               type="button"
               onClick={onResetAppSettings}
@@ -915,6 +1021,148 @@ export const ConfiguracoesView: React.FC<ConfiguracoesViewProps> = ({
             </button>
           </div>
         </div>
+      )}
+
+      {/* Controle Total do Programador — Habilita 100% das funções */}
+      {devUnlocked && subscription && (
+        <section
+          id="sec-cfg-dev-full"
+          className={`rounded-xl border p-6 space-y-5 scroll-mt-20 ${
+            subscription.developerFullAccess
+              ? 'border-emerald-300 bg-emerald-50/40'
+              : 'border-blue-200 bg-white'
+          }`}
+        >
+          <div className="flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
+            <div className="flex items-start gap-3">
+              <div
+                className={`flex h-10 w-10 shrink-0 items-center justify-center rounded-xl border ${
+                  subscription.developerFullAccess
+                    ? 'border-emerald-300 bg-emerald-100 text-emerald-800'
+                    : 'border-blue-200 bg-blue-50 text-blue-700'
+                }`}
+              >
+                {subscription.developerFullAccess ? (
+                  <Unlock className="h-5 w-5" />
+                ) : (
+                  <ShieldCheck className="h-5 w-5" />
+                )}
+              </div>
+              <div>
+                <h2 className="text-sm font-bold text-slate-900">
+                  {subscription.developerFullAccess
+                    ? 'Modo Programador Ativo — 100% das Funções Habilitadas'
+                    : 'Habilitar 100% das Funções (Modo Programador)'}
+                </h2>
+                <p className="mt-0.5 text-xs text-slate-600">
+                  {subscription.developerFullAccess
+                    ? 'Todos os módulos, obras e limites de usuários estão liberados sem restrições ou bloqueios de pagamento.'
+                    : 'Libera instantaneamente Portal do Visitante, Assinatura Digital, Classificados, obras e usuários ilimitados, removendo qualquer bloqueio de plano.'}
+                </p>
+              </div>
+            </div>
+
+            <div className="flex flex-wrap items-center gap-2 shrink-0">
+              {subscription.developerFullAccess ? (
+                <button
+                  type="button"
+                  onClick={() => onDisableFullAccess?.('bronze')}
+                  className="inline-flex items-center gap-1.5 rounded-lg border border-slate-300 bg-white px-4 py-2 text-xs font-semibold text-slate-800 hover:bg-slate-50 whitespace-nowrap"
+                >
+                  <Lock className="h-3.5 w-3.5" />
+                  Voltar aos Limites do Plano
+                </button>
+              ) : (
+                <button
+                  type="button"
+                  onClick={() => onEnableFullAccess?.()}
+                  className="inline-flex items-center gap-1.5 rounded-lg bg-emerald-700 px-4 py-2.5 text-xs font-semibold text-white hover:bg-emerald-800 whitespace-nowrap"
+                >
+                  <Unlock className="h-3.5 w-3.5" />
+                  Habilitar 100% das Funções
+                </button>
+              )}
+            </div>
+          </div>
+
+          <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-2 lg:grid-cols-3">
+            {[
+              { label: 'Portal do Visitante', active: hasPlanFeature(subscription, 'visitante_portal') },
+              { label: 'Assinatura Digital', active: hasPlanFeature(subscription, 'assinatura_digital') },
+              { label: 'Classificados', active: hasPlanFeature(subscription, 'classificados') },
+              {
+                label: subscription.developerFullAccess
+                  ? 'Obras Ativas & Arquivadas (Ilimitadas)'
+                  : `Obras (${subscription.maxActiveProjects} ativas / ${subscription.maxArchivedProjects} arq.)`,
+                active: Boolean(subscription.developerFullAccess),
+              },
+              {
+                label: subscription.developerFullAccess
+                  ? 'Equipe & Visitantes (Ilimitados)'
+                  : `Usuários (${subscription.maxManagers}G / ${subscription.maxBuilders}C / ${subscription.maxClients}Cl / ${subscription.maxVisitors ?? 1}V)`,
+                active: Boolean(subscription.developerFullAccess),
+              },
+              {
+                label: subscription.developerFullAccess
+                  ? 'Bloqueio / Paywall Desativado'
+                  : isSubscriptionActive(subscription)
+                    ? 'Assinatura Ativa'
+                    : 'Assinatura Bloqueada',
+                active: isSubscriptionActive(subscription),
+              },
+            ].map((item) => (
+              <div
+                key={item.label}
+                className={`flex items-center justify-between gap-2 rounded-lg border px-3 py-2 text-xs ${
+                  item.active
+                    ? 'border-emerald-200 bg-white text-emerald-900'
+                    : 'border-slate-200 bg-slate-50 text-slate-600'
+                }`}
+              >
+                <span className="font-medium truncate">{item.label}</span>
+                {item.active ? (
+                  <CheckCircle2 className="h-4 w-4 text-emerald-600 shrink-0" />
+                ) : (
+                  <Lock className="h-3.5 w-3.5 text-slate-400 shrink-0" />
+                )}
+              </div>
+            ))}
+          </div>
+
+          <div className="flex flex-wrap items-center gap-2 border-t border-slate-200/70 pt-4">
+            <span className="text-[11px] font-semibold text-slate-600 mr-1">
+              Alternar rápido:
+            </span>
+            <button
+              type="button"
+              onClick={() => onEnableFullAccess?.()}
+              className={`rounded-lg border px-3 py-1.5 text-[11px] font-semibold transition-colors whitespace-nowrap ${
+                subscription.developerFullAccess
+                  ? 'border-emerald-700 bg-emerald-700 text-white'
+                  : 'border-emerald-300 bg-emerald-50 text-emerald-800 hover:bg-emerald-100'
+              }`}
+            >
+              100% Total (Ilimitado)
+            </button>
+            {PLAN_ORDER.map((tierId) => {
+              const isCurrent = !subscription.developerFullAccess && subscription.planTier === tierId;
+              return (
+                <button
+                  key={tierId}
+                  type="button"
+                  onClick={() => onActivatePlanTier?.(tierId)}
+                  className={`rounded-lg border px-3 py-1.5 text-[11px] font-semibold transition-colors whitespace-nowrap ${
+                    isCurrent
+                      ? 'border-blue-700 bg-blue-700 text-white'
+                      : 'border-slate-200 bg-white text-slate-700 hover:bg-slate-50'
+                  }`}
+                >
+                  {PLAN_CONFIGS[tierId].name}
+                </button>
+              );
+            })}
+          </div>
+        </section>
       )}
 
       {/* Banco de Dados na Nuvem (Supabase) — Visível apenas ao programador autenticado */}
@@ -1207,7 +1455,7 @@ export const ConfiguracoesView: React.FC<ConfiguracoesViewProps> = ({
       )}
 
       {/* Plano, Assinatura, Limites & Convites de Equipe — Oculto na Área do Programador */}
-      {devUnlocked && isGestor && subscription && usageCounts && (
+      {devUnlocked && subscription && usageCounts && (
         <section
           id="sec-cfg-plano"
           className="rounded-xl border border-slate-200 bg-white p-6 space-y-5 scroll-mt-20"
@@ -1217,7 +1465,9 @@ export const ConfiguracoesView: React.FC<ConfiguracoesViewProps> = ({
               <Crown className="mt-0.5 h-5 w-5 text-blue-700 shrink-0" />
               <div>
                 <h2 className="text-sm font-semibold text-slate-900">
-                  Plano Atual: {getPlanDisplayName(subscription.planTier)}
+                  {subscription.developerFullAccess
+                    ? 'Acesso Total (Programador) — 100% Liberado'
+                    : `Plano Atual: ${getPlanDisplayName(subscription.planTier)}`}
                 </h2>
                 <p className="text-xs text-slate-500">
                   Status:{' '}
@@ -1226,7 +1476,9 @@ export const ConfiguracoesView: React.FC<ConfiguracoesViewProps> = ({
                       isSubscriptionActive(subscription) ? 'text-emerald-700' : 'text-red-600'
                     }
                   >
-                    {SUBSCRIPTION_STATUS_LABELS[subscription.subscriptionStatus]}
+                    {subscription.developerFullAccess
+                      ? 'Ativo · Ilimitado'
+                      : SUBSCRIPTION_STATUS_LABELS[subscription.subscriptionStatus]}
                   </strong>{' '}
                   · Gerencie limites de obras e convites da sua equipe. Seus dados nunca são
                   apagados em caso de atraso ou cancelamento.
@@ -1250,159 +1502,57 @@ export const ConfiguracoesView: React.FC<ConfiguracoesViewProps> = ({
             <div className="rounded-lg border border-slate-200 bg-slate-50 px-3 py-2.5">
               <p className="text-[11px] font-medium text-slate-500">Obras Ativas</p>
               <p className="mt-0.5 font-mono text-sm font-bold tabular-nums text-slate-900">
-                {usageCounts.activeProjects}/{subscription.maxActiveProjects}
+                {usageCounts.activeProjects}/{subscription.developerFullAccess ? '∞' : subscription.maxActiveProjects}
               </p>
             </div>
             <div className="rounded-lg border border-slate-200 bg-slate-50 px-3 py-2.5">
               <p className="text-[11px] font-medium text-slate-500">Obras Arquivadas</p>
               <p className="mt-0.5 font-mono text-sm font-bold tabular-nums text-slate-900">
-                {usageCounts.archivedProjects}/{subscription.maxArchivedProjects}
+                {usageCounts.archivedProjects}/{subscription.developerFullAccess ? '∞' : subscription.maxArchivedProjects}
               </p>
             </div>
             <div className="rounded-lg border border-slate-200 bg-slate-50 px-3 py-2.5">
               <p className="text-[11px] font-medium text-slate-500">Gestores</p>
               <p className="mt-0.5 font-mono text-sm font-bold tabular-nums text-slate-900">
-                {usageCounts.managers}/{subscription.maxManagers}
+                {usageCounts.managers}/{subscription.developerFullAccess ? '∞' : subscription.maxManagers}
               </p>
             </div>
             <div className="rounded-lg border border-slate-200 bg-slate-50 px-3 py-2.5">
               <p className="text-[11px] font-medium text-slate-500">Construtores</p>
               <p className="mt-0.5 font-mono text-sm font-bold tabular-nums text-slate-900">
-                {usageCounts.builders}/{subscription.maxBuilders}
+                {usageCounts.builders}/{subscription.developerFullAccess ? '∞' : subscription.maxBuilders}
               </p>
             </div>
             <div className="rounded-lg border border-slate-200 bg-slate-50 px-3 py-2.5">
               <p className="text-[11px] font-medium text-slate-500">Clientes</p>
               <p className="mt-0.5 font-mono text-sm font-bold tabular-nums text-slate-900">
-                {usageCounts.clients}/{subscription.maxClients}
+                {usageCounts.clients}/{subscription.developerFullAccess ? '∞' : subscription.maxClients}
               </p>
             </div>
             <div className="rounded-lg border border-slate-200 bg-slate-50 px-3 py-2.5">
               <p className="text-[11px] font-medium text-slate-500">Visitantes</p>
               <p className="mt-0.5 font-mono text-sm font-bold tabular-nums text-slate-900">
-                {usageCounts.visitors}/{subscription.maxVisitors ?? 1}
+                {usageCounts.visitors}/{subscription.developerFullAccess ? '∞' : (subscription.maxVisitors ?? 1)}
               </p>
             </div>
           </div>
 
-          {onAddTeamMemberInvite && (
-            <div className="border-t border-slate-100 pt-4 space-y-3">
-              <div className="flex items-center gap-2">
-                <Users className="h-4 w-4 text-slate-600" />
-                <h3 className="text-xs font-semibold text-slate-900">
-                  Convites de Equipe & Clientes (Controle por Plano)
-                </h3>
-              </div>
-
-              <form
-                onSubmit={(e) => {
-                  e.preventDefault();
-                  setInviteError(null);
-                  const res = onAddTeamMemberInvite({
-                    nome: inviteNome,
-                    emailOrUsername: inviteIdent,
-                    role: inviteRole,
-                  });
-                  if (!res.ok) {
-                    setInviteError(res.error ?? 'Limite do plano atingido.');
-                    return;
-                  }
-                  setInviteNome('');
-                  setInviteIdent('');
-                  setInviteSaved(true);
-                  setTimeout(() => setInviteSaved(false), 2500);
-                }}
-                className="grid grid-cols-1 gap-2.5 sm:grid-cols-12"
-              >
-                <input
-                  type="text"
-                  value={inviteNome}
-                  onChange={(e) => setInviteNome(e.target.value)}
-                  placeholder="Nome completo"
-                  className="sm:col-span-4 rounded-lg border border-slate-200 px-3 py-2 text-xs focus:border-blue-600 focus:outline-none"
-                />
-                <input
-                  type="text"
-                  value={inviteIdent}
-                  onChange={(e) => setInviteIdent(e.target.value)}
-                  placeholder="E-mail ou usuário"
-                  className="sm:col-span-4 rounded-lg border border-slate-200 px-3 py-2 text-xs focus:border-blue-600 focus:outline-none"
-                />
-                <select
-                  value={inviteRole}
-                  onChange={(e) => setInviteRole(e.target.value as TeamInviteRole)}
-                  className="sm:col-span-2 rounded-lg border border-slate-200 bg-white px-2.5 py-2 text-xs focus:border-blue-600 focus:outline-none"
-                >
-                  <option value="gestor">Gestor</option>
-                  <option value="construtor">Construtor</option>
-                  <option value="cliente">Cliente</option>
-                  <option value="visitante">Visitante</option>
-                </select>
-                <button
-                  type="submit"
-                  className="sm:col-span-2 inline-flex items-center justify-center gap-1.5 rounded-lg bg-blue-700 px-3 py-2 text-xs font-semibold text-white hover:bg-blue-800 whitespace-nowrap"
-                >
-                  <UserPlus className="h-3.5 w-3.5" />
-                  Convidar
-                </button>
-              </form>
-
-              {inviteError && (
-                <p className="text-xs font-medium text-amber-700">{inviteError}</p>
-              )}
-              {inviteSaved && (
-                <p className="inline-flex items-center gap-1 text-xs font-medium text-emerald-700">
-                  <Check className="h-3.5 w-3.5" /> Membro adicionado dentro da cota do plano.
-                </p>
-              )}
-
-              {teamMembers.length > 0 && (
-                <div className="divide-y divide-slate-100 rounded-lg border border-slate-200">
-                  {teamMembers.map((member) => (
-                    <div
-                      key={member.id}
-                      className="flex flex-wrap items-center justify-between gap-2 px-3 py-2 text-xs"
-                    >
-                      <div className="min-w-0">
-                        <p className="font-semibold text-slate-900 truncate">{member.nome}</p>
-                        <p className="text-[11px] text-slate-500 truncate">
-                          {member.emailOrUsername} ·{' '}
-                          {member.role === 'gestor'
-                            ? 'Gestor'
-                            : member.role === 'construtor'
-                              ? 'Construtor'
-                              : member.role === 'visitante'
-                                ? 'Visitante'
-                                : 'Cliente'}
-                        </p>
-                      </div>
-                      <div className="flex items-center gap-2">
-                        <button
-                          type="button"
-                          onClick={() => onToggleTeamMemberActive?.(member.id)}
-                          className={`rounded-md border px-2.5 py-1 text-[11px] font-semibold whitespace-nowrap ${
-                            member.ativo
-                              ? 'border-emerald-200 bg-emerald-50 text-emerald-800 hover:bg-emerald-100'
-                              : 'border-slate-200 bg-slate-100 text-slate-600 hover:bg-slate-200'
-                          }`}
-                        >
-                          {member.ativo ? 'Ativo' : 'Inativo'}
-                        </button>
-                        <button
-                          type="button"
-                          onClick={() => onRemoveTeamMemberInvite?.(member.id)}
-                          className="rounded-md border border-red-200 bg-white p-1.5 text-red-600 hover:bg-red-50"
-                          title="Remover convite"
-                        >
-                          <Trash2 className="h-3.5 w-3.5" />
-                        </button>
-                      </div>
-                    </div>
-                  ))}
-                </div>
-              )}
-            </div>
-          )}
+          <div className="flex flex-wrap items-center justify-between gap-2 border-t border-slate-100 pt-4">
+            <p className="text-[11px] text-slate-500">
+              Os botões de adicionar Gestor, Construtor, Cliente e Visitante seguem automaticamente os limites acima na seção{' '}
+              <strong>Equipe &amp; Usuários do Plano</strong>.
+            </p>
+            <button
+              type="button"
+              onClick={() => {
+                document.getElementById('sec-cfg-equipe')?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+              }}
+              className="inline-flex items-center gap-1.5 rounded-lg border border-slate-200 bg-white px-3 py-1.5 text-xs font-semibold text-slate-800 hover:bg-slate-50 whitespace-nowrap"
+            >
+              <Users className="h-3.5 w-3.5 text-blue-700" />
+              Gerenciar Usuários
+            </button>
+          </div>
         </section>
       )}
 
@@ -1522,6 +1672,33 @@ export const ConfiguracoesView: React.FC<ConfiguracoesViewProps> = ({
               </div>
             </div>
 
+            {isGestor && (
+              <div>
+                <label className="mb-1 block text-xs font-medium text-slate-700">
+                  CPF (usado para login do Gestor)
+                </label>
+                <input
+                  type="text"
+                  inputMode="numeric"
+                  value={uCpf}
+                  onChange={(e) => {
+                    const digits = e.target.value.replace(/\D/g, '').slice(0, 11);
+                    const formatted =
+                      digits.length <= 3
+                        ? digits
+                        : digits.length <= 6
+                          ? `${digits.slice(0, 3)}.${digits.slice(3)}`
+                          : digits.length <= 9
+                            ? `${digits.slice(0, 3)}.${digits.slice(3, 6)}.${digits.slice(6)}`
+                            : `${digits.slice(0, 3)}.${digits.slice(3, 6)}.${digits.slice(6, 9)}-${digits.slice(9)}`;
+                    setUCpf(formatted);
+                  }}
+                  placeholder="000.000.000-00"
+                  className="w-full rounded-lg border border-slate-200 px-3 py-2 text-sm tabular-nums focus:border-blue-600 focus:outline-none"
+                />
+              </div>
+            )}
+
             <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
               <div>
                 <label className="mb-1 block text-xs font-medium text-slate-700">
@@ -1531,7 +1708,7 @@ export const ConfiguracoesView: React.FC<ConfiguracoesViewProps> = ({
                   type="text"
                   value={uDoc}
                   onChange={(e) => setUDoc(e.target.value)}
-                  placeholder={activeRole === 'visitante' ? 'CNPJ / CPF' : 'CREA / CAU / CPF'}
+                  placeholder={activeRole === 'visitante' ? 'CNPJ / CPF' : 'CREA / CAU'}
                   className="w-full rounded-lg border border-slate-200 px-3 py-2 text-sm tabular-nums focus:border-blue-600 focus:outline-none"
                 />
               </div>
@@ -2404,6 +2581,615 @@ export const ConfiguracoesView: React.FC<ConfiguracoesViewProps> = ({
         </div>
       </section>
 
+      {/* Equipe & Usuários do Plano — Adicionar Gestor, Construtor, Cliente e Visitante */}
+      {isGestor && subscription && usageCounts && onAddTeamMemberInvite && (
+        <section
+          id="sec-cfg-equipe"
+          className="rounded-xl border border-slate-200 bg-white p-6 space-y-5 scroll-mt-20"
+        >
+          <div className="flex flex-col gap-2 border-b border-slate-100 pb-4 sm:flex-row sm:items-center sm:justify-between">
+            <div className="flex items-start gap-2.5">
+              <Users className="mt-0.5 h-5 w-5 text-blue-700 shrink-0" />
+              <div>
+                <h2 className="text-sm font-semibold text-slate-900">
+                  Equipe &amp; Usuários do Plano ({subscription.developerFullAccess ? 'Acesso Total' : getPlanDisplayName(subscription.planTier)})
+                </h2>
+                <p className="text-xs text-slate-500">
+                  Adicione Gestores, Construtores, Clientes e Visitantes respeitando automaticamente o limite do plano contratado.
+                </p>
+              </div>
+            </div>
+          </div>
+
+          {/* Cards com cotas e botões individuais de Adicionar */}
+          <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-4">
+            {(
+              [
+                {
+                  role: 'gestor' as TeamInviteRole,
+                  title: 'Gestores',
+                  singular: 'Gestor',
+                  used: usageCounts.managers,
+                  max: subscription.maxManagers,
+                  desc: 'E-mail, celular, CPF e senha',
+                  lockedFeature: false,
+                },
+                {
+                  role: 'construtor' as TeamInviteRole,
+                  title: 'Construtores',
+                  singular: 'Construtor',
+                  used: usageCounts.builders,
+                  max: subscription.maxBuilders,
+                  desc: 'Login e senha definidos por você',
+                  lockedFeature: false,
+                },
+                {
+                  role: 'cliente' as TeamInviteRole,
+                  title: 'Clientes',
+                  singular: 'Cliente',
+                  used: usageCounts.clients,
+                  max: subscription.maxClients,
+                  desc: 'Login e senha definidos por você',
+                  lockedFeature: false,
+                },
+                {
+                  role: 'visitante' as TeamInviteRole,
+                  title: 'Visitantes',
+                  singular: 'Visitante',
+                  used: usageCounts.visitors,
+                  max: subscription.maxVisitors ?? 1,
+                  desc: 'Acesso panorâmico e propostas',
+                  lockedFeature: visitorPortalLocked,
+                },
+              ] as const
+            ).map((card) => {
+              const isUnlimited = Boolean(subscription.developerFullAccess);
+              const atLimit = !isUnlimited && card.used >= card.max;
+              const remaining = isUnlimited ? null : Math.max(0, card.max - card.used);
+              const pct = isUnlimited
+                ? 100
+                : card.max > 0
+                  ? Math.min(100, Math.round((card.used / card.max) * 100))
+                  : 100;
+              const isSelected = activeAddRole === card.role;
+
+              return (
+                <div
+                  key={card.role}
+                  className={`rounded-xl border p-4 flex flex-col justify-between gap-3 transition-colors ${
+                    isSelected
+                      ? 'border-blue-600 bg-blue-50/40'
+                      : 'border-slate-200 bg-slate-50/70'
+                  }`}
+                >
+                  <div className="space-y-2">
+                    <div className="flex items-center justify-between gap-2">
+                      <span className="text-xs font-semibold text-slate-900">{card.title}</span>
+                      <span
+                        className={`font-mono text-xs font-bold tabular-nums ${
+                          card.lockedFeature
+                            ? 'text-amber-700'
+                            : atLimit
+                              ? 'text-red-600'
+                              : 'text-emerald-700'
+                        }`}
+                      >
+                        {card.used}/{isUnlimited ? '∞' : card.max}
+                      </span>
+                    </div>
+
+                    <div className="h-1.5 w-full overflow-hidden rounded-full bg-slate-200">
+                      <div
+                        className={`h-full transition-all ${
+                          card.lockedFeature
+                            ? 'bg-amber-500'
+                            : atLimit
+                              ? 'bg-red-500'
+                              : 'bg-blue-700'
+                        }`}
+                        style={{ width: `${pct}%` }}
+                      />
+                    </div>
+
+                    <div className="space-y-0.5">
+                      <p className="text-[11px] font-medium text-slate-700">
+                        {card.lockedFeature
+                          ? 'Indisponível neste plano'
+                          : isUnlimited
+                            ? 'Vagas ilimitadas'
+                            : atLimit
+                              ? 'Limite do plano atingido'
+                              : remaining === 1
+                                ? 'Resta 1 vaga disponível'
+                                : `Restam ${remaining} vagas disponíveis`}
+                      </p>
+                      <p className="text-[11px] text-slate-500">{card.desc}</p>
+                    </div>
+                  </div>
+
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setInviteError(null);
+                      setInviteSaved(null);
+                      if (card.lockedFeature) {
+                        onRequestVisitorUpgrade?.();
+                        return;
+                      }
+                      if (atLimit) {
+                        setInviteError(
+                          `Limite de ${card.title.toLowerCase()} do ${getPlanDisplayName(subscription.planTier)} atingido (${card.used}/${card.max}). Desative ou remova um usuário ativo para liberar vaga.`
+                        );
+                        setActiveAddRole(null);
+                        return;
+                      }
+                      if (activeAddRole === card.role) {
+                        setActiveAddRole(null);
+                        resetInviteForm();
+                      } else {
+                        resetInviteForm();
+                        setActiveAddRole(card.role);
+                      }
+                    }}
+                    className={`inline-flex w-full items-center justify-center gap-1.5 rounded-lg px-3 py-2 text-xs font-semibold whitespace-nowrap transition-colors ${
+                      card.lockedFeature
+                        ? 'border border-amber-300 bg-amber-50 text-amber-900 hover:bg-amber-100'
+                        : atLimit
+                          ? 'border border-slate-200 bg-slate-100 text-slate-500 hover:bg-slate-200'
+                          : isSelected
+                            ? 'bg-slate-900 text-white hover:bg-slate-800'
+                            : 'bg-blue-700 text-white hover:bg-blue-800'
+                    }`}
+                  >
+                    {card.lockedFeature || atLimit ? (
+                      <Lock className="h-3.5 w-3.5 shrink-0" />
+                    ) : (
+                      <UserPlus className="h-3.5 w-3.5 shrink-0" />
+                    )}
+                    {card.lockedFeature
+                      ? 'Bloqueado'
+                      : atLimit
+                        ? `Limite (${card.used}/${card.max})`
+                        : isSelected
+                          ? 'Fechar Formulário'
+                          : `Adicionar ${card.singular}`}
+                  </button>
+                </div>
+              );
+            })}
+          </div>
+
+          {inviteError && (
+            <div className="rounded-lg border border-amber-200 bg-amber-50 px-3.5 py-2.5 text-xs font-medium text-amber-900">
+              {inviteError}
+            </div>
+          )}
+
+          {inviteSaved && (
+            <div className="rounded-lg border border-emerald-200 bg-emerald-50 px-3.5 py-2.5 text-xs font-medium text-emerald-800 inline-flex items-center gap-1.5">
+              <Check className="h-3.5 w-3.5 shrink-0" />
+              {inviteSaved}
+            </div>
+          )}
+
+          {/* Formulário contextual para o perfil escolhido */}
+          {activeAddRole && (
+            <form
+              onSubmit={(e) => {
+                e.preventDefault();
+                setInviteError(null);
+                setInviteSaved(null);
+                const roleLabel =
+                  activeAddRole === 'gestor'
+                    ? 'Gestor'
+                    : activeAddRole === 'construtor'
+                      ? 'Construtor'
+                      : activeAddRole === 'visitante'
+                        ? 'Visitante'
+                        : 'Cliente';
+                const res = onAddTeamMemberInvite({
+                  nome: inviteNome,
+                  emailOrUsername: inviteIdent,
+                  username: activeAddRole === 'gestor' ? inviteUsername : inviteIdent,
+                  password: invitePassword,
+                  telefone: activeAddRole === 'gestor' ? inviteTelefone : undefined,
+                  cpf: activeAddRole === 'gestor' ? inviteCpf : undefined,
+                  projetoId: activeAddRole === 'gestor' ? undefined : inviteProjectId,
+                  role: activeAddRole,
+                });
+                if (!res.ok) {
+                  setInviteError(res.error ?? 'Não foi possível adicionar o usuário.');
+                  return;
+                }
+                resetInviteForm();
+                setActiveAddRole(null);
+                setInviteSaved(`${roleLabel} adicionado com sucesso dentro da cota do plano.`);
+                setTimeout(() => setInviteSaved(null), 3500);
+              }}
+              className="rounded-xl border border-blue-200 bg-blue-50/30 p-4 space-y-3"
+            >
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <div>
+                  <h3 className="text-xs font-bold text-slate-900">
+                    Novo{' '}
+                    {activeAddRole === 'gestor'
+                      ? 'Gestor (E-mail, Celular, CPF e Senha)'
+                      : activeAddRole === 'construtor'
+                        ? 'Construtor (Login e Senha definidos por você)'
+                        : activeAddRole === 'visitante'
+                          ? 'Visitante (Login e Senha definidos por você)'
+                          : 'Cliente (Login e Senha definidos por você)'}
+                  </h3>
+                  <p className="text-[11px] text-slate-600">
+                    {activeAddRole === 'gestor'
+                      ? 'O Gestor adicional pode entrar com e-mail, celular, CPF ou usuário e a senha definida abaixo.'
+                      : 'Este usuário acessará exclusivamente com o login e a senha escolhidos aqui.'}
+                  </p>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setActiveAddRole(null);
+                    resetInviteForm();
+                  }}
+                  className="text-xs font-medium text-slate-500 hover:text-slate-800"
+                >
+                  Cancelar
+                </button>
+              </div>
+
+              {activeAddRole === 'gestor' ? (
+                <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-3">
+                  <div>
+                    <label className="mb-1 block text-[11px] font-medium text-slate-700">
+                      Nome Completo *
+                    </label>
+                    <input
+                      type="text"
+                      required
+                      value={inviteNome}
+                      onChange={(e) => setInviteNome(e.target.value)}
+                      placeholder="Ex: Carlos Mendes"
+                      className="w-full rounded-lg border border-slate-200 bg-white px-3 py-2 text-xs focus:border-blue-600 focus:outline-none"
+                    />
+                  </div>
+                  <div>
+                    <label className="mb-1 block text-[11px] font-medium text-slate-700">
+                      E-mail *
+                    </label>
+                    <input
+                      type="email"
+                      required
+                      value={inviteIdent}
+                      onChange={(e) => setInviteIdent(e.target.value)}
+                      placeholder="gestor@empresa.com.br"
+                      className="w-full rounded-lg border border-slate-200 bg-white px-3 py-2 text-xs focus:border-blue-600 focus:outline-none"
+                    />
+                  </div>
+                  <div>
+                    <label className="mb-1 block text-[11px] font-medium text-slate-700">
+                      Celular (WhatsApp)
+                    </label>
+                    <input
+                      type="tel"
+                      value={inviteTelefone}
+                      onChange={(e) => setInviteTelefone(formatPhoneInput(e.target.value))}
+                      placeholder="(11) 99999-9999"
+                      className="w-full rounded-lg border border-slate-200 bg-white px-3 py-2 text-xs tabular-nums focus:border-blue-600 focus:outline-none"
+                    />
+                  </div>
+                  <div>
+                    <label className="mb-1 block text-[11px] font-medium text-slate-700">
+                      CPF
+                    </label>
+                    <input
+                      type="text"
+                      inputMode="numeric"
+                      value={inviteCpf}
+                      onChange={(e) => setInviteCpf(formatCpfInput(e.target.value))}
+                      placeholder="000.000.000-00"
+                      className="w-full rounded-lg border border-slate-200 bg-white px-3 py-2 text-xs tabular-nums focus:border-blue-600 focus:outline-none"
+                    />
+                  </div>
+                  <div>
+                    <label className="mb-1 block text-[11px] font-medium text-slate-700">
+                      Usuário (opcional)
+                    </label>
+                    <input
+                      type="text"
+                      value={inviteUsername}
+                      onChange={(e) => setInviteUsername(e.target.value)}
+                      placeholder="Ex: carlos.gestor"
+                      className="w-full rounded-lg border border-slate-200 bg-white px-3 py-2 text-xs focus:border-blue-600 focus:outline-none"
+                    />
+                  </div>
+                  <div>
+                    <label className="mb-1 block text-[11px] font-medium text-slate-700">
+                      Senha * (mín. 6)
+                    </label>
+                    <div className="relative">
+                      <input
+                        type={inviteShowPass ? 'text' : 'password'}
+                        required
+                        minLength={6}
+                        value={invitePassword}
+                        onChange={(e) => setInvitePassword(e.target.value)}
+                        placeholder="Defina a senha"
+                        className="w-full rounded-lg border border-slate-200 bg-white pl-3 pr-16 py-2 text-xs focus:border-blue-600 focus:outline-none"
+                      />
+                      <div className="absolute right-1.5 top-1/2 -translate-y-1/2 flex items-center gap-0.5">
+                        <button
+                          type="button"
+                          onClick={() => setInviteShowPass((v) => !v)}
+                          className="rounded p-1 text-slate-400 hover:text-slate-700"
+                        >
+                          {inviteShowPass ? <EyeOff className="h-3.5 w-3.5" /> : <Eye className="h-3.5 w-3.5" />}
+                        </button>
+                        <button
+                          type="button"
+                          onClick={generateInvitePassword}
+                          className="rounded p-1 text-blue-700 hover:bg-blue-50"
+                          title="Gerar senha aleatória"
+                        >
+                          <RefreshCw className="h-3.5 w-3.5" />
+                        </button>
+                      </div>
+                    </div>
+                  </div>
+                </div>
+              ) : (
+                <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-4">
+                  <div>
+                    <label className="mb-1 block text-[11px] font-medium text-slate-700">
+                      Nome Completo *
+                    </label>
+                    <input
+                      type="text"
+                      required
+                      value={inviteNome}
+                      onChange={(e) => setInviteNome(e.target.value)}
+                      placeholder="Ex: João Silva"
+                      className="w-full rounded-lg border border-slate-200 bg-white px-3 py-2 text-xs focus:border-blue-600 focus:outline-none"
+                    />
+                  </div>
+                  <div>
+                    <label className="mb-1 block text-[11px] font-medium text-slate-700">
+                      Login de Acesso *
+                    </label>
+                    <input
+                      type="text"
+                      required
+                      value={inviteIdent}
+                      onChange={(e) => setInviteIdent(e.target.value)}
+                      placeholder={`Ex: ${activeAddRole}.joao`}
+                      className="w-full rounded-lg border border-slate-200 bg-white px-3 py-2 text-xs focus:border-blue-600 focus:outline-none"
+                    />
+                  </div>
+                  <div>
+                    <label className="mb-1 block text-[11px] font-medium text-slate-700">
+                      Senha de Acesso *
+                    </label>
+                    <div className="relative">
+                      <input
+                        type={inviteShowPass ? 'text' : 'password'}
+                        required
+                        minLength={3}
+                        value={invitePassword}
+                        onChange={(e) => setInvitePassword(e.target.value)}
+                        placeholder="Defina a senha"
+                        className="w-full rounded-lg border border-slate-200 bg-white pl-3 pr-16 py-2 text-xs focus:border-blue-600 focus:outline-none"
+                      />
+                      <div className="absolute right-1.5 top-1/2 -translate-y-1/2 flex items-center gap-0.5">
+                        <button
+                          type="button"
+                          onClick={() => setInviteShowPass((v) => !v)}
+                          className="rounded p-1 text-slate-400 hover:text-slate-700"
+                        >
+                          {inviteShowPass ? <EyeOff className="h-3.5 w-3.5" /> : <Eye className="h-3.5 w-3.5" />}
+                        </button>
+                        <button
+                          type="button"
+                          onClick={generateInvitePassword}
+                          className="rounded p-1 text-blue-700 hover:bg-blue-50"
+                          title="Gerar senha aleatória"
+                        >
+                          <RefreshCw className="h-3.5 w-3.5" />
+                        </button>
+                      </div>
+                    </div>
+                  </div>
+                  <div>
+                    <label className="mb-1 block text-[11px] font-medium text-slate-700">
+                      Obra Vinculada *
+                    </label>
+                    <select
+                      value={inviteProjectId}
+                      onChange={(e) => setInviteProjectId(e.target.value)}
+                      className="w-full rounded-lg border border-slate-200 bg-white px-3 py-2 text-xs focus:border-blue-600 focus:outline-none"
+                    >
+                      {projects.map((p) => (
+                        <option key={p.id} value={p.id}>
+                          {p.nome}
+                        </option>
+                      ))}
+                    </select>
+                  </div>
+                </div>
+              )}
+
+              <div className="flex justify-end">
+                <button
+                  type="submit"
+                  className="inline-flex items-center gap-1.5 rounded-lg bg-blue-700 px-4 py-2 text-xs font-semibold text-white hover:bg-blue-800 whitespace-nowrap"
+                >
+                  <UserPlus className="h-3.5 w-3.5" />
+                  Salvar{' '}
+                  {activeAddRole === 'gestor'
+                    ? 'Gestor'
+                    : activeAddRole === 'construtor'
+                      ? 'Construtor'
+                      : activeAddRole === 'visitante'
+                        ? 'Visitante'
+                        : 'Cliente'}
+                </button>
+              </div>
+            </form>
+          )}
+
+          {/* Lista de usuários adicionados */}
+          <div className="space-y-2">
+            <div className="flex items-center justify-between">
+              <h3 className="text-xs font-semibold text-slate-900">
+                Usuários Cadastrados ({teamMembers.length})
+              </h3>
+              <span className="text-[11px] text-slate-500">
+                Titular ({gestorAccount.username}) contabilizado como Gestor 1
+              </span>
+            </div>
+
+            {teamMembers.length === 0 ? (
+              <div className="rounded-lg border border-dashed border-slate-200 bg-slate-50/70 px-4 py-5 text-center text-xs text-slate-500">
+                Nenhum usuário extra adicionado ainda. Clique em{' '}
+                <strong>Adicionar Gestor</strong>, <strong>Adicionar Construtor</strong> ou{' '}
+                <strong>Adicionar Cliente</strong> acima para cadastrar dentro do seu plano.
+              </div>
+            ) : (
+              <div className="divide-y divide-slate-100 rounded-xl border border-slate-200 bg-white overflow-hidden">
+                {teamMembers.map((member) => {
+                  const roleLabel =
+                    member.role === 'gestor'
+                      ? 'Gestor'
+                      : member.role === 'construtor'
+                        ? 'Construtor'
+                        : member.role === 'visitante'
+                          ? 'Visitante'
+                          : 'Cliente';
+                  const roleBadgeTone =
+                    member.role === 'gestor'
+                      ? 'border-blue-200 bg-blue-50 text-blue-800'
+                      : member.role === 'construtor'
+                        ? 'border-amber-200 bg-amber-50 text-amber-800'
+                        : member.role === 'visitante'
+                          ? 'border-slate-200 bg-slate-100 text-slate-700'
+                          : 'border-emerald-200 bg-emerald-50 text-emerald-800';
+                  const linkedProject = member.projetoId
+                    ? projects.find((p) => p.id === member.projetoId)?.nome
+                    : null;
+                  const passRevealed = Boolean(revealedMemberPass[member.id]);
+                  const loginDisplay = member.username || member.emailOrUsername;
+                  return (
+                    <div
+                      key={member.id}
+                      className="flex flex-col gap-2 px-4 py-3 sm:flex-row sm:items-center sm:justify-between text-xs"
+                    >
+                      <div className="min-w-0 space-y-1">
+                        <div className="flex flex-wrap items-center gap-2">
+                          <span className="font-semibold text-slate-900 truncate">{member.nome}</span>
+                          <span className={`rounded-md border px-1.5 py-0.5 text-[10px] font-semibold ${roleBadgeTone}`}>
+                            {roleLabel}
+                          </span>
+                          {linkedProject && (
+                            <span className="text-[11px] text-slate-500 truncate">
+                              · Obra: {linkedProject}
+                            </span>
+                          )}
+                        </div>
+                        <div className="flex flex-wrap items-center gap-x-3 gap-y-0.5 text-[11px] text-slate-600">
+                          <span>
+                            Login: <strong className="font-mono text-slate-800">{loginDisplay}</strong>
+                          </span>
+                          {member.role === 'gestor' && member.emailOrUsername !== loginDisplay && (
+                            <span>E-mail: {member.emailOrUsername}</span>
+                          )}
+                          {member.telefone && <span>Tel: {member.telefone}</span>}
+                          {member.cpf && <span>CPF: {member.cpf}</span>}
+                          {member.password && (
+                            <span className="inline-flex items-center gap-1">
+                              Senha:{' '}
+                              <strong className="font-mono text-slate-800">
+                                {passRevealed ? member.password : '••••••'}
+                              </strong>
+                              <button
+                                type="button"
+                                onClick={() =>
+                                  setRevealedMemberPass((prev) => ({
+                                    ...prev,
+                                    [member.id]: !prev[member.id],
+                                  }))
+                                }
+                                className="text-slate-400 hover:text-slate-700"
+                                title="Mostrar ou ocultar senha"
+                              >
+                                {passRevealed ? (
+                                  <EyeOff className="h-3 w-3" />
+                                ) : (
+                                  <Eye className="h-3 w-3" />
+                                )}
+                              </button>
+                            </span>
+                          )}
+                        </div>
+                      </div>
+
+                      <div className="flex items-center gap-2 shrink-0">
+                        {member.password && (
+                          <button
+                            type="button"
+                            onClick={() => {
+                              const shareText = `Acesso MaisObra — ${roleLabel}\nNome: ${member.nome}\nLogin: ${loginDisplay}\nSenha: ${member.password}${linkedProject ? `\nObra: ${linkedProject}` : ''}`;
+                              void copyTextWithFallback(shareText).then((ok) => {
+                                if (ok) {
+                                  setCopiedMemberId(member.id);
+                                  setTimeout(() => setCopiedMemberId(null), 2000);
+                                }
+                              });
+                            }}
+                            className="inline-flex items-center gap-1 rounded-md border border-slate-200 bg-white px-2.5 py-1 text-[11px] font-medium text-slate-700 hover:bg-slate-50 whitespace-nowrap"
+                          >
+                            {copiedMemberId === member.id ? (
+                              <Check className="h-3 w-3 text-emerald-600" />
+                            ) : (
+                              <Copy className="h-3 w-3" />
+                            )}
+                            {copiedMemberId === member.id ? 'Copiado' : 'Copiar'}
+                          </button>
+                        )}
+                        <button
+                          type="button"
+                          onClick={() => {
+                            const res = onToggleTeamMemberActive?.(member.id);
+                            if (res && res.ok === false) {
+                              setInviteError(
+                                `Limite de ${roleLabel.toLowerCase()}s ativos do plano atingido.`
+                              );
+                            }
+                          }}
+                          className={`rounded-md border px-2.5 py-1 text-[11px] font-semibold whitespace-nowrap ${
+                            member.ativo
+                              ? 'border-emerald-200 bg-emerald-50 text-emerald-800 hover:bg-emerald-100'
+                              : 'border-slate-200 bg-slate-100 text-slate-600 hover:bg-slate-200'
+                          }`}
+                        >
+                          {member.ativo ? 'Ativo' : 'Inativo'}
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => onRemoveTeamMemberInvite?.(member.id)}
+                          className="rounded-md border border-red-200 bg-white p-1.5 text-red-600 hover:bg-red-50"
+                          title="Remover usuário"
+                        >
+                          <Trash2 className="h-3.5 w-3.5" />
+                        </button>
+                      </div>
+                    </div>
+                  );
+                })}
+              </div>
+            )}
+          </div>
+        </section>
+      )}
+
       {/* Credenciais & Login do Visitante e Equipe da Obra (Configurável pelo Gestor) */}
       {isGestor && (
         <section id="sec-cfg-visitante" className="rounded-xl border border-slate-200 bg-white p-6 space-y-6 scroll-mt-20">
@@ -2559,6 +3345,9 @@ export const ConfiguracoesView: React.FC<ConfiguracoesViewProps> = ({
                     <Check className="h-3.5 w-3.5" /> {copy.savedFeedback}
                   </span>
                 )}
+                {visitorError && (
+                  <span className="text-xs font-medium text-red-600">{visitorError}</span>
+                )}
               </div>
 
               <button
@@ -2586,7 +3375,7 @@ export const ConfiguracoesView: React.FC<ConfiguracoesViewProps> = ({
                 </h3>
               </div>
               <p className="mt-0.5 text-[11px] text-slate-500">
-                Cada obra possui seus próprios logins separados para Construtor, Cliente e Visitante. Ao criar novas obras, novos acessos independentes são gerados automaticamente.
+                Somente o Gestor acessa com e-mail, celular, CPF ou usuário. Construtor, Cliente e Visitante acessam exclusivamente com o login e a senha definidos pelo Gestor abaixo.
               </p>
             </div>
 
@@ -2711,6 +3500,9 @@ export const ConfiguracoesView: React.FC<ConfiguracoesViewProps> = ({
                   <span className="inline-flex items-center gap-1 text-xs font-medium text-emerald-700">
                     <Check className="h-3.5 w-3.5" /> {copy.savedFeedback}
                   </span>
+                )}
+                {accessesError && (
+                  <span className="text-xs font-medium text-red-600">{accessesError}</span>
                 )}
               </div>
               <button
