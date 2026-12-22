@@ -721,8 +721,79 @@ export function getTabTopics(params: {
       ];
     }
 
+    case 'requisicoes': {
+      const reqs = project.requisicoes || [];
+      const aguardAprov = reqs.filter((r) => r.status === 'pendente_aprovacao').length;
+      const aprovadas = reqs.filter((r) => r.status === 'aprovada').length;
+      const recebidas = reqs.filter((r) => r.status === 'recebida').length;
+      const recusadas = reqs.filter((r) => r.status === 'recusada').length;
+      const rascunhos = reqs.filter((r) => r.status === 'rascunho').length;
+      return [
+        {
+          heading: 'Requisições de Materiais',
+          items: [
+            {
+              id: 'req:todas',
+              label: 'Todas as Requisições',
+              shortLabel: 'Todas',
+              meta: `${reqs.length}`,
+              metaTone: 'slate',
+              actionType: 'status',
+              actionValue: 'todas',
+            },
+            {
+              id: 'req:rascunho',
+              label: 'Aguard. Assinatura',
+              shortLabel: 'Assinar',
+              meta: `${rascunhos}`,
+              metaTone: rascunhos > 0 ? 'amber' : 'slate',
+              actionType: 'status',
+              actionValue: 'rascunho',
+            },
+            {
+              id: 'req:pendente_aprovacao',
+              label: 'Aguard. Aprovação',
+              shortLabel: 'Aprovar',
+              meta: `${aguardAprov}`,
+              metaTone: aguardAprov > 0 ? 'blue' : 'slate',
+              actionType: 'status',
+              actionValue: 'pendente_aprovacao',
+            },
+            {
+              id: 'req:aprovada',
+              label: 'Pendentes no Estoque',
+              shortLabel: 'No Estoque',
+              meta: `${aprovadas}`,
+              metaTone: aprovadas > 0 ? 'amber' : 'slate',
+              actionType: 'status',
+              actionValue: 'aprovada',
+            },
+            {
+              id: 'req:recebida',
+              label: 'Recebidas no Estoque',
+              shortLabel: 'Recebidas',
+              meta: `${recebidas}`,
+              metaTone: 'emerald',
+              actionType: 'status',
+              actionValue: 'recebida',
+            },
+            {
+              id: 'req:recusada',
+              label: 'Recusadas',
+              shortLabel: 'Recusadas',
+              meta: `${recusadas}`,
+              metaTone: recusadas > 0 ? 'red' : 'slate',
+              actionType: 'status',
+              actionValue: 'recusada',
+            },
+          ],
+        },
+      ];
+    }
+
     case 'estoque': {
       const criticos = project.estoque.filter((i) => i.quantidadeAtual <= i.estoqueMinimo).length;
+      const pendentesReq = (project.requisicoes || []).filter((r) => r.status === 'aprovada').length;
       return [
         {
           heading: 'Estoque de Materiais',
@@ -735,6 +806,15 @@ export function getTabTopics(params: {
               metaTone: 'slate',
               actionType: 'stock',
               actionValue: 'todos',
+            },
+            {
+              id: 'stock:pendentes',
+              label: 'Requisições Pendentes',
+              shortLabel: 'Pendentes',
+              meta: `${pendentesReq}`,
+              metaTone: pendentesReq > 0 ? 'amber' : 'slate',
+              actionType: 'stock',
+              actionValue: 'pendentes',
             },
             {
               id: 'stock:critico',

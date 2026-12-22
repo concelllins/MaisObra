@@ -3,20 +3,43 @@ import {
   AlertTriangle,
   ArrowDownCircle,
   ArrowUpCircle,
+  ClipboardCheck,
   Package,
+  PackageCheck,
+  Paperclip,
   Plus,
   Trash2,
   X,
 } from 'lucide-react';
-import { EstoqueItem, ObraProject, UnitMeasure } from '../types';
+import {
+  EstoqueItem,
+  ObraProject,
+  RequisicaoItem,
+  UnitMeasure,
+  UserRole,
+} from '../types';
+import {
+  buildDriveFileViewUrl,
+  extractDriveFileId,
+  isDrivePhotoRef,
+  sanitizeDriveExternalUrl,
+} from '../lib/googleDrive';
 import { formatCurrency, formatDateBR, formatNumber } from '../utils/format';
 import { NavSignal } from '../utils/navTopics';
+import {
+  ReceberRequisicaoModal,
+  ReceiveRequisicaoPayload,
+} from './ReceberRequisicaoModal';
 
 interface EstoqueViewProps {
   project: ObraProject;
+  activeRole?: UserRole;
+  actorName?: string;
   canManage: boolean;
   navSignal?: NavSignal | null;
   onTopicSync?: (topicId: string) => void;
+  onNavigateToRequisicoes?: () => void;
+  onReceiveRequisicao?: (id: string, payload: ReceiveRequisicaoPayload) => void;
   onAddItem: (item: Omit<EstoqueItem, 'id' | 'movimentos'>) => void;
   onMoveItem: (
     itemId: string,
@@ -32,23 +55,37 @@ const UNITS: UnitMeasure[] = ['sc', 'un', 'm³', 'm²', 'm', 'kg', 'L'];
 
 export const EstoqueView: React.FC<EstoqueViewProps> = ({
   project,
+  activeRole = 'gestor',
+  actorName = 'Usuário',
   canManage,
   navSignal,
   onTopicSync,
+  onNavigateToRequisicoes,
+  onReceiveRequisicao,
   onAddItem,
   onMoveItem,
   onDeleteItem,
 }) => {
   const [newModalOpen, setNewModalOpen] = useState(false);
-  const [stockFilter, setStockFilter] = useState<'todos' | 'critico'>('todos');
+  const [stockFilter, setStockFilter] = useState<'todos' | 'critico' | 'pendentes'>('todos');
+  const [receivingReq, setReceivingReq] = useState<RequisicaoItem | null>(null);
   const [moveModal, setMoveModal] = useState<{
     item: EstoqueItem;
     tipo: 'entrada' | 'saida';
   } | null>(null);
 
+  const pendingRequisicoes = useMemo(
+    () => (project.requisicoes || []).filter((r) => r.status === 'aprovada'),
+    [project.requisicoes]
+  );
+
   React.useEffect(() => {
     if (!navSignal || navSignal.type !== 'stock') return;
-    if (navSignal.value === 'todos' || navSignal.value === 'critico') {
+    if (
+      navSignal.value === 'todos' ||
+      navSignal.value === 'critico' ||
+      navSignal.value === 'pendentes'
+    ) {
       setStockFilter(navSignal.value);
     }
   }, [navSignal?.seq]);
@@ -116,19 +153,36 @@ export const EstoqueView: React.FC<EstoqueViewProps> = ({
         </div>
 
         {canManage && (
-          <button
-            type="button"
-            onClick={() => setNewModalOpen(true)}
-            className="inline-flex items-center gap-1.5 rounded-lg bg-blue-700 px-4 py-2 text-xs font-semibold text-white hover:bg-blue-800 whitespace-nowrap shrink-0"
-          >
-            <Plus className="h-3.5 w-3.5" />
-            Cadastrar Material
-          </button>
+          <div className="flex flex-wrap items-center gap-2 shrink-0">
+            {onNavigateToRequisicoes && (
+              <button
+                type="button"
+                onClick={onNavigateToRequisicoes}
+                className="inline-flex items-center gap-1.5 rounded-lg border border-slate-200 bg-white px-3.5 py-2 text-xs font-semibold text-slate-700 hover:bg-slate-50 whitespace-nowrap"
+              >
+                <ClipboardCheck className="h-3.5 w-3.5 text-blue-700" />
+                Requisições
+                {pendingRequisicoes.length > 0 && (
+                  <span className="rounded bg-amber-100 px-1.5 py-0.5 font-mono text-[10px] font-bold text-amber-800">
+                    {pendingRequisicoes.length}
+                  </span>
+                )}
+              </button>
+            )}
+            <button
+              type="button"
+              onClick={() => setNewModalOpen(true)}
+              className="inline-flex items-center gap-1.5 rounded-lg bg-blue-700 px-4 py-2 text-xs font-semibold text-white hover:bg-blue-800 whitespace-nowrap"
+            >
+              <Plus className="h-3.5 w-3.5" />
+              Cadastrar Material
+            </button>
+          </div>
         )}
       </div>
 
       {/* Summary Strip */}
-      <section className="grid grid-cols-1 gap-4 sm:grid-cols-3">
+      <section className="grid grid-cols-2 gap-4 lg:grid-cols-4">
         <div className="rounded-xl border border-slate-200 bg-white p-5">
           <span className="text-xs text-slate-500">Itens Cadastrados</span>
           <p className="mt-2 font-mono text-2xl font-semibold text-slate-900 tabular-nums">
@@ -136,13 +190,13 @@ export const EstoqueView: React.FC<EstoqueViewProps> = ({
           </p>
         </div>
         <div className="rounded-xl border border-slate-200 bg-white p-5">
-          <span className="text-xs text-slate-500">Valor Imobilizado em Estoque</span>
+          <span className="text-xs text-slate-500">Valor Imobilizado</span>
           <p className="mt-2 font-mono text-2xl font-semibold text-slate-900 tabular-nums">
             {formatCurrency(summary.totalValor)}
           </p>
         </div>
         <div className="rounded-xl border border-slate-200 bg-white p-5">
-          <span className="text-xs text-slate-500">Itens Abaixo do Mínimo</span>
+          <span className="text-xs text-slate-500">Abaixo do Mínimo</span>
           <p
             className={`mt-2 font-mono text-2xl font-semibold tabular-nums ${
               summary.criticos > 0 ? 'text-red-600' : 'text-emerald-700'
@@ -151,7 +205,89 @@ export const EstoqueView: React.FC<EstoqueViewProps> = ({
             {summary.criticos}
           </p>
         </div>
+        <button
+          type="button"
+          onClick={() =>
+            setStockFilter((prev) => (prev === 'pendentes' ? 'todos' : 'pendentes'))
+          }
+          className={`rounded-xl border p-5 text-left transition-colors ${
+            stockFilter === 'pendentes'
+              ? 'border-amber-400 bg-amber-50/70'
+              : 'border-slate-200 bg-white hover:bg-slate-50'
+          }`}
+        >
+          <span className="text-xs text-slate-500">Requisições Pendentes</span>
+          <p
+            className={`mt-2 font-mono text-2xl font-semibold tabular-nums ${
+              pendingRequisicoes.length > 0 ? 'text-amber-600' : 'text-slate-900'
+            }`}
+          >
+            {pendingRequisicoes.length}
+          </p>
+        </button>
       </section>
+
+      {/* Pending Approved Requisitions awaiting receipt */}
+      {pendingRequisicoes.length > 0 && (
+        <section className="overflow-hidden rounded-xl border border-amber-200 bg-amber-50/40">
+          <div className="flex flex-wrap items-center justify-between gap-2 border-b border-amber-200 bg-amber-50 px-5 py-3">
+            <div className="flex items-center gap-2">
+              <PackageCheck className="h-4 w-4 text-amber-700" />
+              <h2 className="text-xs font-bold uppercase tracking-wide text-amber-900">
+                Requisições Aprovadas Pendentes de Recebimento ({pendingRequisicoes.length})
+              </h2>
+            </div>
+            <span className="text-[11px] text-amber-800">
+              Ao chegar o material, dê entrada abaixo anexando a Nota Fiscal ou Romaneio.
+            </span>
+          </div>
+          <div className="divide-y divide-amber-100">
+            {pendingRequisicoes.map((req) => (
+              <div
+                key={req.id}
+                className="flex flex-col gap-3 px-5 py-3.5 sm:flex-row sm:items-center sm:justify-between bg-white/80"
+              >
+                <div className="min-w-0 space-y-0.5 text-xs">
+                  <div className="flex flex-wrap items-center gap-2">
+                    <span className="font-mono font-bold text-slate-700">{req.numero}</span>
+                    <span className="font-semibold text-slate-900">{req.material}</span>
+                    <span className="font-mono font-semibold text-blue-700 tabular-nums">
+                      {formatNumber(req.quantidade)} {req.unidade}
+                    </span>
+                  </div>
+                  <p className="text-[11px] text-slate-600">
+                    Destino: <strong className="text-slate-800">{req.destino || 'Geral da Obra'}</strong>
+                    {(req.fornecedorAprovado || req.fornecedorSugerido) && (
+                      <> · Fornecedor: {req.fornecedorAprovado || req.fornecedorSugerido}</>
+                    )}
+                    {typeof req.precoTotalPago === 'number' && (
+                      <> · Preço pago: {formatCurrency(req.precoTotalPago)}</>
+                    )}
+                    {req.aprovadoEm && <> · Aprovada em {formatDateBR(req.aprovadoEm)}</>}
+                  </p>
+                </div>
+
+                {canManage && onReceiveRequisicao && (
+                  <button
+                    type="button"
+                    onClick={() => setReceivingReq(req)}
+                    className="inline-flex shrink-0 items-center gap-1.5 rounded-lg bg-emerald-600 px-3.5 py-2 text-xs font-semibold text-white hover:bg-emerald-700 whitespace-nowrap"
+                  >
+                    <PackageCheck className="h-3.5 w-3.5" />
+                    Dar Entrada + NF/Romaneio
+                  </button>
+                )}
+              </div>
+            ))}
+          </div>
+        </section>
+      )}
+
+      {stockFilter === 'pendentes' && pendingRequisicoes.length === 0 && (
+        <div className="rounded-xl border border-slate-200 bg-white px-6 py-8 text-center text-xs text-slate-500">
+          Nenhuma requisição aprovada aguardando recebimento no estoque no momento.
+        </div>
+      )}
 
       {project.estoque.length === 0 ? (
         <div className="flex flex-col items-center justify-center rounded-xl border border-slate-200 bg-white py-16 px-6 text-center">
@@ -188,20 +324,57 @@ export const EstoqueView: React.FC<EstoqueViewProps> = ({
               </thead>
               <tbody className="divide-y divide-slate-100">
                 {project.estoque
-                  .filter((i) => stockFilter === 'todos' || i.quantidadeAtual <= i.estoqueMinimo)
+                  .filter((i) =>
+                    stockFilter === 'critico' ? i.quantidadeAtual <= i.estoqueMinimo : true
+                  )
                   .map((item) => {
                   const isLow = item.quantidadeAtual <= item.estoqueMinimo;
                   const lastMove = item.movimentos[0];
+                  const lastMoveDriveId = lastMove?.anexoUrl
+                    ? extractDriveFileId(lastMove.anexoUrl)
+                    : null;
+                  const safeLastMoveHref = lastMoveDriveId
+                    ? sanitizeDriveExternalUrl(buildDriveFileViewUrl(lastMoveDriveId))
+                    : null;
                   return (
                     <tr key={item.id} className="hover:bg-slate-50">
                       <td className="px-4 py-3">
                         <p className="font-semibold text-slate-900">{item.material}</p>
                         {lastMove && (
-                          <p className="text-[11px] text-slate-500">
-                            Última mov.: {lastMove.tipo === 'entrada' ? '+' : '-'}
-                            {formatNumber(lastMove.quantidade)} {item.unidade} em{' '}
-                            {formatDateBR(lastMove.data)}
-                          </p>
+                          <div className="mt-0.5 flex flex-wrap items-center gap-1.5 text-[11px] text-slate-500">
+                            <span>
+                              Última mov.: {lastMove.tipo === 'entrada' ? '+' : '-'}
+                              {formatNumber(lastMove.quantidade)} {item.unidade} em{' '}
+                              {formatDateBR(lastMove.data)}
+                            </span>
+                            {lastMove.requisicaoNumero && (
+                              <span className="rounded bg-blue-50 px-1.5 py-0.5 font-mono text-[10px] font-semibold text-blue-700">
+                                {lastMove.requisicaoNumero}
+                              </span>
+                            )}
+                            {lastMove.anexoUrl && (
+                              isDrivePhotoRef(lastMove.anexoUrl) && safeLastMoveHref ? (
+                                <a
+                                  href={safeLastMoveHref}
+                                  target="_blank"
+                                  rel="noopener noreferrer"
+                                  className="inline-flex items-center gap-0.5 text-[10px] font-semibold text-blue-700 hover:underline"
+                                >
+                                  <Paperclip className="h-3 w-3" />
+                                  {lastMove.anexoNome || 'NF/Romaneio'}
+                                </a>
+                              ) : (
+                                <a
+                                  href={lastMove.anexoUrl}
+                                  download={lastMove.anexoNome || 'comprovante'}
+                                  className="inline-flex items-center gap-0.5 text-[10px] font-semibold text-blue-700 hover:underline"
+                                >
+                                  <Paperclip className="h-3 w-3" />
+                                  {lastMove.anexoNome || 'NF/Romaneio'}
+                                </a>
+                              )
+                            )}
+                          </div>
                         )}
                       </td>
                       <td className="px-4 py-3 text-right font-mono font-semibold text-slate-900 tabular-nums whitespace-nowrap">
@@ -466,6 +639,16 @@ export const EstoqueView: React.FC<EstoqueViewProps> = ({
             </form>
           </div>
         </div>
+      )}
+      {onReceiveRequisicao && (
+        <ReceberRequisicaoModal
+          project={project}
+          requisicao={receivingReq}
+          actorName={actorName}
+          isGestor={activeRole === 'gestor'}
+          onClose={() => setReceivingReq(null)}
+          onConfirm={onReceiveRequisicao}
+        />
       )}
     </div>
   );

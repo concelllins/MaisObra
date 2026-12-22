@@ -86,6 +86,15 @@ function stripEmbeddedPhotosFromObra(obra: ObraProject): ObraProject {
       ...d,
       arquivoDataUrl: d.arquivoDataUrl ? rejectEmbeddedPhotoDataUri(d.arquivoDataUrl) || undefined : undefined,
     })),
+    requisicoes: (obra.requisicoes || []).map((r) => ({
+      ...r,
+      anexosRecebimento: (r.anexosRecebimento || [])
+        .map((a) => ({
+          ...a,
+          url: rejectEmbeddedPhotoDataUri(a.url) || '',
+        }))
+        .filter((a) => Boolean(a.url)),
+    })),
     visitanteEnvios: (obra.visitanteEnvios || []).map((v) => ({
       ...v,
       arquivoDataUrl: v.arquivoDataUrl ? rejectEmbeddedPhotoDataUri(v.arquivoDataUrl) || undefined : undefined,

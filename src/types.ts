@@ -31,6 +31,7 @@ export type TabId =
   | 'financeiro'
   | 'compras'
   | 'orcamentos'
+  | 'requisicoes'
   | 'estoque'
   | 'perdas'
   | 'permissoes'
@@ -432,6 +433,12 @@ export interface EstoqueMovimento {
   quantidade: number;
   etapaId: string;
   observacao: string;
+  requisicaoId?: string;
+  requisicaoNumero?: string;
+  anexoUrl?: string;
+  anexoNome?: string;
+  custoUnitario?: number;
+  responsavel?: string;
 }
 
 export interface EstoqueItem {
@@ -442,6 +449,68 @@ export interface EstoqueItem {
   estoqueMinimo: number;
   custoUnitario: number;
   movimentos: EstoqueMovimento[];
+}
+
+export type RequisicaoStatus =
+  | 'rascunho'
+  | 'pendente_aprovacao'
+  | 'aprovada'
+  | 'recusada'
+  | 'recebida';
+
+export type RequisicaoAnexoTipo = 'nota_fiscal' | 'romaneio' | 'outro';
+
+export interface RequisicaoAnexo {
+  id: string;
+  nome: string;
+  url: string;
+  tipo: RequisicaoAnexoTipo;
+  enviadoEm: string;
+  enviadoPor: string;
+}
+
+export interface RequisicaoAssinatura {
+  nome: string;
+  perfil: UserRole;
+  documento?: string;
+  assinadoEm: string;
+  assinaturaDataUrl: string;
+  hashVerificacao: string;
+}
+
+export interface RequisicaoItem {
+  id: string;
+  numero: string;
+  criadoEm: string;
+  atualizadoEm: string;
+  criadoPorNome: string;
+  criadoPorRole: UserRole;
+  material: string;
+  descricao: string;
+  tipoSugerido?: string;
+  quantidade: number;
+  unidade: UnitMeasure;
+  etapaId: string;
+  destino: string;
+  fornecedorSugerido?: string;
+  precoUnitarioSugerido?: number;
+  precoTotalSugerido?: number;
+  precoUnitarioPago?: number;
+  precoTotalPago?: number;
+  fornecedorAprovado?: string;
+  observacaoGestor?: string;
+  estoqueItemId?: string;
+  assinaturaRequisitor?: RequisicaoAssinatura;
+  status: RequisicaoStatus;
+  aprovadoPorNome?: string;
+  aprovadoEm?: string;
+  motivoRecusa?: string;
+  recebidoPorNome?: string;
+  recebidoPorRole?: UserRole;
+  recebidoEm?: string;
+  quantidadeRecebida?: number;
+  observacaoRecebimento?: string;
+  anexosRecebimento?: RequisicaoAnexo[];
 }
 
 export type PerdaTipo = 'perda_material' | 'retrabalho';
@@ -584,6 +653,7 @@ export interface ObraProject {
   fotos: FotoRelatorio[];
   galeriaFotos: GaleriaFotoItem[];
   estoque: EstoqueItem[];
+  requisicoes?: RequisicaoItem[];
   perdas: PerdaRetrabalho[];
   assinaturas: DocumentoAssinatura[];
   colaboradores?: ColaboradorItem[];

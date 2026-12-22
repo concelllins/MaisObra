@@ -8,6 +8,7 @@ import {
   Calendar,
   Check,
   ChevronRight,
+  ClipboardCheck,
   ClipboardList,
   CreditCard,
   FileSpreadsheet,
@@ -41,6 +42,7 @@ import { DiarioView } from './components/DiarioView';
 import { ColaboradoresView } from './components/ColaboradoresView';
 import { ComprasFornecedoresView } from './components/ComprasFornecedoresView';
 import { OrcamentosPropostasView } from './components/OrcamentosPropostasView';
+import { RequisicoesView } from './components/RequisicoesView';
 import { EstoqueView } from './components/EstoqueView';
 import { PerdasView } from './components/PerdasView';
 import { ClassificadosView } from './components/ClassificadosView';
@@ -79,6 +81,7 @@ const NAV_ITEM_DEFS: NavItemDef[] = [
   { id: 'colaboradores', icon: Users, permission: 'gerenciarEquipe' },
   { id: 'compras', icon: ShoppingCart, permission: 'verCompras' },
   { id: 'orcamentos', icon: FileSpreadsheet, permission: 'verCompras' },
+  { id: 'requisicoes', icon: ClipboardCheck, permission: 'gerenciarEstoque' },
   { id: 'estoque', icon: Package, permission: 'gerenciarEstoque' },
   { id: 'perdas', icon: BarChart3, permission: 'registrarPerdas' },
   { id: 'classificados', icon: Tag, permission: 'verDashboard' },
@@ -531,13 +534,37 @@ export function App() {
             onRequestSignatureUpgrade={() => store.openFeatureUpgradeModal('assinatura_digital')}
           />
         );
+      case 'requisicoes':
+        return (
+          <RequisicoesView
+            project={store.activeProject}
+            fornecedores={store.fornecedores}
+            activeRole={store.activeRole}
+            actorName={store.activeUserProfile.nome || roleNames[store.activeRole]}
+            canManage={store.hasPermission('gerenciarEstoque')}
+            navSignal={activeNavSignal}
+            onTopicSync={topicSyncHandlers.requisicoes}
+            onNavigateToEstoque={() => setActiveTab('estoque')}
+            onAddRequisicao={store.addRequisicao}
+            onUpdateRequisicao={store.updateRequisicao}
+            onSignRequisicao={store.signRequisicao}
+            onApproveRequisicao={store.approveRequisicao}
+            onRejectRequisicao={store.rejectRequisicao}
+            onReceiveRequisicao={store.receiveRequisicaoToEstoque}
+            onDeleteRequisicao={store.deleteRequisicao}
+          />
+        );
       case 'estoque':
         return (
           <EstoqueView
             project={store.activeProject}
+            activeRole={store.activeRole}
+            actorName={store.activeUserProfile.nome || roleNames[store.activeRole]}
             canManage={store.hasPermission('gerenciarEstoque')}
             navSignal={activeNavSignal}
             onTopicSync={topicSyncHandlers.estoque}
+            onNavigateToRequisicoes={() => setActiveTab('requisicoes')}
+            onReceiveRequisicao={store.receiveRequisicaoToEstoque}
             onAddItem={store.addEstoqueItem}
             onMoveItem={store.moveEstoque}
             onDeleteItem={store.deleteEstoqueItem}
@@ -1380,17 +1407,29 @@ export function App() {
 
               {/* Critical Push Notification Bell (hidden for visitante) */}
               {store.activeRole !== 'visitante' && (
-                <div className="relative">
+                <div className="relative overflow-visible">
                   <button
                     type="button"
                     onClick={() => setAlertsOpen((o) => !o)}
-                    className="relative inline-flex min-h-[38px] min-w-[38px] sm:min-h-[36px] sm:min-w-[36px] items-center justify-center rounded-lg border border-slate-700 bg-slate-800/90 p-1.5 sm:p-2 text-slate-100 hover:bg-slate-700 hover:text-white transition-colors"
-                    aria-label={copy.criticalNotifications}
+                    className="relative inline-flex min-h-[38px] min-w-[38px] sm:min-h-[36px] sm:min-w-[36px] items-center justify-center rounded-lg border border-slate-700 bg-slate-800/90 p-1.5 sm:p-2 text-slate-100 hover:bg-slate-700 hover:text-white transition-colors overflow-visible"
+                    aria-label={
+                      unreadAlerts.length > 0
+                        ? `${copy.criticalNotifications} (${unreadAlerts.length} não lidas)`
+                        : copy.criticalNotifications
+                    }
+                    title={
+                      unreadAlerts.length > 0
+                        ? `${unreadAlerts.length} ${unreadAlerts.length === 1 ? 'notificação não lida' : 'notificações não lidas'}`
+                        : copy.criticalNotifications
+                    }
                   >
                     <Bell className="h-4 w-4" />
                     {unreadAlerts.length > 0 && (
-                      <span className="absolute -right-1 -top-1 flex h-4 min-w-[16px] items-center justify-center rounded-full bg-red-600 px-1 font-mono text-[10px] font-bold text-white tabular-nums shadow-xs">
-                        {unreadAlerts.length}
+                      <span
+                        data-testid="notification-badge"
+                        className="pointer-events-none absolute -right-1.5 -top-1.5 z-10 flex h-[18px] min-w-[18px] items-center justify-center rounded-full bg-red-600 px-1 font-mono text-[10px] font-extrabold leading-none text-white tabular-nums ring-2 ring-slate-900 shadow-sm"
+                      >
+                        {unreadAlerts.length > 99 ? '99+' : unreadAlerts.length}
                       </span>
                     )}
                   </button>
@@ -1399,7 +1438,7 @@ export function App() {
                     <div className="absolute right-0 mt-2 w-80 max-w-[calc(100vw-1.5rem)] rounded-xl border border-slate-200 bg-white text-slate-900 shadow-2xl z-50 overflow-hidden">
                       <div className="maisobra-rail border-b-accent flex items-center justify-between px-4 py-3">
                         <span className="text-xs font-bold text-white">
-                          {copy.criticalNotifications} ({store.criticalAlerts.length})
+                          {copy.criticalNotifications} ({unreadAlerts.length > 0 ? `${unreadAlerts.length}/${store.criticalAlerts.length}` : store.criticalAlerts.length})
                         </span>
                         {unreadAlerts.length > 0 && (
                           <button
@@ -1419,37 +1458,67 @@ export function App() {
                             {copy.noCriticalAlerts}
                           </p>
                         ) : (
-                          store.criticalAlerts.map((alert) => (
-                            <button
-                              key={alert.id}
-                              type="button"
-                              onClick={() => {
-                                store.markAlertRead(alert.id);
-                                handleNavigate(alert.modulo);
-                              }}
-                              className={`flex w-full items-start gap-2.5 px-4 py-3 text-left hover:bg-slate-50 ${
-                                alert.lida ? 'opacity-65' : ''
-                              }`}
-                            >
-                              <AlertTriangle
-                                className={`mt-0.5 h-4 w-4 shrink-0 ${
-                                  alert.severidade === 'critico'
-                                    ? 'text-red-600'
-                                    : alert.severidade === 'atencao'
-                                      ? 'text-amber-600'
-                                      : 'text-blue-600'
+                          store.criticalAlerts.map((alert) => {
+                            const isReqAlert = alert.id.startsWith('alert_req_');
+                            return (
+                              <button
+                                key={alert.id}
+                                type="button"
+                                onClick={() => {
+                                  store.markAlertRead(alert.id);
+                                  handleNavigate(alert.modulo);
+                                  if (alert.modulo === 'estoque' && isReqAlert) {
+                                    setNavSignal((prev) => ({
+                                      tab: 'estoque',
+                                      signal: {
+                                        seq: (prev?.signal.seq ?? 0) + 1,
+                                        type: 'stock',
+                                        value: 'pendentes',
+                                      },
+                                    }));
+                                  }
+                                }}
+                                className={`flex w-full items-start gap-2.5 px-4 py-3 text-left hover:bg-slate-50 ${
+                                  alert.lida ? 'opacity-65' : ''
                                 }`}
-                              />
-                              <div className="min-w-0 flex-1">
-                                <p className="text-xs font-semibold text-slate-900">
-                                  {alert.titulo}
-                                </p>
-                                <p className="mt-0.5 text-[11px] text-slate-500 line-clamp-2">
-                                  {alert.mensagem}
-                                </p>
-                              </div>
-                            </button>
-                          ))
+                              >
+                                {isReqAlert ? (
+                                  <ClipboardCheck
+                                    className={`mt-0.5 h-4 w-4 shrink-0 ${
+                                      alert.severidade === 'critico'
+                                        ? 'text-red-600'
+                                        : alert.severidade === 'atencao'
+                                          ? 'text-amber-600'
+                                          : 'text-blue-600'
+                                    }`}
+                                  />
+                                ) : (
+                                  <AlertTriangle
+                                    className={`mt-0.5 h-4 w-4 shrink-0 ${
+                                      alert.severidade === 'critico'
+                                        ? 'text-red-600'
+                                        : alert.severidade === 'atencao'
+                                          ? 'text-amber-600'
+                                          : 'text-blue-600'
+                                    }`}
+                                  />
+                                )}
+                                <div className="min-w-0 flex-1">
+                                  <div className="flex items-center gap-1.5">
+                                    <p className="text-xs font-semibold text-slate-900 truncate">
+                                      {alert.titulo}
+                                    </p>
+                                    {!alert.lida && (
+                                      <span className="h-1.5 w-1.5 shrink-0 rounded-full bg-red-500" />
+                                    )}
+                                  </div>
+                                  <p className="mt-0.5 text-[11px] text-slate-500 line-clamp-2">
+                                    {alert.mensagem}
+                                  </p>
+                                </div>
+                              </button>
+                            );
+                          })
                         )}
                       </div>
                     </div>

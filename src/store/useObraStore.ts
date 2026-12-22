@@ -29,6 +29,9 @@ import {
   ProjectAccounts,
   ProjectProfiles,
   PushPreferences,
+  RequisicaoAnexo,
+  RequisicaoAssinatura,
+  RequisicaoItem,
   RolePermissions,
   SubscriptionFeatureKey,
   SubscriptionState,
@@ -36,6 +39,7 @@ import {
   SuporteMensagemItem,
   TeamInviteRole,
   TeamMemberInvite,
+  UnitMeasure,
   UserProfile,
   UserRole,
   ViabilidadeConfig,
@@ -540,6 +544,7 @@ export function createEmptyProject(overrides?: Partial<ObraProject>, suffix = ''
     fotos: [],
     galeriaFotos: [],
     estoque: [],
+    requisicoes: [],
     perdas: [],
     assinaturas: [],
     colaboradores: [],
@@ -683,6 +688,7 @@ function loadInitialState(): PersistedState {
               return {
                 ...proj,
                 documentosCompra: Array.isArray(proj.documentosCompra) ? proj.documentosCompra : [],
+                requisicoes: Array.isArray(proj.requisicoes) ? proj.requisicoes : [],
                 galeriaFotos: Array.isArray(proj.galeriaFotos) ? proj.galeriaFotos : [],
                 colaboradores: Array.isArray(proj.colaboradores) ? proj.colaboradores : [],
                 faltasManuaisDiario: Array.isArray(proj.faltasManuaisDiario)
@@ -842,6 +848,7 @@ function mergeRemoteSnapshot(
     const normalizedRemote: ObraProject = {
       ...proj,
       documentosCompra: Array.isArray(proj.documentosCompra) ? proj.documentosCompra : [],
+      requisicoes: Array.isArray(proj.requisicoes) ? proj.requisicoes : [],
       galeriaFotos: Array.isArray(proj.galeriaFotos) ? proj.galeriaFotos : [],
       colaboradores: Array.isArray(proj.colaboradores) ? proj.colaboradores : [],
       faltasManuaisDiario: Array.isArray(proj.faltasManuaisDiario)
@@ -1042,6 +1049,22 @@ function sanitizeStateForLocalStorage(
         arquivoDataUrl: d.arquivoDataUrl
           ? sanitizeImageField(d.arquivoDataUrl, stripHeavyMedia) || undefined
           : undefined,
+      })),
+      requisicoes: (p.requisicoes || []).map((r) => ({
+        ...r,
+        assinaturaRequisitor:
+          stripHeavyMedia && r.assinaturaRequisitor
+            ? {
+                ...r.assinaturaRequisitor,
+                assinaturaDataUrl: stripHeavyDataUri(r.assinaturaRequisitor.assinaturaDataUrl),
+              }
+            : r.assinaturaRequisitor,
+        anexosRecebimento: (r.anexosRecebimento || [])
+          .map((a) => ({
+            ...a,
+            url: sanitizeImageField(a.url, stripHeavyMedia) || '',
+          }))
+          .filter((a) => Boolean(a.url)),
       })),
       assinaturas: stripHeavyMedia
         ? p.assinaturas.map((a) => ({ ...a, assinaturaDataUrl: stripHeavyDataUri(a.assinaturaDataUrl) }))
@@ -4586,6 +4609,433 @@ export function useObraStore() {
     [updateActiveProject]
   );
 
+  // Requisições de Materiais (vinculadas ao Estoque após aprovação)
+  const addRequisicao = useCallback(
+    (input: {
+      material: string;
+      descricao: string;
+      tipoSugerido?: string;
+      quantidade: number;
+      unidade: UnitMeasure;
+      etapaId: string;
+      destino: string;
+      fornecedorSugerido?: string;
+      precoUnitarioSugerido?: number;
+      precoUnitarioPago?: number;
+      estoqueItemId?: string;
+      assinaturaRequisitor?: RequisicaoAssinatura;
+    }) => {
+      const now = new Date().toISOString();
+      const qty = Math.max(0.01, Math.round((Number(input.quantidade) || 0) * 100) / 100);
+      const unitSug =
+        typeof input.precoUnitarioSugerido === 'number' && input.precoUnitarioSugerido >= 0
+          ? Math.round(input.precoUnitarioSugerido * 100) / 100
+          : undefined;
+      const unitPago =
+        currentRole === 'gestor' &&
+        typeof input.precoUnitarioPago === 'number' &&
+        input.precoUnitarioPago >= 0
+          ? Math.round(input.precoUnitarioPago * 100) / 100
+          : undefined;
+
+      const existingCount = (activeProject.requisicoes || []).length;
+      const nextNum = existingCount + 1;
+      const numero = `REQ-${String(nextNum).padStart(3, '0')}`;
+
+      const created: RequisicaoItem = {
+        id: `req_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
+        numero,
+        criadoEm: now,
+        atualizadoEm: now,
+        criadoPorNome: activeUserProfile.nome || (currentRole === 'gestor' ? 'Gestor' : 'Construtor'),
+        criadoPorRole: currentRole,
+        material: input.material.trim(),
+        descricao: input.descricao.trim(),
+        tipoSugerido: input.tipoSugerido?.trim() || undefined,
+        quantidade: qty,
+        unidade: input.unidade,
+        etapaId: input.etapaId,
+        destino: input.destino.trim(),
+        fornecedorSugerido: input.fornecedorSugerido?.trim() || undefined,
+        precoUnitarioSugerido: unitSug,
+        precoTotalSugerido: typeof unitSug === 'number' ? Math.round(qty * unitSug * 100) / 100 : undefined,
+        precoUnitarioPago: unitPago,
+        precoTotalPago: typeof unitPago === 'number' ? Math.round(qty * unitPago * 100) / 100 : undefined,
+        estoqueItemId: input.estoqueItemId || undefined,
+        assinaturaRequisitor: input.assinaturaRequisitor,
+        status: input.assinaturaRequisitor ? 'pendente_aprovacao' : 'rascunho',
+      };
+
+      updateActiveProject(
+        (p) => ({
+          ...p,
+          requisicoes: [created, ...(p.requisicoes || [])],
+        }),
+        ['requisicoes']
+      );
+      return created;
+    },
+    [activeProject.requisicoes, activeUserProfile.nome, currentRole, updateActiveProject]
+  );
+
+  const updateRequisicao = useCallback(
+    (
+      id: string,
+      patch: Partial<
+        Pick<
+          RequisicaoItem,
+          | 'material'
+          | 'descricao'
+          | 'tipoSugerido'
+          | 'quantidade'
+          | 'unidade'
+          | 'etapaId'
+          | 'destino'
+          | 'fornecedorSugerido'
+          | 'precoUnitarioSugerido'
+          | 'precoUnitarioPago'
+          | 'fornecedorAprovado'
+          | 'observacaoGestor'
+          | 'estoqueItemId'
+        >
+      > & { exigirNovaAssinatura?: boolean }
+    ) => {
+      const now = new Date().toISOString();
+      updateActiveProject(
+        (p) => ({
+          ...p,
+          requisicoes: (p.requisicoes || []).map((req) => {
+            if (req.id !== id) return req;
+            if (req.status === 'recebida') return req;
+            const nextQty =
+              typeof patch.quantidade === 'number'
+                ? Math.max(0.01, Math.round(patch.quantidade * 100) / 100)
+                : req.quantidade;
+            const nextUnitSug =
+              'precoUnitarioSugerido' in patch
+                ? typeof patch.precoUnitarioSugerido === 'number' && patch.precoUnitarioSugerido >= 0
+                  ? Math.round(patch.precoUnitarioSugerido * 100) / 100
+                  : undefined
+                : req.precoUnitarioSugerido;
+            const canEditPaidPrice = currentRole === 'gestor';
+            const nextUnitPago =
+              canEditPaidPrice && 'precoUnitarioPago' in patch
+                ? typeof patch.precoUnitarioPago === 'number' && patch.precoUnitarioPago >= 0
+                  ? Math.round(patch.precoUnitarioPago * 100) / 100
+                  : undefined
+                : req.precoUnitarioPago;
+
+            const shouldResetSign =
+              Boolean(patch.exigirNovaAssinatura) && req.status !== 'aprovada';
+
+            return {
+              ...req,
+              material: patch.material !== undefined ? patch.material.trim() : req.material,
+              descricao: patch.descricao !== undefined ? patch.descricao.trim() : req.descricao,
+              tipoSugerido:
+                patch.tipoSugerido !== undefined
+                  ? patch.tipoSugerido.trim() || undefined
+                  : req.tipoSugerido,
+              quantidade: nextQty,
+              unidade: patch.unidade ?? req.unidade,
+              etapaId: patch.etapaId ?? req.etapaId,
+              destino: patch.destino !== undefined ? patch.destino.trim() : req.destino,
+              fornecedorSugerido:
+                patch.fornecedorSugerido !== undefined
+                  ? patch.fornecedorSugerido.trim() || undefined
+                  : req.fornecedorSugerido,
+              fornecedorAprovado:
+                canEditPaidPrice && patch.fornecedorAprovado !== undefined
+                  ? patch.fornecedorAprovado.trim() || undefined
+                  : req.fornecedorAprovado,
+              observacaoGestor:
+                canEditPaidPrice && patch.observacaoGestor !== undefined
+                  ? patch.observacaoGestor.trim() || undefined
+                  : req.observacaoGestor,
+              estoqueItemId:
+                patch.estoqueItemId !== undefined
+                  ? patch.estoqueItemId || undefined
+                  : req.estoqueItemId,
+              precoUnitarioSugerido: nextUnitSug,
+              precoTotalSugerido:
+                typeof nextUnitSug === 'number'
+                  ? Math.round(nextQty * nextUnitSug * 100) / 100
+                  : undefined,
+              precoUnitarioPago: nextUnitPago,
+              precoTotalPago:
+                typeof nextUnitPago === 'number'
+                  ? Math.round(nextQty * nextUnitPago * 100) / 100
+                  : undefined,
+              assinaturaRequisitor: shouldResetSign ? undefined : req.assinaturaRequisitor,
+              status: shouldResetSign ? 'rascunho' : req.status,
+              motivoRecusa: req.status === 'recusada' && shouldResetSign ? undefined : req.motivoRecusa,
+              atualizadoEm: now,
+            };
+          }),
+        }),
+        ['requisicoes']
+      );
+    },
+    [currentRole, updateActiveProject]
+  );
+
+  const signRequisicao = useCallback(
+    (id: string, assinatura: RequisicaoAssinatura) => {
+      const now = new Date().toISOString();
+      updateActiveProject(
+        (p) => ({
+          ...p,
+          requisicoes: (p.requisicoes || []).map((req) => {
+            if (req.id !== id) return req;
+            const nextStatus =
+              req.status === 'rascunho' || req.status === 'recusada'
+                ? 'pendente_aprovacao'
+                : req.status;
+            return {
+              ...req,
+              assinaturaRequisitor: assinatura,
+              status: nextStatus,
+              motivoRecusa: nextStatus === 'pendente_aprovacao' ? undefined : req.motivoRecusa,
+              atualizadoEm: now,
+            };
+          }),
+        }),
+        ['requisicoes']
+      );
+    },
+    [updateActiveProject]
+  );
+
+  const approveRequisicao = useCallback(
+    (
+      id: string,
+      payload: {
+        precoUnitarioPago?: number;
+        fornecedorAprovado?: string;
+        observacaoGestor?: string;
+      }
+    ) => {
+      if (currentRole !== 'gestor') return;
+      const now = new Date().toISOString();
+      const approver = activeUserProfile.nome || 'Gestor';
+      updateActiveProject(
+        (p) => ({
+          ...p,
+          requisicoes: (p.requisicoes || []).map((req) => {
+            if (req.id !== id) return req;
+            const resolvedUnitPaid =
+              typeof payload.precoUnitarioPago === 'number' && payload.precoUnitarioPago >= 0
+                ? Math.round(payload.precoUnitarioPago * 100) / 100
+                : req.precoUnitarioPago ?? req.precoUnitarioSugerido;
+            return {
+              ...req,
+              status: 'aprovada',
+              precoUnitarioPago: resolvedUnitPaid,
+              precoTotalPago:
+                typeof resolvedUnitPaid === 'number'
+                  ? Math.round(req.quantidade * resolvedUnitPaid * 100) / 100
+                  : undefined,
+              fornecedorAprovado:
+                payload.fornecedorAprovado?.trim() ||
+                req.fornecedorAprovado ||
+                req.fornecedorSugerido ||
+                undefined,
+              observacaoGestor: payload.observacaoGestor?.trim() || req.observacaoGestor || undefined,
+              aprovadoPorNome: approver,
+              aprovadoEm: now,
+              motivoRecusa: undefined,
+              atualizadoEm: now,
+            };
+          }),
+        }),
+        ['requisicoes']
+      );
+      triggerBrowserPush(
+        'Requisição aprovada',
+        'O pedido foi liberado e já está pendente de recebimento no Estoque.'
+      );
+    },
+    [activeUserProfile.nome, currentRole, triggerBrowserPush, updateActiveProject]
+  );
+
+  const rejectRequisicao = useCallback(
+    (id: string, motivo: string) => {
+      if (currentRole !== 'gestor') return;
+      const now = new Date().toISOString();
+      const approver = activeUserProfile.nome || 'Gestor';
+      updateActiveProject(
+        (p) => ({
+          ...p,
+          requisicoes: (p.requisicoes || []).map((req) => {
+            if (req.id !== id) return req;
+            return {
+              ...req,
+              status: 'recusada',
+              aprovadoPorNome: approver,
+              aprovadoEm: now,
+              motivoRecusa: motivo.trim() || 'Recusada pelo gestor.',
+              atualizadoEm: now,
+            };
+          }),
+        }),
+        ['requisicoes']
+      );
+    },
+    [activeUserProfile.nome, currentRole, updateActiveProject]
+  );
+
+  const receiveRequisicaoToEstoque = useCallback(
+    (
+      id: string,
+      payload: {
+        estoqueItemId?: string;
+        materialNome?: string;
+        unidade?: UnitMeasure;
+        quantidadeRecebida: number;
+        custoUnitarioPago?: number;
+        etapaId?: string;
+        observacao?: string;
+        dataRecebimento?: string;
+        anexos?: RequisicaoAnexo[];
+      }
+    ) => {
+      if (currentRole !== 'gestor' && currentRole !== 'construtor') return;
+      const qtyReceived = Math.max(0.01, Math.round((Number(payload.quantidadeRecebida) || 0) * 100) / 100);
+      const now = new Date().toISOString();
+      const movDate = (payload.dataRecebimento && payload.dataRecebimento.slice(0, 10)) || todayISO();
+      const receiverName =
+        activeUserProfile.nome || (currentRole === 'gestor' ? 'Gestor' : 'Construtor');
+
+      updateActiveProject(
+        (p) => {
+          const req = (p.requisicoes || []).find((r) => r.id === id);
+          if (!req || req.status !== 'aprovada') return p;
+
+          const targetMaterialName = (payload.materialNome || req.material).trim();
+          const targetUnit = payload.unidade || req.unidade;
+          const unitPaid =
+            typeof payload.custoUnitarioPago === 'number' && payload.custoUnitarioPago >= 0
+              ? Math.round(payload.custoUnitarioPago * 100) / 100
+              : req.precoUnitarioPago ?? req.precoUnitarioSugerido ?? 0;
+
+          const anexos = payload.anexos || [];
+          const primaryAnexo = anexos[0];
+          const obsParts = [`Recebimento ${req.numero}`];
+          if (req.destino) obsParts.push(`Destino: ${req.destino}`);
+          if (primaryAnexo?.nome) obsParts.push(`Anexo: ${primaryAnexo.nome}`);
+          if (payload.observacao?.trim()) obsParts.push(payload.observacao.trim());
+
+          const movement = {
+            id: `mov_${Date.now()}_${Math.random().toString(36).slice(2, 5)}`,
+            data: movDate,
+            tipo: 'entrada' as const,
+            quantidade: qtyReceived,
+            etapaId: payload.etapaId ?? req.etapaId,
+            observacao: obsParts.join(' · '),
+            requisicaoId: req.id,
+            requisicaoNumero: req.numero,
+            anexoUrl: primaryAnexo?.url,
+            anexoNome: primaryAnexo?.nome,
+            custoUnitario: unitPaid > 0 ? unitPaid : undefined,
+            responsavel: receiverName,
+          };
+
+          const normName = targetMaterialName.toLowerCase();
+          const existingIdx = p.estoque.findIndex(
+            (i) =>
+              (payload.estoqueItemId && i.id === payload.estoqueItemId) ||
+              (req.estoqueItemId && i.id === req.estoqueItemId) ||
+              i.material.trim().toLowerCase() === normName
+          );
+
+          let linkedEstoqueId = '';
+          let nextEstoque: EstoqueItem[];
+          if (existingIdx >= 0) {
+            const target = p.estoque[existingIdx];
+            linkedEstoqueId = target.id;
+            const totalQty = Math.round((target.quantidadeAtual + qtyReceived) * 100) / 100;
+            const weightedCost =
+              totalQty > 0 && unitPaid > 0
+                ? Math.round(
+                    ((target.quantidadeAtual * target.custoUnitario + qtyReceived * unitPaid) /
+                      totalQty) *
+                      100
+                  ) / 100
+                : target.custoUnitario;
+            nextEstoque = p.estoque.map((item, idx) =>
+              idx === existingIdx
+                ? {
+                    ...item,
+                    quantidadeAtual: totalQty,
+                    custoUnitario: unitPaid > 0 ? weightedCost : item.custoUnitario,
+                    movimentos: [movement, ...item.movimentos],
+                  }
+                : item
+            );
+          } else {
+            linkedEstoqueId = `est_${Date.now()}_${Math.random().toString(36).slice(2, 5)}`;
+            const newItem: EstoqueItem = {
+              id: linkedEstoqueId,
+              material: targetMaterialName,
+              unidade: targetUnit,
+              quantidadeAtual: qtyReceived,
+              estoqueMinimo: 0,
+              custoUnitario: unitPaid,
+              movimentos: [movement],
+            };
+            nextEstoque = [newItem, ...p.estoque];
+          }
+
+          return {
+            ...p,
+            estoque: nextEstoque,
+            requisicoes: (p.requisicoes || []).map((r) =>
+              r.id === id
+                ? {
+                    ...r,
+                    status: 'recebida',
+                    estoqueItemId: linkedEstoqueId,
+                    precoUnitarioPago: unitPaid > 0 ? unitPaid : r.precoUnitarioPago,
+                    precoTotalPago:
+                      unitPaid > 0
+                        ? Math.round(qtyReceived * unitPaid * 100) / 100
+                        : r.precoTotalPago,
+                    recebidoPorNome: receiverName,
+                    recebidoPorRole: currentRole,
+                    recebidoEm: now,
+                    quantidadeRecebida: qtyReceived,
+                    observacaoRecebimento: payload.observacao?.trim() || undefined,
+                    anexosRecebimento: anexos,
+                    atualizadoEm: now,
+                  }
+                : r
+            ),
+          };
+        },
+        ['requisicoes', 'estoque']
+      );
+
+      triggerBrowserPush(
+        'Material recebido no estoque',
+        `A requisição foi recebida por ${receiverName} e o saldo foi atualizado automaticamente.`
+      );
+    },
+    [activeUserProfile.nome, currentRole, triggerBrowserPush, updateActiveProject]
+  );
+
+  const deleteRequisicao = useCallback(
+    (id: string) => {
+      updateActiveProject(
+        (p) => ({
+          ...p,
+          requisicoes: (p.requisicoes || []).filter((r) => r.id !== id),
+        }),
+        ['requisicoes']
+      );
+    },
+    [updateActiveProject]
+  );
+
   // Perdas e Retrabalhos
   const addPerda = useCallback(
     (perda: Omit<PerdaRetrabalho, 'id'>) => {
@@ -5145,6 +5595,61 @@ export function useObraStore() {
         });
     }
 
+    if (currentRole === 'gestor' || currentRole === 'construtor') {
+      (activeProject.requisicoes || []).forEach((req) => {
+        if (req.status === 'rascunho') {
+          const id = `alert_req_sign_${req.id}`;
+          alerts.push({
+            id,
+            titulo: `Requisição aguardando assinatura: ${req.numero}`,
+            mensagem: `${req.material} (${req.quantidade} ${req.unidade}) · Destino: ${req.destino || 'Geral da Obra'}.`,
+            severidade: 'atencao',
+            modulo: 'requisicoes',
+            timestamp: req.atualizadoEm || req.criadoEm,
+            lida: state.readAlertIds.includes(id),
+          });
+        } else if (req.status === 'pendente_aprovacao') {
+          const id = `alert_req_aprov_${req.id}`;
+          alerts.push({
+            id,
+            titulo:
+              currentRole === 'gestor'
+                ? `Requisição para aprovar: ${req.numero}`
+                : `Requisição aguardando aprovação: ${req.numero}`,
+            mensagem: `${req.material} (${req.quantidade} ${req.unidade}) solicitada por ${req.criadoPorNome}.`,
+            severidade: currentRole === 'gestor' ? 'critico' : 'info',
+            modulo: 'requisicoes',
+            timestamp: req.atualizadoEm || req.criadoEm,
+            lida: state.readAlertIds.includes(id),
+          });
+        } else if (req.status === 'aprovada') {
+          const id = `alert_req_stock_${req.id}`;
+          alerts.push({
+            id,
+            titulo: `Requisição pendente no Estoque: ${req.numero}`,
+            mensagem: `${req.material} (${req.quantidade} ${req.unidade}) aprovada. Ao receber, dê entrada com NF ou romaneio.`,
+            severidade: 'atencao',
+            modulo: 'estoque',
+            timestamp: req.aprovadoEm || req.atualizadoEm || req.criadoEm,
+            lida: state.readAlertIds.includes(id),
+          });
+        } else if (req.status === 'recusada') {
+          const id = `alert_req_rej_${req.id}`;
+          alerts.push({
+            id,
+            titulo: `Requisição recusada: ${req.numero}`,
+            mensagem: req.motivoRecusa
+              ? `${req.material} · Motivo: ${req.motivoRecusa}`
+              : `${req.material} recusada pelo gestor.`,
+            severidade: 'critico',
+            modulo: 'requisicoes',
+            timestamp: req.aprovadoEm || req.atualizadoEm || req.criadoEm,
+            lida: state.readAlertIds.includes(id),
+          });
+        }
+      });
+    }
+
     return alerts;
   }, [activeProject, state.readAlertIds, currentRole, supabaseHealth]);
 
@@ -5275,6 +5780,13 @@ export function useObraStore() {
     moveEstoque,
     deleteEstoqueMovimento,
     deleteEstoqueItem,
+    addRequisicao,
+    updateRequisicao,
+    signRequisicao,
+    approveRequisicao,
+    rejectRequisicao,
+    receiveRequisicaoToEstoque,
+    deleteRequisicao,
     addPerda,
     togglePerdaStatus,
     deletePerda,
