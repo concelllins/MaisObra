@@ -40,7 +40,7 @@ import {
   UserRole,
   VisitantePremiumSubscription,
 } from '../types';
-import { VISITANTE_PREMIUM_PLAN } from '../config/plans';
+import { PAYMENT_ENFORCEMENT_ENABLED, VISITANTE_PREMIUM_PLAN } from '../config/plans';
 import { formatCurrency, formatDateBR, formatNumber } from '../utils/format';
 import { NavSignal } from '../utils/navTopics';
 import { useDrivePhotoUpload } from '../hooks/useDrivePhotoUpload';
@@ -821,7 +821,7 @@ export const ClassificadosView: React.FC<ClassificadosViewProps> = ({
             <Lock className="h-3.5 w-3.5 text-amber-700" />
             Publicar (Plano Prata+)
           </button>
-        ) : isAnunciantePortal ? (
+        ) : isAnunciantePortal && PAYMENT_ENFORCEMENT_ENABLED ? (
           <button
             type="button"
             onClick={handleSubscribeVisitantePremium}
@@ -1009,8 +1009,28 @@ export const ClassificadosView: React.FC<ClassificadosViewProps> = ({
         </div>
       )}
 
+      {/* Temporary unrestricted access notice for Portal do Anunciante */}
+      {isAnunciantePortal && !PAYMENT_ENFORCEMENT_ENABLED && (
+        <div className="rounded-xl border border-emerald-200 bg-emerald-50/70 px-4 py-3 flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between">
+          <div className="flex items-start gap-2.5 text-xs text-emerald-950">
+            <Sparkles className="h-4 w-4 text-emerald-700 mt-0.5 shrink-0" />
+            <div>
+              <span className="font-bold">Acesso liberado temporariamente:</span> você pode vincular seu Google Drive e publicar anúncios gratuitamente.
+            </div>
+          </div>
+          <button
+            type="button"
+            onClick={() => openCreateModal()}
+            className="inline-flex items-center gap-1.5 rounded-lg bg-emerald-700 px-3 py-1.5 text-xs font-semibold text-white hover:bg-emerald-800 whitespace-nowrap shrink-0 self-start sm:self-auto"
+          >
+            <Plus className="h-3.5 w-3.5" />
+            Publicar Anúncio
+          </button>
+        </div>
+      )}
+
       {/* Paid Plan Banner strictly inside the separate Portal do Anunciante */}
-      {isAnunciantePortal && !isVisitantePremiumActive && (
+      {PAYMENT_ENFORCEMENT_ENABLED && isAnunciantePortal && !isVisitantePremiumActive && (
         <section className="rounded-xl border border-violet-200 bg-violet-50/70 p-4 sm:p-5 space-y-3">
           <div className="flex flex-col gap-3 lg:flex-row lg:items-center lg:justify-between">
             <div className="flex items-start gap-3">
@@ -1062,7 +1082,7 @@ export const ClassificadosView: React.FC<ClassificadosViewProps> = ({
         </section>
       )}
 
-      {isAnunciantePortal && isVisitantePremiumActive && (
+      {PAYMENT_ENFORCEMENT_ENABLED && isAnunciantePortal && isVisitantePremiumActive && (
         <div className="rounded-xl border border-emerald-200 bg-emerald-50/70 px-4 py-3 flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between">
           <div className="flex items-start gap-2.5 text-xs text-emerald-950">
             <UserCheck className="h-4 w-4 text-emerald-700 mt-0.5 shrink-0" />
@@ -1097,7 +1117,7 @@ export const ClassificadosView: React.FC<ClassificadosViewProps> = ({
         </div>
       )}
 
-      {checkoutNotice && isAnunciantePortal && isVisitantePremiumActive && (
+      {PAYMENT_ENFORCEMENT_ENABLED && checkoutNotice && isAnunciantePortal && isVisitantePremiumActive && (
         <div className="rounded-xl border border-emerald-200 bg-emerald-50 px-4 py-2.5 text-xs font-medium text-emerald-900">
           {checkoutNotice}
         </div>

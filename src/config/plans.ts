@@ -8,6 +8,13 @@ import {
   TeamMemberInvite,
 } from '../types';
 
+/**
+ * Chave global reversível para cobrança e bloqueios de plano.
+ * Defina como `true` quando quiser reativar a exigência de pagamento,
+ * paywall, travas por plano e limites de obras/equipe/anunciantes.
+ */
+export const PAYMENT_ENFORCEMENT_ENABLED = false;
+
 export type PaidPlanTier = Exclude<PlanTier, 'none'>;
 
 export interface PlanDefinition {
@@ -261,6 +268,7 @@ export function buildDeveloperFullAccessSubscription(): SubscriptionState {
 }
 
 export function isSubscriptionPeriodExpired(sub: SubscriptionState, now = new Date()): boolean {
+  if (!PAYMENT_ENFORCEMENT_ENABLED) return false;
   if (sub.developerFullAccess) return false;
   if (!sub.currentPeriodEnd) return true;
   const endTs = Date.parse(sub.currentPeriodEnd);
@@ -269,6 +277,7 @@ export function isSubscriptionPeriodExpired(sub: SubscriptionState, now = new Da
 }
 
 export function isSubscriptionActive(sub: SubscriptionState, now = new Date()): boolean {
+  if (!PAYMENT_ENFORCEMENT_ENABLED) return true;
   if (sub.developerFullAccess) return true;
   if (sub.planTier === 'none') return false;
   if (sub.subscriptionStatus !== 'active') return false;
@@ -284,6 +293,7 @@ export function hasPlanFeature(
   sub: SubscriptionState,
   feature: SubscriptionFeatureKey
 ): boolean {
+  if (!PAYMENT_ENFORCEMENT_ENABLED) return true;
   if (sub.developerFullAccess) return true;
   if (sub.planTier === 'none') return false;
   const cfg = PLAN_CONFIGS[sub.planTier];
@@ -391,6 +401,9 @@ export function checkCanCreateOrActivateProject(
   projects: ObraProject[],
   action: 'create' | 'unarchive'
 ): { allowed: true } | { allowed: false; upgrade: UpgradeModalPayload } {
+  if (!PAYMENT_ENFORCEMENT_ENABLED) {
+    return { allowed: true };
+  }
   if (sub.developerFullAccess) {
     return { allowed: true };
   }
@@ -440,6 +453,9 @@ export function checkCanArchiveProject(
   sub: SubscriptionState,
   projects: ObraProject[]
 ): { allowed: true } | { allowed: false; upgrade: UpgradeModalPayload } {
+  if (!PAYMENT_ENFORCEMENT_ENABLED) {
+    return { allowed: true };
+  }
   if (sub.developerFullAccess) {
     return { allowed: true };
   }
@@ -484,6 +500,9 @@ export function checkCanAddUserRole(
   role: TeamInviteRole,
   candidateIdentifier?: string
 ): { allowed: true } | { allowed: false; upgrade: UpgradeModalPayload } {
+  if (!PAYMENT_ENFORCEMENT_ENABLED) {
+    return { allowed: true };
+  }
   if (sub.developerFullAccess) {
     return { allowed: true };
   }

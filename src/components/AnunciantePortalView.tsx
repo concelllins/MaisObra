@@ -14,6 +14,7 @@ import {
   UserProfile,
   VisitantePremiumSubscription,
 } from '../types';
+import { PAYMENT_ENFORCEMENT_ENABLED } from '../config/plans';
 import { BrandMark } from './BrandMark';
 import { ClassificadosView } from './ClassificadosView';
 import { AppDemoPreviewView } from './AppDemoPreviewView';
@@ -126,7 +127,14 @@ export const AnunciantePortalView: React.FC<AnunciantePortalViewProps> = ({
                   {account.empresa || account.nome}
                 </p>
                 <p className="text-[10px] text-slate-500 flex items-center gap-1 truncate">
-                  {isPremiumActive ? (
+                  {!PAYMENT_ENFORCEMENT_ENABLED ? (
+                    <>
+                      <Sparkles className="h-2.5 w-2.5 text-emerald-600 shrink-0" />
+                      <span className="text-emerald-700 font-semibold">
+                        Anunciante · Acesso Liberado
+                      </span>
+                    </>
+                  ) : isPremiumActive ? (
                     <>
                       <Sparkles className="h-2.5 w-2.5 text-emerald-600 shrink-0" />
                       <span className="text-emerald-700 font-semibold">

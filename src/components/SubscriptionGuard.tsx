@@ -4,6 +4,7 @@ import {
   getPlanDisplayName,
   isSubscriptionActive,
   PaidPlanTier,
+  PAYMENT_ENFORCEMENT_ENABLED,
   UsageCounts,
 } from '../config/plans';
 import { ObraProject, SubscriptionState, UserRole } from '../types';
@@ -35,6 +36,10 @@ export const SubscriptionGuard: React.FC<SubscriptionGuardProps> = ({
   onLogout,
   children,
 }) => {
+  if (!PAYMENT_ENFORCEMENT_ENABLED) {
+    return <>{children}</>;
+  }
+
   const active = isSubscriptionActive(subscription);
 
   if (!active) {

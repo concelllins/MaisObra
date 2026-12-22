@@ -63,6 +63,7 @@ import {
   hasPlanFeature,
   isSubscriptionActive,
   PaidPlanTier,
+  PAYMENT_ENFORCEMENT_ENABLED,
   PLAN_CONFIGS,
   FEATURE_META,
   UpgradeModalPayload,
@@ -3781,6 +3782,7 @@ export function useObraStore() {
     state.visitantePremiumByKey?.[activeAdvertiserKey];
 
   const isVisitantePremiumActive = useMemo(() => {
+    if (!PAYMENT_ENFORCEMENT_ENABLED) return true;
     if (!isAnunciantePortal && subscription.developerFullAccess) return true;
     if (!visitantePremium || !visitantePremium.ativo || visitantePremium.status !== 'active') {
       return false;
@@ -3791,6 +3793,7 @@ export function useObraStore() {
   }, [isAnunciantePortal, subscription.developerFullAccess, visitantePremium]);
 
   const canPublishClassificados = useMemo(() => {
+    if (!PAYMENT_ENFORCEMENT_ENABLED) return true;
     // Separate Anunciante portal requires the R$ 39,90/mês Classificados subscription
     if (isAnunciantePortal) return isVisitantePremiumActive;
     if (subscription.developerFullAccess) return true;
