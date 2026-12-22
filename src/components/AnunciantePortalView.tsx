@@ -129,10 +129,12 @@ export const AnunciantePortalView: React.FC<AnunciantePortalViewProps> = ({
                   {isPremiumActive ? (
                     <>
                       <Sparkles className="h-2.5 w-2.5 text-emerald-600 shrink-0" />
-                      <span className="text-emerald-700 font-semibold">Plano Ativo</span>
+                      <span className="text-emerald-700 font-semibold">
+                        Anunciante · Plano Ativo
+                      </span>
                     </>
                   ) : (
-                    <span>Somente Leitura</span>
+                    <span>Anunciante · Somente Leitura</span>
                   )}
                 </p>
               </div>

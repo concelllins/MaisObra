@@ -272,7 +272,7 @@ export const ClassificadosDriveCard: React.FC<ClassificadosDriveCardProps> = ({
 
         {!canEdit && !driveConfig?.enabled && (
           <p className="text-xs text-slate-500">
-            Ative a publicação nos Classificados (Gestor Prata+ ou Visitante Premium R$ 39,90/mês) para vincular seu próprio Google Drive e armazenar fotos dos seus anúncios e portfólios.
+            Ative a publicação nos Classificados (Gestor Prata+ ou Plano Anunciante R$ 39,90/mês) para vincular seu próprio Google Drive e armazenar fotos dos seus anúncios e portfólios.
           </p>
         )}
 

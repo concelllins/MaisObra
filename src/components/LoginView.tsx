@@ -621,14 +621,14 @@ export const LoginView: React.FC<LoginViewProps> = ({
                         htmlFor="anunc-empresa"
                         className="mb-1.5 block text-xs font-semibold text-slate-700"
                       >
-                        Empresa / Imobiliária / Razão Social (opcional)
+                        Empresa / Anunciante / Razão Social (opcional)
                       </label>
                       <input
                         id="anunc-empresa"
                         type="text"
                         value={empresa}
                         onChange={(e) => setEmpresa(e.target.value)}
-                        placeholder="Ex: Construtora / Corretor / Prestador"
+                        placeholder="Ex: Construtora / Anunciante / Prestador"
                         className="w-full rounded-xl border border-slate-200 bg-slate-50/70 px-4 py-3 text-sm text-slate-900 placeholder:text-slate-400 focus:bg-white focus:border-violet-700 focus:outline-none"
                       />
                     </div>
@@ -1010,22 +1010,19 @@ export const LoginView: React.FC<LoginViewProps> = ({
         </div>
 
         {/* Quiet Footer */}
-        <footer className="flex flex-wrap items-center justify-between gap-2.5 border-t border-slate-100 pt-4 text-[11px] text-slate-400">
+        <footer className="flex flex-wrap items-center justify-center gap-x-4 gap-y-2 border-t border-slate-100 pt-4 text-center text-[11px] text-slate-400">
           <span>{heroCopy.footerLine}</span>
-          <div className="flex items-center gap-3">
-            {onOpenBugReport && (
-              <button
-                type="button"
-                onClick={onOpenBugReport}
-                className="inline-flex items-center gap-1 rounded-lg border border-slate-200 bg-slate-50 px-2.5 py-1 text-[11px] font-medium text-slate-600 transition-colors hover:border-red-200 hover:bg-red-50 hover:text-red-700 whitespace-nowrap shrink-0"
-                title="Reportar bug ou erro do aplicativo"
-              >
-                <Bug className="h-3 w-3 text-red-600 shrink-0" />
-                <span>Reportar Bug / Erro</span>
-              </button>
-            )}
-            <span className="hidden sm:inline text-slate-500">{heroCopy.portalContext}</span>
-          </div>
+          {onOpenBugReport && (
+            <button
+              type="button"
+              onClick={onOpenBugReport}
+              className="inline-flex items-center gap-1 rounded-lg border border-slate-200 bg-slate-50 px-2.5 py-1 text-[11px] font-medium text-slate-600 transition-colors hover:border-red-200 hover:bg-red-50 hover:text-red-700 whitespace-nowrap shrink-0"
+              title="Reportar bug ou erro do aplicativo"
+            >
+              <Bug className="h-3 w-3 text-red-600 shrink-0" />
+              <span>Reportar Bug / Erro</span>
+            </button>
+          )}
         </footer>
       </section>
     </div>
