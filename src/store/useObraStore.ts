@@ -1,5 +1,7 @@
 import { useEffect, useMemo, useState, useCallback, useRef } from 'react';
 import {
+  AnuncianteAccount,
+  AnuncianteSession,
   AppSettings,
   AuthAccount,
   AutoReportConfig,
@@ -45,6 +47,7 @@ import {
   ViabilidadeConfig,
   VisitanteEmpresaCadastro,
   VisitanteEnvioItem,
+  VisitantePremiumSubscription,
 } from '../types';
 import {
   addDaysISO,
@@ -72,10 +75,13 @@ import {
   changeOwnPasswordInSupabase,
   checkSupabaseHealth,
   claimInitialWorkspaceInSupabase,
+  deleteGlobalClassificado,
   deleteObraFromSupabase,
   deleteObraViaRpcFromSupabase,
+  fetchGlobalClassificados,
   fetchPortalSnapshotFromSupabase,
   fetchWorkspaceFromSupabase,
+  upsertGlobalClassificado,
   flushObraKeepaliveToSupabase,
   flushWorkspaceKeepaliveToSupabase,
   linkAuthOwnerInSupabase,
@@ -652,6 +658,10 @@ interface PersistedState {
   authAccounts?: Record<UserRole, AuthAccount>;
   appSettings?: AppSettings;
   subscription?: SubscriptionState;
+  visitantePremiumByKey?: Record<string, VisitantePremiumSubscription>;
+  classificadosDriveConfigs?: Record<string, GoogleDriveProjectConfig>;
+  anuncianteAccounts?: AnuncianteAccount[];
+  anuncianteSession?: AnuncianteSession | null;
   teamMembers?: TeamMemberInvite[];
   pendingSyncObraFields?: Record<string, string[]>;
   pendingSyncWorkspace?: boolean;
@@ -3100,6 +3110,7 @@ export function useObraStore() {
       pendingSyncObraFields: {},
       loggedInRole: null,
       loggedInProjectId: null,
+      anuncianteSession: null,
     }));
   }, [flushDirtyToSupabase, supabaseUserId]);
 
@@ -3629,11 +3640,269 @@ export function useObraStore() {
     [updateActiveProject]
   );
 
-  // Classificados (Terrenos, Casas para Reforma, Casas em Construção)
+  const activeAnuncianteAccount: AnuncianteAccount | null = useMemo(() => {
+    const sess = state.anuncianteSession;
+    if (!sess?.accountId) return null;
+    return (state.anuncianteAccounts || []).find((a) => a.id === sess.accountId) || null;
+  }, [state.anuncianteSession, state.anuncianteAccounts]);
+
+  const isAnunciantePortal = Boolean(state.anuncianteSession && activeAnuncianteAccount);
+
+  const registerAnunciante = useCallback(
+    async (input: {
+      nome: string;
+      empresa?: string;
+      email: string;
+      telefone: string;
+      password: string;
+    }): Promise<{ ok: boolean; error?: string }> => {
+      const cleanNome = input.nome.trim();
+      const cleanEmail = input.email.trim().toLowerCase();
+      const cleanPhone = input.telefone.trim();
+      const cleanPass = input.password;
+
+      if (cleanNome.length < 2) {
+        return { ok: false, error: 'Informe seu nome completo ou razão social.' };
+      }
+      if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(cleanEmail)) {
+        return { ok: false, error: 'Informe um e-mail válido.' };
+      }
+      if (cleanPhone.replace(/\D/g, '').length < 10) {
+        return { ok: false, error: 'Informe um WhatsApp/celular válido com DDD.' };
+      }
+      if (cleanPass.length < 6) {
+        return { ok: false, error: 'A senha deve ter pelo menos 6 caracteres.' };
+      }
+
+      const existing = (stateRef.current.anuncianteAccounts || []).find(
+        (a) => a.email.trim().toLowerCase() === cleanEmail
+      );
+      if (existing) {
+        return {
+          ok: false,
+          error: 'Já existe uma conta de anunciante cadastrada com este e-mail. Use a aba Entrar.',
+        };
+      }
+
+      const nowIso = new Date().toISOString();
+      const created: AnuncianteAccount = {
+        id: `anunc_${Date.now()}_${Math.random().toString(36).slice(2, 7)}`,
+        nome: cleanNome,
+        empresa: input.empresa?.trim() || undefined,
+        email: cleanEmail,
+        telefone: cleanPhone,
+        password: cleanPass,
+        criadoEm: nowIso,
+      };
+
+      commitLocalState(
+        (prev) => ({
+          ...prev,
+          loggedInRole: null,
+          loggedInProjectId: null,
+          anuncianteAccounts: [...(prev.anuncianteAccounts || []), created],
+          anuncianteSession: { accountId: created.id, loggedInAt: nowIso },
+        }),
+        { workspace: false }
+      );
+      return { ok: true };
+    },
+    [commitLocalState]
+  );
+
+  const loginAnunciante = useCallback(
+    async (identifier: string, password: string): Promise<{ ok: boolean; error?: string }> => {
+      const cleanId = identifier.trim().toLowerCase();
+      const digitsId = identifier.replace(/\D/g, '');
+      const list = stateRef.current.anuncianteAccounts || [];
+      const match = list.find((a) => {
+        if (a.email.trim().toLowerCase() === cleanId) return true;
+        const phoneDigits = a.telefone.replace(/\D/g, '');
+        return digitsId.length >= 10 && phoneDigits === digitsId;
+      });
+      if (!match || match.password !== password) {
+        return {
+          ok: false,
+          error:
+            'E-mail/celular ou senha incorretos. Se for seu primeiro acesso, crie sua conta de Anunciante.',
+        };
+      }
+      const nowIso = new Date().toISOString();
+      commitLocalState(
+        (prev) => ({
+          ...prev,
+          loggedInRole: null,
+          loggedInProjectId: null,
+          anuncianteSession: { accountId: match.id, loggedInAt: nowIso },
+        }),
+        { workspace: false }
+      );
+      return { ok: true };
+    },
+    [commitLocalState]
+  );
+
+  const logoutAnunciante = useCallback(() => {
+    commitLocalState(
+      (prev) => ({
+        ...prev,
+        anuncianteSession: null,
+      }),
+      { workspace: false }
+    );
+  }, [commitLocalState]);
+
+  const activeAdvertiserKey = useMemo(() => {
+    if (isAnunciantePortal && activeAnuncianteAccount) {
+      return `anunciante:${activeAnuncianteAccount.id}`;
+    }
+    if (currentRole === 'gestor') {
+      return `gestor:${(gestorAccount.username || 'gestor').trim().toLowerCase()}`;
+    }
+    if (currentRole === 'visitante') {
+      const vUser = (activeProject.projectAccounts?.visitante?.username || 'visitante')
+        .trim()
+        .toLowerCase();
+      return `visitante:${activeProject.id}:${vUser}`;
+    }
+    return `${currentRole}:${activeProject.id}`;
+  }, [
+    isAnunciantePortal,
+    activeAnuncianteAccount,
+    currentRole,
+    gestorAccount.username,
+    activeProject.id,
+    activeProject.projectAccounts?.visitante?.username,
+  ]);
+
+  const classificadosDriveConfig = state.classificadosDriveConfigs?.[activeAdvertiserKey];
+
+  const visitantePremium: VisitantePremiumSubscription | undefined =
+    state.visitantePremiumByKey?.[activeAdvertiserKey];
+
+  const isVisitantePremiumActive = useMemo(() => {
+    if (!isAnunciantePortal && subscription.developerFullAccess) return true;
+    if (!visitantePremium || !visitantePremium.ativo || visitantePremium.status !== 'active') {
+      return false;
+    }
+    if (!visitantePremium.currentPeriodEnd) return true;
+    const endTs = Date.parse(visitantePremium.currentPeriodEnd);
+    return Number.isFinite(endTs) ? endTs >= Date.now() : true;
+  }, [isAnunciantePortal, subscription.developerFullAccess, visitantePremium]);
+
+  const canPublishClassificados = useMemo(() => {
+    // Separate Anunciante portal requires the R$ 39,90/mês Classificados subscription
+    if (isAnunciantePortal) return isVisitantePremiumActive;
+    if (subscription.developerFullAccess) return true;
+    // Visitante restored to pre-update free access via Gestor
+    if (currentRole === 'visitante') return true;
+    if (currentRole === 'gestor') return hasPlanFeature(subscription, 'classificados');
+    return false;
+  }, [isAnunciantePortal, currentRole, isVisitantePremiumActive, subscription]);
+
+  // Fetch global classificados shared across all tenants
+  useEffect(() => {
+    if (!isSupabaseConfigured) return;
+    let active = true;
+    fetchGlobalClassificados().then((remoteAds) => {
+      if (!active || !remoteAds || remoteAds.length === 0) return;
+      setState((prev) => {
+        const mergedMap = new Map<string, ClassificadoItem>();
+        remoteAds.forEach((ad) => mergedMap.set(ad.id, ad));
+        (prev.classificados || []).forEach((localAd) => {
+          if (!mergedMap.has(localAd.id)) {
+            mergedMap.set(localAd.id, localAd);
+          }
+        });
+        const merged = Array.from(mergedMap.values()).sort((a, b) =>
+          (b.criadoEm || '').localeCompare(a.criadoEm || '')
+        );
+        return { ...prev, classificados: merged };
+      });
+    });
+    return () => {
+      active = false;
+    };
+  }, []);
+
+  const updateClassificadosDriveConfig = useCallback(
+    (config: GoogleDriveProjectConfig | undefined) => {
+      commitLocalState(
+        (prev) => {
+          const nextMap = { ...(prev.classificadosDriveConfigs || {}) };
+          if (config) {
+            nextMap[activeAdvertiserKey] = config;
+          } else {
+            delete nextMap[activeAdvertiserKey];
+          }
+          return {
+            ...prev,
+            classificadosDriveConfigs: nextMap,
+          };
+        },
+        { workspace: true }
+      );
+    },
+    [activeAdvertiserKey, commitLocalState]
+  );
+
+  const activateVisitantePremium = useCallback(
+    (provider: VisitantePremiumSubscription['billingProvider'] = 'manual') => {
+      const nowIso = new Date().toISOString();
+      const nextSub: VisitantePremiumSubscription = {
+        ativo: true,
+        status: 'active',
+        precoMensal: 39.9,
+        currentPeriodEnd: addDaysISO(30),
+        billingProvider: provider,
+        lastPaymentAt: nowIso,
+        updatedAt: nowIso,
+      };
+      commitLocalState(
+        (prev) => ({
+          ...prev,
+          visitantePremiumByKey: {
+            ...(prev.visitantePremiumByKey || {}),
+            [activeAdvertiserKey]: nextSub,
+          },
+        }),
+        { workspace: true }
+      );
+    },
+    [activeAdvertiserKey, commitLocalState]
+  );
+
+  const cancelVisitantePremium = useCallback(() => {
+    const nowIso = new Date().toISOString();
+    commitLocalState(
+      (prev) => {
+        const current = prev.visitantePremiumByKey?.[activeAdvertiserKey];
+        if (!current) return prev;
+        return {
+          ...prev,
+          visitantePremiumByKey: {
+            ...(prev.visitantePremiumByKey || {}),
+            [activeAdvertiserKey]: {
+              ...current,
+              ativo: false,
+              status: 'canceled',
+              updatedAt: nowIso,
+            },
+          },
+        };
+      },
+      { workspace: true }
+    );
+  }, [activeAdvertiserKey, commitLocalState]);
+
+  // Classificados (Terrenos, Reformas, Construções e Serviços — vitrine global)
   const addClassificado = useCallback(
     (item: Omit<ClassificadoItem, 'id' | 'criadoEm'>) => {
       const created: ClassificadoItem = {
         ...item,
+        anuncianteId: item.anuncianteId || activeAdvertiserKey,
+        ownerWorkspaceId: item.ownerWorkspaceId || supabaseUserId || 'local',
+        googleDriveFolderUrl: item.googleDriveFolderUrl || classificadosDriveConfig?.folderUrl,
         fotosUrls: (item.fotosUrls || []).map(rejectEmbeddedPhotoDataUri).filter(Boolean),
         id: `cls_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
         criadoEm: new Date().toISOString(),
@@ -3645,9 +3914,12 @@ export function useObraStore() {
         }),
         { workspace: true }
       );
+      if (isSupabaseConfigured && supabaseUserId) {
+        void upsertGlobalClassificado(created, supabaseUserId);
+      }
       return created;
     },
-    [commitLocalState]
+    [activeAdvertiserKey, classificadosDriveConfig?.folderUrl, commitLocalState, supabaseUserId]
   );
 
   const updateClassificado = useCallback(
@@ -3658,19 +3930,23 @@ export function useObraStore() {
           ? { fotosUrls: patch.fotosUrls.map(rejectEmbeddedPhotoDataUri).filter(Boolean) }
           : {}),
       };
+      let updatedForSync: ClassificadoItem | null = null;
       commitLocalState(
         (prev) => ({
           ...prev,
-          classificados: (prev.classificados || []).map((c) =>
-            c.id === id
-              ? { ...c, ...safePatch, atualizadoEm: new Date().toISOString() }
-              : c
-          ),
+          classificados: (prev.classificados || []).map((c) => {
+            if (c.id !== id) return c;
+            updatedForSync = { ...c, ...safePatch, atualizadoEm: new Date().toISOString() };
+            return updatedForSync;
+          }),
         }),
         { workspace: true }
       );
+      if (isSupabaseConfigured && supabaseUserId && updatedForSync) {
+        void upsertGlobalClassificado(updatedForSync, supabaseUserId);
+      }
     },
-    [commitLocalState]
+    [commitLocalState, supabaseUserId]
   );
 
   const deleteClassificado = useCallback(
@@ -3682,6 +3958,9 @@ export function useObraStore() {
         }),
         { workspace: true }
       );
+      if (isSupabaseConfigured) {
+        void deleteGlobalClassificado(id);
+      }
     },
     [commitLocalState]
   );
@@ -5697,6 +5976,20 @@ export function useObraStore() {
     rolePermissions,
     fornecedores: state.fornecedores,
     classificados: state.classificados || [],
+    classificadosDriveConfig,
+    activeAdvertiserKey,
+    anuncianteSession: state.anuncianteSession || null,
+    activeAnuncianteAccount,
+    isAnunciantePortal,
+    registerAnunciante,
+    loginAnunciante,
+    logoutAnunciante,
+    visitantePremium,
+    isVisitantePremiumActive,
+    canPublishClassificados,
+    updateClassificadosDriveConfig,
+    activateVisitantePremium,
+    cancelVisitantePremium,
     bugReports: state.bugReports || [],
     offlineChatMessages: state.offlineChatMessages || [],
     criticalAlerts,

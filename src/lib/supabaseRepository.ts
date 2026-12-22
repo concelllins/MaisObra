@@ -9,6 +9,7 @@ import {
 import {
   AppSettings,
   AuthAccount,
+  ClassificadoAuthorRole,
   ClassificadoItem,
   Fornecedor,
   ObraProject,
@@ -916,3 +917,160 @@ export async function deleteObraFromSupabase(ownerId: string, obraId: string): P
   if (!isSupabaseConfigured || !supabase || !ownerId || !obraId) return;
   await supabase.from('obras').delete().eq('id', obraId).eq('owner_id', ownerId);
 }
+
+interface GlobalClassificadoRow {
+  id: string;
+  owner_id?: string | null;
+  owner_workspace_id?: string | null;
+  anunciante_id?: string | null;
+  anunciante_perfil?: string | null;
+  anunciante_nome?: string | null;
+  anunciante_empresa?: string | null;
+  anunciante_telefone?: string | null;
+  anunciante_email?: string | null;
+  categoria: ClassificadoItem['categoria'];
+  titulo: string;
+  descricao?: string | null;
+  preco?: number | string | null;
+  area_terreno_m2?: number | string | null;
+  area_construida_m2?: number | string | null;
+  cidade?: string | null;
+  estado?: string | null;
+  regiao?: ClassificadoItem['regiao'] | null;
+  bairro?: string | null;
+  endereco?: string | null;
+  latitude?: number | null;
+  longitude?: number | null;
+  quartos?: number | null;
+  banheiros?: number | null;
+  vagas?: number | null;
+  percentual_obra?: number | null;
+  situacao_documental?: string | null;
+  servico_especialidade?: string | null;
+  portfolio_url?: string | null;
+  aceita_permuta?: boolean | null;
+  aceita_financiamento?: boolean | null;
+  fotos_urls?: unknown;
+  google_drive_folder_url?: string | null;
+  status?: ClassificadoItem['status'] | null;
+  criado_em?: string | null;
+  atualizado_em?: string | null;
+}
+
+export async function fetchGlobalClassificados(): Promise<ClassificadoItem[] | null> {
+  if (!supabase || !isSupabaseConfigured) return null;
+  try {
+    const { data, error } = await supabase
+      .from('classificados_globais')
+      .select('*')
+      .order('criado_em', { ascending: false })
+      .limit(300);
+    if (error || !Array.isArray(data)) return null;
+    return (data as GlobalClassificadoRow[]).map((row) => ({
+      id: row.id,
+      categoria: row.categoria,
+      titulo: row.titulo,
+      descricao: row.descricao || '',
+      preco: Number(row.preco) || 0,
+      areaTerrenoM2: Number(row.area_terreno_m2) || 0,
+      areaConstruidaM2: row.area_construida_m2 != null ? Number(row.area_construida_m2) : undefined,
+      cidade: row.cidade || '',
+      estado: row.estado || undefined,
+      regiao: row.regiao || undefined,
+      bairro: row.bairro || '',
+      endereco: row.endereco || undefined,
+      latitude: row.latitude ?? undefined,
+      longitude: row.longitude ?? undefined,
+      quartos: row.quartos ?? undefined,
+      banheiros: row.banheiros ?? undefined,
+      vagas: row.vagas ?? undefined,
+      percentualObra: row.percentual_obra ?? undefined,
+      situacaoDocumental: row.situacao_documental || undefined,
+      servicoEspecialidade: row.servico_especialidade || undefined,
+      portfolioUrl: row.portfolio_url || undefined,
+      aceitaPermuta: Boolean(row.aceita_permuta),
+      aceitaFinanciamento: Boolean(row.aceita_financiamento),
+      fotosUrls: Array.isArray(row.fotos_urls)
+        ? row.fotos_urls.map((u) => rejectEmbeddedPhotoDataUri(String(u))).filter(Boolean)
+        : [],
+      anuncianteNome: row.anunciante_nome || '',
+      anuncianteEmpresa: row.anunciante_empresa || undefined,
+      anuncianteTelefone: row.anunciante_telefone || '',
+      anuncianteEmail: row.anunciante_email || undefined,
+      anunciantePerfil: (row.anunciante_perfil as ClassificadoAuthorRole) || 'anunciante',
+      anuncianteId: row.anunciante_id || row.owner_id || undefined,
+      ownerWorkspaceId: row.owner_workspace_id || undefined,
+      googleDriveFolderUrl: row.google_drive_folder_url || undefined,
+      status: row.status || 'disponivel',
+      criadoEm: row.criado_em || new Date().toISOString(),
+      atualizadoEm: row.atualizado_em || undefined,
+    }));
+  } catch {
+    return null;
+  }
+}
+
+export async function upsertGlobalClassificado(
+  item: ClassificadoItem,
+  ownerId?: string | null
+): Promise<boolean> {
+  if (!supabase || !isSupabaseConfigured || !ownerId) return false;
+  try {
+    const safePhotos = (item.fotosUrls || []).map(rejectEmbeddedPhotoDataUri).filter(Boolean);
+    const { error } = await supabase.from('classificados_globais').upsert(
+      {
+        id: item.id,
+        owner_id: ownerId,
+        owner_workspace_id: item.ownerWorkspaceId || ownerId,
+        anunciante_id: item.anuncianteId || ownerId,
+        anunciante_perfil: item.anunciantePerfil,
+        anunciante_nome: item.anuncianteNome,
+        anunciante_empresa: item.anuncianteEmpresa || null,
+        anunciante_telefone: item.anuncianteTelefone,
+        anunciante_email: item.anuncianteEmail || null,
+        categoria: item.categoria,
+        titulo: item.titulo,
+        descricao: item.descricao,
+        preco: item.preco,
+        area_terreno_m2: item.areaTerrenoM2,
+        area_construida_m2: item.areaConstruidaM2 ?? null,
+        cidade: item.cidade,
+        estado: item.estado || null,
+        regiao: item.regiao || null,
+        bairro: item.bairro,
+        endereco: item.endereco || null,
+        latitude: item.latitude ?? null,
+        longitude: item.longitude ?? null,
+        quartos: item.quartos ?? null,
+        banheiros: item.banheiros ?? null,
+        vagas: item.vagas ?? null,
+        percentual_obra: item.percentualObra ?? null,
+        situacao_documental: item.situacaoDocumental || null,
+        servico_especialidade: item.servicoEspecialidade || null,
+        portfolio_url: item.portfolioUrl || null,
+        aceita_permuta: Boolean(item.aceitaPermuta),
+        aceita_financiamento: Boolean(item.aceitaFinanciamento),
+        fotos_urls: safePhotos,
+        google_drive_folder_url: item.googleDriveFolderUrl || null,
+        status: item.status,
+        criado_em: item.criadoEm,
+        atualizado_em: item.atualizadoEm || new Date().toISOString(),
+      },
+      { onConflict: 'id' }
+    );
+    return !error;
+  } catch {
+    return false;
+  }
+}
+
+export async function deleteGlobalClassificado(id: string): Promise<boolean> {
+  if (!supabase || !isSupabaseConfigured) return false;
+  try {
+    const { error } = await supabase.from('classificados_globais').delete().eq('id', id);
+    return !error;
+  } catch {
+    return false;
+  }
+}
+

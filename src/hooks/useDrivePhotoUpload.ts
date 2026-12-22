@@ -6,34 +6,46 @@ import {
   googleDriveSignIn,
   uploadPhotoToProjectDrive,
 } from '../lib/googleDrive';
-import { ObraProject } from '../types';
+import { GoogleDriveProjectConfig, ObraProject } from '../types';
 
-export function useDrivePhotoUpload(project: ObraProject) {
+export interface CustomDriveUploadOptions {
+  driveConfig?: GoogleDriveProjectConfig;
+  descriptionLabel?: string;
+  missingConfigMessage?: string;
+}
+
+export function useDrivePhotoUpload(
+  project: ObraProject,
+  customOptions?: CustomDriveUploadOptions
+) {
   const [uploading, setUploading] = useState(false);
   const [uploadError, setUploadError] = useState<string | null>(null);
   const [authPromptFiles, setAuthPromptFiles] = useState<File[] | null>(null);
   const pendingCallbackRef = useRef<((results: DriveUploadResult[]) => void) | null>(null);
 
+  const activeConfig = customOptions ? customOptions.driveConfig : project.googleDriveConfig;
+  const descLabel = customOptions?.descriptionLabel || `MaisObra · Obra: ${project.nome}`;
+  const missingMsg =
+    customOptions?.missingConfigMessage ||
+    'Nenhuma foto pode ser salva no banco de dados. Peça ao Gestor para vincular uma pasta do Google Drive a esta obra no Painel Geral ou em Configurações.';
+
   const performUpload = useCallback(
     async (files: File[]): Promise<DriveUploadResult[]> => {
-      const config = project.googleDriveConfig;
-      if (!config?.enabled || !config.folderId) {
-        throw new Error(
-          'Vincule uma pasta do Google Drive a esta obra (no Painel Geral ou em Configurações) antes de inserir fotos. Nenhuma imagem é armazenada no banco de dados do app.'
-        );
+      if (!activeConfig?.enabled || !activeConfig.folderId) {
+        throw new Error(missingMsg);
       }
       const results: DriveUploadResult[] = [];
       for (const file of files) {
         const uploaded = await uploadPhotoToProjectDrive({
           file,
-          folderId: config.folderId,
-          description: `MaisObra · Obra: ${project.nome}`,
+          folderId: activeConfig.folderId,
+          description: descLabel,
         });
         results.push(uploaded);
       }
       return results;
     },
-    [project.googleDriveConfig, project.nome]
+    [activeConfig, descLabel, missingMsg]
   );
 
   const uploadFiles = useCallback(
@@ -44,11 +56,8 @@ export function useDrivePhotoUpload(project: ObraProject) {
       setUploadError(null);
       if (!files.length) return;
 
-      const config = project.googleDriveConfig;
-      if (!config?.enabled || !config.folderId) {
-        setUploadError(
-          'Nenhuma foto pode ser salva no banco de dados. Peça ao Gestor para vincular uma pasta do Google Drive a esta obra no Painel Geral ou em Configurações.'
-        );
+      if (!activeConfig?.enabled || !activeConfig.folderId) {
+        setUploadError(missingMsg);
         return;
       }
 
@@ -76,7 +85,7 @@ export function useDrivePhotoUpload(project: ObraProject) {
         setUploading(false);
       }
     },
-    [performUpload, project.googleDriveConfig]
+    [activeConfig, missingMsg, performUpload]
   );
 
   const handleSignInAndUpload = useCallback(async () => {
@@ -119,7 +128,7 @@ export function useDrivePhotoUpload(project: ObraProject) {
     pendingFileCount: authPromptFiles?.length ?? 0,
     handleSignInAndUpload,
     cancelAuthPrompt,
-    isDriveConfigured: Boolean(project.googleDriveConfig?.enabled && project.googleDriveConfig?.folderId),
-    expectedAccountEmail: project.googleDriveConfig?.accountEmail,
+    isDriveConfigured: Boolean(activeConfig?.enabled && activeConfig?.folderId),
+    expectedAccountEmail: activeConfig?.accountEmail,
   };
 }

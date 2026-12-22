@@ -73,12 +73,12 @@ export const PLAN_CONFIGS: Record<PaidPlanTier, PlanDefinition> = {
     maxBuilders: 2,
     maxClients: 3,
     maxVisitors: 1,
-    lockedFeatures: ['classificados'],
-    unlockedFeatures: ['visitante_portal', 'assinatura_digital'],
+    lockedFeatures: [],
+    unlockedFeatures: ['visitante_portal', 'assinatura_digital', 'classificados'],
     highlights: [
       '03 obras ativas + 03 obras arquivadas (máx. 6 obras)',
       '1 Gestor, 2 Construtores, 3 Clientes e 1 Visitante',
-      'Inclui Portal do Visitante e Assinatura Digital',
+      'Portal do Visitante, Assinatura Digital e publicação nos Classificados',
     ],
   },
   ouro: {
@@ -158,10 +158,28 @@ export const FEATURE_META: Record<
     label: 'Classificados',
     shortLabel: 'Classificados',
     description:
-      'Publicação e gestão de terrenos, casas para reforma e imóveis em construção na vitrine da plataforma.',
-    minPlan: 'ouro',
+      'Publicação de terrenos, reformas, construções e serviços na vitrine global da plataforma. Disponível para Gestores a partir do Plano Prata ou no Portal do Anunciante (R$ 39,90/mês).',
+    minPlan: 'prata',
   },
 };
+
+export const VISITANTE_PREMIUM_PLAN = {
+  id: 'visitante_premium' as const,
+  name: 'Plano Anunciante (Classificados)',
+  priceMonthly: 39.9,
+  priceCents: 3990,
+  priceFormatted: 'R$ 39,90',
+  description:
+    'Portal exclusivo para anunciantes divulgarem terrenos, reformas, construções e serviços com fotos no próprio Google Drive, além de uma aba de prévia demonstrativa do app.',
+  highlights: [
+    'Publique terrenos, reformas, construções e serviços',
+    'Google Drive próprio independente de qualquer obra',
+    'Portfólio, fotos e contato direto via WhatsApp',
+    'Acesso exclusivo aos Classificados e à Prévia do App',
+  ],
+};
+
+export const ANUNCIANTE_CLASSIFICADOS_PLAN = VISITANTE_PREMIUM_PLAN;
 
 export const SUBSCRIPTION_STATUS_LABELS: Record<SubscriptionStatus, string> = {
   active: 'Ativa',

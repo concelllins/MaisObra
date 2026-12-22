@@ -136,9 +136,37 @@ export interface VisitanteEnvioItem {
   criadoEm: string;
 }
 
-export type ClassificadoCategoria = 'terreno' | 'casa_reforma' | 'casa_construcao';
+export type ClassificadoCategoria =
+  | 'terreno'
+  | 'casa_reforma'
+  | 'casa_construcao'
+  | 'servico';
+
+export type ClassificadoRegiao =
+  | 'Norte'
+  | 'Nordeste'
+  | 'Centro-Oeste'
+  | 'Sudeste'
+  | 'Sul';
 
 export type ClassificadoStatus = 'disponivel' | 'reservado' | 'vendido' | 'pausado';
+
+export type ClassificadoAuthorRole = UserRole | 'anunciante';
+
+export interface AnuncianteAccount {
+  id: string;
+  nome: string;
+  empresa?: string;
+  email: string;
+  telefone: string;
+  password: string;
+  criadoEm: string;
+}
+
+export interface AnuncianteSession {
+  accountId: string;
+  loggedInAt: string;
+}
 
 export interface ClassificadoItem {
   id: string;
@@ -149,25 +177,45 @@ export interface ClassificadoItem {
   areaTerrenoM2: number;
   areaConstruidaM2?: number;
   cidade: string;
+  estado?: string;
+  regiao?: ClassificadoRegiao;
   bairro: string;
   endereco?: string;
+  latitude?: number;
+  longitude?: number;
   quartos?: number;
   banheiros?: number;
   vagas?: number;
   percentualObra?: number;
   situacaoDocumental?: string;
+  servicoEspecialidade?: string;
+  portfolioUrl?: string;
   aceitaPermuta?: boolean;
   aceitaFinanciamento?: boolean;
   fotosUrls: string[];
   anuncianteNome: string;
+  anuncianteEmpresa?: string;
   anuncianteTelefone: string;
   anuncianteEmail?: string;
-  anunciantePerfil: UserRole;
+  anunciantePerfil: ClassificadoAuthorRole;
+  anuncianteId?: string;
+  ownerWorkspaceId?: string;
+  googleDriveFolderUrl?: string;
   obraOrigemId?: string;
   obraOrigemNome?: string;
   status: ClassificadoStatus;
   criadoEm: string;
   atualizadoEm?: string;
+}
+
+export interface VisitantePremiumSubscription {
+  ativo: boolean;
+  status: SubscriptionStatus;
+  precoMensal: number;
+  currentPeriodEnd?: string;
+  billingProvider?: 'asaas' | 'mercadopago' | 'stripe' | 'manual';
+  lastPaymentAt?: string;
+  updatedAt: string;
 }
 
 export interface BugReportItem {

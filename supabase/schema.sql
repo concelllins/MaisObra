@@ -3690,3 +3690,245 @@ grant execute on function public.maisobra_apply_payment_webhook(text, text, text
 
 notify pgrst, 'reload schema';
 
+-- =========================================================================
+-- CLASSIFICADOS GLOBAIS + VISITANTE PREMIUM (R$ 39,90/mês) + MULTI-TENANT
+-- =========================================================================
+-- Regra de negócio:
+-- 1. Cada Gestor pagante acessa APENAS suas próprias obras, construtores,
+--    clientes e visitantes (isolamento estrito por owner_id / workspace_id).
+-- 2. Classificados de TODOS os anunciantes são visíveis globalmente para
+--    TODOS os gestores e usuários.
+-- 3. Publicação nos Classificados: Gestor Prata/Ouro/Platinum ativo OU
+--    Visitante Premium (R$ 39,90/mês). O Portal do Visitante segue gratuito.
+-- 4. Cada anunciante (inclusive Visitante Premium) pode vincular seu próprio
+--    Google Drive independente de qualquer obra.
+
+create table if not exists public.visitante_premium_subscriptions (
+  id uuid primary key default gen_random_uuid(),
+  owner_id uuid references auth.users (id) on delete cascade,
+  advertiser_key text not null unique,
+  nome text not null default '',
+  email text not null default '',
+  telefone text not null default '',
+  status public.subscription_status_enum not null default 'unpaid',
+  preco_mensal numeric(10, 2) not null default 39.90,
+  current_period_end timestamptz,
+  billing_provider text not null default 'manual',
+  external_customer_id text,
+  external_subscription_id text,
+  google_drive_config jsonb not null default '{}'::jsonb,
+  created_at timestamptz not null default now(),
+  updated_at timestamptz not null default now()
+);
+
+create table if not exists public.classificados_globais (
+  id text primary key,
+  owner_id uuid references auth.users (id) on delete set null,
+  owner_workspace_id text not null default 'default',
+  anunciante_id text,
+  anunciante_perfil text not null default 'visitante',
+  anunciante_nome text not null default '',
+  anunciante_empresa text,
+  anunciante_telefone text not null default '',
+  anunciante_email text,
+  categoria text not null check (categoria in ('terreno', 'casa_reforma', 'casa_construcao', 'servico')),
+  titulo text not null,
+  descricao text not null default '',
+  preco numeric(14, 2) not null default 0,
+  area_terreno_m2 numeric(12, 2) not null default 0,
+  area_construida_m2 numeric(12, 2),
+  cidade text not null default '',
+  estado text,
+  regiao text check (regiao is null or regiao in ('Norte', 'Nordeste', 'Centro-Oeste', 'Sudeste', 'Sul')),
+  bairro text not null default '',
+  endereco text,
+  latitude double precision,
+  longitude double precision,
+  quartos integer,
+  banheiros integer,
+  vagas integer,
+  percentual_obra numeric(5, 2),
+  situacao_documental text,
+  servico_especialidade text,
+  portfolio_url text,
+  aceita_permuta boolean not null default false,
+  aceita_financiamento boolean not null default false,
+  fotos_urls jsonb not null default '[]'::jsonb,
+  google_drive_folder_url text,
+  status text not null default 'disponivel' check (status in ('disponivel', 'reservado', 'vendido', 'pausado')),
+  criado_em timestamptz not null default now(),
+  atualizado_em timestamptz not null default now()
+);
+
+create index if not exists idx_classificados_globais_categoria on public.classificados_globais (categoria, status);
+create index if not exists idx_classificados_globais_regiao_cidade on public.classificados_globais (regiao, estado, cidade);
+create index if not exists idx_classificados_globais_criado_em on public.classificados_globais (criado_em desc);
+create index if not exists idx_classificados_globais_owner on public.classificados_globais (owner_id, owner_workspace_id);
+
+alter table public.visitante_premium_subscriptions enable row level security;
+alter table public.classificados_globais enable row level security;
+
+-- Helper: verifica se o usuário autenticado pode publicar nos Classificados
+create or replace function public.can_publish_classificados(p_uid uuid)
+returns boolean
+language plpgsql
+stable
+security definer
+set search_path = public
+as $$
+begin
+  if p_uid is null then
+    return false;
+  end if;
+
+  -- Gestor com plano Prata, Ouro ou Platinum ativo
+  if exists (
+    select 1
+    from public.workspace_state ws
+    where ws.owner_id = p_uid
+      and ws.plan_tier in ('prata', 'ouro', 'platinum')
+      and ws.subscription_status = 'active'
+      and (ws.current_period_end is null or ws.current_period_end >= now())
+  ) then
+    return true;
+  end if;
+
+  -- Visitante Premium ativo (R$ 39,90/mês)
+  if exists (
+    select 1
+    from public.visitante_premium_subscriptions vp
+    where vp.owner_id = p_uid
+      and vp.status = 'active'
+      and (vp.current_period_end is null or vp.current_period_end >= now())
+  ) then
+    return true;
+  end if;
+
+  return false;
+end;
+$$;
+
+-- Políticas de isolamento estrito por Gestor (obras, workspace_state e equipe)
+drop policy if exists "obras_owner_select" on public.obras;
+create policy "obras_owner_select" on public.obras for select to authenticated
+  using (auth.uid() = owner_id);
+
+drop policy if exists "workspace_state_owner_select" on public.workspace_state;
+create policy "workspace_state_owner_select" on public.workspace_state for select to authenticated
+  using (auth.uid() = owner_id);
+
+-- Políticas Visitante Premium (cada assinante vê/edita apenas o próprio cadastro e Drive)
+drop policy if exists "visitante_premium_owner_select" on public.visitante_premium_subscriptions;
+create policy "visitante_premium_owner_select" on public.visitante_premium_subscriptions
+  for select to authenticated using (auth.uid() = owner_id);
+
+drop policy if exists "visitante_premium_owner_update" on public.visitante_premium_subscriptions;
+create policy "visitante_premium_owner_update" on public.visitante_premium_subscriptions
+  for update to authenticated using (auth.uid() = owner_id) with check (auth.uid() = owner_id);
+
+-- Políticas Classificados Globais:
+-- LEITURA: todos os gestores e usuários veem os anúncios de todos os anunciantes
+drop policy if exists "classificados_globais_read_all" on public.classificados_globais;
+create policy "classificados_globais_read_all" on public.classificados_globais
+  for select to anon, authenticated using (true);
+
+-- ESCRITA: apenas o próprio autor com plano Prata+ ou Visitante Premium ativo
+drop policy if exists "classificados_globais_insert_eligible" on public.classificados_globais;
+create policy "classificados_globais_insert_eligible" on public.classificados_globais
+  for insert to authenticated
+  with check (auth.uid() = owner_id and public.can_publish_classificados(auth.uid()));
+
+drop policy if exists "classificados_globais_update_owner" on public.classificados_globais;
+create policy "classificados_globais_update_owner" on public.classificados_globais
+  for update to authenticated
+  using (auth.uid() = owner_id)
+  with check (auth.uid() = owner_id and public.can_publish_classificados(auth.uid()));
+
+drop policy if exists "classificados_globais_delete_owner" on public.classificados_globais;
+create policy "classificados_globais_delete_owner" on public.classificados_globais
+  for delete to authenticated
+  using (auth.uid() = owner_id);
+
+-- Armazenamento do Google Drive independente para classificados do gestor
+alter table public.workspace_state
+  add column if not exists classificados_drive_config jsonb not null default '{}'::jsonb;
+
+-- Portal separado de Anunciantes dos Classificados (isolado de obras, construtores, clientes e visitantes)
+create table if not exists public.anunciante_accounts (
+  id uuid primary key references auth.users (id) on delete cascade,
+  nome text not null,
+  empresa text,
+  email text not null unique,
+  telefone text,
+  plano_ativo boolean not null default false,
+  status text not null default 'inactive',
+  preco_mensal numeric(10, 2) not null default 39.90,
+  current_period_end timestamptz,
+  google_drive_config jsonb not null default '{}'::jsonb,
+  created_at timestamptz not null default now(),
+  updated_at timestamptz not null default now()
+);
+
+alter table public.anunciante_accounts enable row level security;
+
+drop policy if exists "anunciante_accounts_own_select" on public.anunciante_accounts;
+create policy "anunciante_accounts_own_select" on public.anunciante_accounts
+  for select to authenticated using (auth.uid() = id);
+
+drop policy if exists "anunciante_accounts_own_insert" on public.anunciante_accounts;
+create policy "anunciante_accounts_own_insert" on public.anunciante_accounts
+  for insert to authenticated with check (auth.uid() = id);
+
+drop policy if exists "anunciante_accounts_own_update" on public.anunciante_accounts;
+create policy "anunciante_accounts_own_update" on public.anunciante_accounts
+  for update to authenticated using (auth.uid() = id) with check (auth.uid() = id);
+
+-- Anunciantes pagos também podem publicar nos Classificados globais (sem acesso às obras de gestores)
+create or replace function public.can_publish_classificados(p_uid uuid)
+returns boolean
+language plpgsql
+stable
+security definer
+set search_path = public
+as $$
+begin
+  if p_uid is null then
+    return false;
+  end if;
+
+  if exists (
+    select 1 from public.workspace_state w
+    where w.owner_id = p_uid
+      and (w.subscription->>'planTier') in ('prata', 'ouro', 'platinum')
+      and coalesce(w.subscription->>'subscriptionStatus', 'active') = 'active'
+  ) then
+    return true;
+  end if;
+
+  if exists (
+    select 1 from public.anunciante_accounts a
+    where a.id = p_uid
+      and a.plano_ativo = true
+      and a.status = 'active'
+      and (a.current_period_end is null or a.current_period_end >= now())
+  ) then
+    return true;
+  end if;
+
+  if exists (
+    select 1 from public.visitante_premium_subscriptions v
+    where v.user_id = p_uid
+      and v.ativo = true
+      and v.status = 'active'
+      and (v.current_period_end is null or v.current_period_end >= now())
+  ) then
+    return true;
+  end if;
+
+  return false;
+end;
+$$;
+
+notify pgrst, 'reload schema';
+
+

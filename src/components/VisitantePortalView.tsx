@@ -268,7 +268,7 @@ export const VisitantePortalView: React.FC<VisitantePortalViewProps> = ({
           Cadastro da Empresa & Envio de Propostas / Portfólio
         </h1>
         <p className="text-xs text-slate-500">
-          Cadastre os dados da sua empresa com CNPJ e envie propostas, orçamentos, fotos de produtos e serviços acabados para o gestor da obra {project.nome}
+          Envie propostas comerciais, orçamentos, fotos de produtos ou serviços finalizados diretamente para a obra {project.nome}.
         </p>
       </div>
 

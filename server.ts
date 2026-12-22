@@ -112,6 +112,13 @@ function normalizePlanTier(raw: unknown, amountReais?: number): PlanTier | null 
   return null;
 }
 
+const VISITANTE_PREMIUM_SPEC = {
+  id: 'visitante_premium' as const,
+  name: 'Visitante Premium (Classificados)',
+  priceMonthly: 39.9,
+  priceCents: 3990,
+};
+
 function verifyStripeSignature(rawBody: Buffer, sigHeader: string | undefined, secret: string): boolean {
   if (!sigHeader || !secret) return false;
   const parts = sigHeader.split(',').reduce<Record<string, string>>((acc, item) => {
@@ -408,12 +415,14 @@ async function startServer() {
 
   app.post('/api/billing/create-checkout', async (req: Request, res: Response) => {
     const { planTier, workspaceId = 'default', customerEmail = '', preferredProvider } = req.body ?? {};
-    const validTier = normalizePlanTier(planTier);
-    if (!validTier) {
+    const isVisitorPremium =
+      typeof planTier === 'string' && planTier.trim().toLowerCase() === 'visitante_premium';
+    const validTier = isVisitorPremium ? null : normalizePlanTier(planTier);
+    if (!isVisitorPremium && !validTier) {
       return res.status(400).json({ ok: false, error: 'Plano inválido selecionado.' });
     }
 
-    const plan = SERVER_PLAN_SPECS[validTier];
+    const plan = isVisitorPremium ? VISITANTE_PREMIUM_SPEC : SERVER_PLAN_SPECS[validTier!];
     const appBaseUrl = process.env.APP_URL || `${req.protocol}://${req.get('host')}`;
     const stripeKey = process.env.STRIPE_SECRET_KEY || '';
     const asaasKey = process.env.ASAAS_API_KEY || '';

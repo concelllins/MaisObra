@@ -1,23 +1,29 @@
 import React, { useEffect, useMemo, useState } from 'react';
 import {
+  Briefcase,
   Building2,
   Camera,
   Check,
   Copy,
   Edit3,
+  ExternalLink,
   Eye,
   EyeOff,
   Hammer,
   Home,
   KeyRound,
   LandPlot,
+  Loader2,
+  LocateFixed,
   Lock,
   MapPin,
   MessageCircle,
+  Navigation,
   Phone,
   Plus,
   Search,
   Settings,
+  Sparkles,
   Trash2,
   UserCheck,
   X,
@@ -26,11 +32,15 @@ import {
   AuthAccount,
   ClassificadoCategoria,
   ClassificadoItem,
+  ClassificadoRegiao,
   ClassificadoStatus,
+  GoogleDriveProjectConfig,
   ObraProject,
   UserProfile,
   UserRole,
+  VisitantePremiumSubscription,
 } from '../types';
+import { VISITANTE_PREMIUM_PLAN } from '../config/plans';
 import { formatCurrency, formatDateBR, formatNumber } from '../utils/format';
 import { NavSignal } from '../utils/navTopics';
 import { useDrivePhotoUpload } from '../hooks/useDrivePhotoUpload';
@@ -40,6 +50,7 @@ import {
   getDriveAccessToken,
   isDrivePhotoRef,
 } from '../lib/googleDrive';
+import { ClassificadosDriveCard } from './ClassificadosDriveCard';
 import { DriveImage } from './DriveImage';
 import { DriveAuthPromptModal, DriveDeleteConfirmModal } from './DrivePhotoDialogs';
 
@@ -48,6 +59,16 @@ interface ClassificadosViewProps {
   activeRole: UserRole;
   userProfile: UserProfile;
   classificados: ClassificadoItem[];
+  canPublish?: boolean;
+  isAnunciantePortal?: boolean;
+  activeAdvertiserKey?: string;
+  classificadosDriveConfig?: GoogleDriveProjectConfig;
+  visitantePremium?: VisitantePremiumSubscription;
+  isVisitantePremiumActive?: boolean;
+  onUpdateClassificadosDriveConfig?: (config: GoogleDriveProjectConfig | undefined) => void;
+  onActivateVisitantePremium?: (provider?: VisitantePremiumSubscription['billingProvider']) => void;
+  onCancelVisitantePremium?: () => void;
+  onRequestPlanUpgrade?: () => void;
   navSignal?: NavSignal | null;
   onTopicSync?: (topicId: string) => void;
   onAddClassificado: (item: Omit<ClassificadoItem, 'id' | 'criadoEm'>) => ClassificadoItem;
@@ -58,6 +79,51 @@ interface ClassificadosViewProps {
   onOpenWhatsApp: (message?: string, phone?: string, label?: string) => void;
   visitorPortalLocked?: boolean;
   onRequestVisitorUpgrade?: () => void;
+}
+
+const REGIOES: ClassificadoRegiao[] = ['Norte', 'Nordeste', 'Centro-Oeste', 'Sudeste', 'Sul'];
+
+const ESTADOS_BR = [
+  'AC','AL','AP','AM','BA','CE','DF','ES','GO','MA','MT','MS','MG',
+  'PA','PB','PR','PE','PI','RJ','RN','RS','RO','RR','SC','SP','SE','TO',
+];
+
+function inferRegiaoFromUF(uf?: string): ClassificadoRegiao | undefined {
+  if (!uf) return undefined;
+  const clean = uf.trim().toUpperCase();
+  if (['AC','AP','AM','PA','RO','RR','TO'].includes(clean)) return 'Norte';
+  if (['AL','BA','CE','MA','PB','PE','PI','RN','SE'].includes(clean)) return 'Nordeste';
+  if (['DF','GO','MT','MS'].includes(clean)) return 'Centro-Oeste';
+  if (['ES','MG','RJ','SP'].includes(clean)) return 'Sudeste';
+  if (['PR','RS','SC'].includes(clean)) return 'Sul';
+  return undefined;
+}
+
+function haversineKm(lat1: number, lon1: number, lat2: number, lon2: number): number {
+  const toRad = (v: number) => (v * Math.PI) / 180;
+  const R = 6371;
+  const dLat = toRad(lat2 - lat1);
+  const dLon = toRad(lon2 - lon1);
+  const a =
+    Math.sin(dLat / 2) ** 2 +
+    Math.cos(toRad(lat1)) * Math.cos(toRad(lat2)) * Math.sin(dLon / 2) ** 2;
+  return R * (2 * Math.atan2(Math.sqrt(a), Math.sqrt(1 - a)));
+}
+
+function sanitizePortfolioUrl(raw?: string): string | null {
+  if (!raw) return null;
+  const trimmed = raw.trim();
+  if (!trimmed) return null;
+  const candidate = /^https?:\/\//i.test(trimmed) ? trimmed : `https://${trimmed}`;
+  try {
+    const parsed = new URL(candidate);
+    if (parsed.protocol === 'http:' || parsed.protocol === 'https:') {
+      return parsed.toString();
+    }
+    return null;
+  } catch {
+    return null;
+  }
 }
 
 const CATEGORIA_META: Record<
@@ -78,18 +144,25 @@ const CATEGORIA_META: Record<
     icon: LandPlot,
   },
   casa_reforma: {
-    label: 'Casa para Reforma',
-    shortLabel: 'Casas p/ Reforma',
+    label: 'Reforma',
+    shortLabel: 'Reformas',
     dotClass: 'bg-amber-600',
     textClass: 'text-amber-700',
     icon: Hammer,
   },
   casa_construcao: {
-    label: 'Casa em Construção',
-    shortLabel: 'Em Construção',
+    label: 'Construção',
+    shortLabel: 'Construções',
     dotClass: 'bg-blue-700',
     textClass: 'text-blue-700',
     icon: Building2,
+  },
+  servico: {
+    label: 'Serviços',
+    shortLabel: 'Serviços',
+    dotClass: 'bg-violet-600',
+    textClass: 'text-violet-700',
+    icon: Briefcase,
   },
 };
 
@@ -106,7 +179,7 @@ const STATUS_META: Record<
     badgeClass: 'text-amber-700 bg-amber-50 border-amber-200',
   },
   vendido: {
-    label: 'Vendido',
+    label: 'Vendido / Encerrado',
     badgeClass: 'text-slate-600 bg-slate-100 border-slate-200',
   },
   pausado: {
@@ -123,17 +196,24 @@ interface ClassificadoFormState {
   areaTerrenoM2: string;
   areaConstruidaM2: string;
   cidade: string;
+  estado: string;
+  regiao: '' | ClassificadoRegiao;
   bairro: string;
   endereco: string;
+  latitude?: number;
+  longitude?: number;
   quartos: string;
   banheiros: string;
   vagas: string;
   percentualObra: string;
   situacaoDocumental: string;
+  servicoEspecialidade: string;
+  portfolioUrl: string;
   aceitaPermuta: boolean;
   aceitaFinanciamento: boolean;
   fotosUrls: string[];
   anuncianteNome: string;
+  anuncianteEmpresa: string;
   anuncianteTelefone: string;
   anuncianteEmail: string;
   status: ClassificadoStatus;
@@ -160,6 +240,8 @@ function BlueprintPlaceholder({ categoria }: { categoria: ClassificadoCategoria 
           <LandPlot className="h-9 w-9 text-emerald-400" />
         ) : categoria === 'casa_reforma' ? (
           <Hammer className="h-9 w-9 text-amber-400" />
+        ) : categoria === 'servico' ? (
+          <Briefcase className="h-9 w-9 text-violet-400" />
         ) : (
           <Home className="h-9 w-9 text-blue-400" />
         )}
@@ -176,6 +258,16 @@ export const ClassificadosView: React.FC<ClassificadosViewProps> = ({
   activeRole,
   userProfile,
   classificados,
+  canPublish = false,
+  isAnunciantePortal = false,
+  activeAdvertiserKey = '',
+  classificadosDriveConfig,
+  visitantePremium,
+  isVisitantePremiumActive = false,
+  onUpdateClassificadosDriveConfig,
+  onActivateVisitantePremium,
+  onCancelVisitantePremium,
+  onRequestPlanUpgrade,
   navSignal,
   onTopicSync,
   onAddClassificado,
@@ -187,13 +279,23 @@ export const ClassificadosView: React.FC<ClassificadosViewProps> = ({
   visitorPortalLocked = false,
   onRequestVisitorUpgrade,
 }) => {
-  const canPublish = activeRole === 'gestor' || activeRole === 'visitante';
-  const isGestor = activeRole === 'gestor';
+  const isGestor = !isAnunciantePortal && activeRole === 'gestor';
+  const isVisitante = !isAnunciantePortal && activeRole === 'visitante';
 
   const [categoriaFilter, setCategoriaFilter] = useState<'todos' | ClassificadoCategoria>('todos');
   const [statusFilter, setStatusFilter] = useState<'todos' | ClassificadoStatus>('todos');
+  const [regiaoFilter, setRegiaoFilter] = useState<'todas' | ClassificadoRegiao>('todas');
+  const [cidadeFilter, setCidadeFilter] = useState('todas');
   const [searchTerm, setSearchTerm] = useState('');
-  const [sortBy, setSortBy] = useState<'recentes' | 'menor_preco' | 'maior_preco' | 'maior_area'>('recentes');
+  const [sortBy, setSortBy] = useState<
+    'recentes' | 'proximos' | 'menor_preco' | 'maior_preco' | 'maior_area'
+  >('recentes');
+  const [userCoords, setUserCoords] = useState<{ lat: number; lng: number } | null>(null);
+  const [geoBusy, setGeoBusy] = useState(false);
+  const [geoNotice, setGeoNotice] = useState<string | null>(null);
+
+  const [checkoutBusy, setCheckoutBusy] = useState(false);
+  const [checkoutNotice, setCheckoutNotice] = useState<string | null>(null);
 
   const [showVisitorPass, setShowVisitorPass] = useState(false);
   const [copiedInvite, setCopiedInvite] = useState(false);
@@ -210,12 +312,20 @@ export const ClassificadosView: React.FC<ClassificadosViewProps> = ({
   >(null);
   const [deleteBusy, setDeleteBusy] = useState(false);
 
-  const driveUpload = useDrivePhotoUpload(project);
+  // Independent Google Drive for Classificados (NOT tied to any ObraProject!)
+  const driveUpload = useDrivePhotoUpload(project, {
+    driveConfig: classificadosDriveConfig,
+    descriptionLabel: `MaisObra · Classificados (${userProfile.nome || activeRole})`,
+    missingConfigMessage:
+      'Vincule seu próprio Google Drive na seção "Meu Google Drive dos Classificados" acima antes de enviar fotos do anúncio.',
+  });
 
   const defaultAdvertiserName =
     userProfile.nome ||
     (activeRole === 'visitante' ? project.visitanteEmpresa?.responsavel || project.visitanteEmpresa?.razaoSocial : '') ||
     '';
+  const defaultAdvertiserEmpresa =
+    activeRole === 'visitante' ? project.visitanteEmpresa?.razaoSocial || '' : '';
   const defaultAdvertiserPhone =
     userProfile.telefone ||
     (activeRole === 'visitante' ? project.visitanteEmpresa?.telefone : '') ||
@@ -233,17 +343,25 @@ export const ClassificadosView: React.FC<ClassificadosViewProps> = ({
     areaTerrenoM2: '',
     areaConstruidaM2: '',
     cidade: activeRole === 'visitante' ? project.visitanteEmpresa?.cidade || '' : '',
+    estado: '',
+    regiao: '',
     bairro: '',
     endereco: '',
+    latitude: undefined,
+    longitude: undefined,
     quartos: '',
     banheiros: '',
     vagas: '',
     percentualObra: cat === 'casa_construcao' ? '45' : '',
-    situacaoDocumental: 'Escritura / Matrícula regularizada',
+    situacaoDocumental: cat === 'servico' ? '' : 'Escritura / Matrícula regularizada',
+    servicoEspecialidade:
+      activeRole === 'visitante' ? project.visitanteEmpresa?.especialidade || '' : '',
+    portfolioUrl: '',
     aceitaPermuta: false,
     aceitaFinanciamento: false,
     fotosUrls: [],
     anuncianteNome: defaultAdvertiserName,
+    anuncianteEmpresa: defaultAdvertiserEmpresa,
     anuncianteTelefone: defaultAdvertiserPhone,
     anuncianteEmail: defaultAdvertiserEmail,
     status: 'disponivel',
@@ -255,7 +373,13 @@ export const ClassificadosView: React.FC<ClassificadosViewProps> = ({
     if (!navSignal) return;
     if (navSignal.type === 'view') {
       const val = navSignal.value;
-      if (val === 'todos' || val === 'terreno' || val === 'casa_reforma' || val === 'casa_construcao') {
+      if (
+        val === 'todos' ||
+        val === 'terreno' ||
+        val === 'casa_reforma' ||
+        val === 'casa_construcao' ||
+        val === 'servico'
+      ) {
         setCategoriaFilter(val);
       }
     }
@@ -267,7 +391,16 @@ export const ClassificadosView: React.FC<ClassificadosViewProps> = ({
   };
 
   const canManageItem = (item: ClassificadoItem) => {
-    if (activeRole === 'gestor') return true;
+    if (!canPublish) return false;
+    if (isAnunciantePortal) {
+      return Boolean(activeAdvertiserKey && item.anuncianteId === activeAdvertiserKey);
+    }
+    if (item.anuncianteId && activeAdvertiserKey) {
+      return item.anuncianteId === activeAdvertiserKey;
+    }
+    if (activeRole === 'gestor') {
+      return item.anunciantePerfil === 'gestor' || !item.anuncianteId;
+    }
     if (activeRole === 'visitante') {
       return (
         item.anunciantePerfil === 'visitante' &&
@@ -277,27 +410,134 @@ export const ClassificadosView: React.FC<ClassificadosViewProps> = ({
     return false;
   };
 
+  const requestUserLocation = (onSuccess?: (coords: { lat: number; lng: number }) => void) => {
+    if (typeof navigator === 'undefined' || !navigator.geolocation) {
+      setGeoNotice('Geolocalização não disponível neste navegador. Use os filtros de Cidade e Região.');
+      return;
+    }
+    setGeoBusy(true);
+    setGeoNotice(null);
+    navigator.geolocation.getCurrentPosition(
+      (pos) => {
+        const coords = {
+          lat: Math.round(pos.coords.latitude * 100000) / 100000,
+          lng: Math.round(pos.coords.longitude * 100000) / 100000,
+        };
+        setUserCoords(coords);
+        setGeoBusy(false);
+        setGeoNotice(null);
+        onSuccess?.(coords);
+      },
+      () => {
+        setGeoBusy(false);
+        setGeoNotice('Permissão de localização negada. Filtre por Cidade ou Região manualmente.');
+      },
+      { enableHighAccuracy: false, timeout: 8000 }
+    );
+  };
+
+  const handleSortChange = (
+    nextSort: 'recentes' | 'proximos' | 'menor_preco' | 'maior_preco' | 'maior_area'
+  ) => {
+    setSortBy(nextSort);
+    if (nextSort === 'proximos' && !userCoords) {
+      requestUserLocation();
+    }
+  };
+
+  const handleSubscribeVisitantePremium = async () => {
+    setCheckoutBusy(true);
+    setCheckoutNotice(null);
+    try {
+      const resp = await fetch('/api/billing/create-checkout', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          planTier: 'visitante_premium',
+          workspaceId: activeAdvertiserKey || project.id,
+          customerEmail: userProfile.email || project.visitanteEmpresa?.email || '',
+        }),
+      });
+      const data = (await resp.json()) as {
+        ok?: boolean;
+        checkoutUrl?: string | null;
+        mode?: string;
+        message?: string;
+      };
+      if (data?.checkoutUrl) {
+        window.location.href = data.checkoutUrl;
+        return;
+      }
+      // Gateway keys pending: activate cleanly for testing/local usage
+      onActivateVisitantePremium?.('manual');
+      setCheckoutNotice(
+        'Plano Anunciante (R$ 39,90/mês) ativado para esta sessão! Agora você já pode vincular seu Google Drive e publicar anúncios.'
+      );
+    } catch {
+      onActivateVisitantePremium?.('manual');
+      setCheckoutNotice(
+        'Plano Anunciante (R$ 39,90/mês) ativado localmente. Configure as chaves de pagamento no servidor para cobrança real.'
+      );
+    } finally {
+      setCheckoutBusy(false);
+    }
+  };
+
+  const availableCities = useMemo(() => {
+    const set = new Set<string>();
+    classificados.forEach((c) => {
+      if (c.cidade?.trim()) set.add(c.cidade.trim());
+    });
+    return Array.from(set).sort((a, b) => a.localeCompare(b, 'pt-BR'));
+  }, [classificados]);
+
   const stats = useMemo(() => {
     const ativos = classificados.filter((c) => c.status === 'disponivel').length;
     const terrenos = classificados.filter((c) => c.categoria === 'terreno').length;
     const reformas = classificados.filter((c) => c.categoria === 'casa_reforma').length;
     const construcoes = classificados.filter((c) => c.categoria === 'casa_construcao').length;
-    return { ativos, terrenos, reformas, construcoes };
+    const servicos = classificados.filter((c) => c.categoria === 'servico').length;
+    return { ativos, terrenos, reformas, construcoes, servicos };
   }, [classificados]);
+
+  const distanceById = useMemo(() => {
+    const map = new Map<string, number>();
+    if (!userCoords) return map;
+    classificados.forEach((item) => {
+      if (typeof item.latitude === 'number' && typeof item.longitude === 'number') {
+        map.set(item.id, haversineKm(userCoords.lat, userCoords.lng, item.latitude, item.longitude));
+      }
+    });
+    return map;
+  }, [classificados, userCoords]);
 
   const filteredItems = useMemo(() => {
     const q = searchTerm.trim().toLowerCase();
     const list = classificados.filter((item) => {
       if (categoriaFilter !== 'todos' && item.categoria !== categoriaFilter) return false;
       if (statusFilter !== 'todos' && item.status !== statusFilter) return false;
+      if (regiaoFilter !== 'todas') {
+        const effReg = item.regiao || inferRegiaoFromUF(item.estado);
+        if (effReg !== regiaoFilter) return false;
+      }
+      if (
+        cidadeFilter !== 'todas' &&
+        item.cidade.trim().toLowerCase() !== cidadeFilter.toLowerCase()
+      ) {
+        return false;
+      }
       if (q) {
         const hay = [
           item.titulo,
           item.descricao,
           item.cidade,
+          item.estado || '',
+          item.regiao || '',
           item.bairro,
           item.endereco || '',
+          item.servicoEspecialidade || '',
           item.anuncianteNome,
+          item.anuncianteEmpresa || '',
         ]
           .join(' ')
           .toLowerCase();
@@ -307,12 +547,29 @@ export const ClassificadosView: React.FC<ClassificadosViewProps> = ({
     });
 
     return [...list].sort((a, b) => {
+      if (sortBy === 'proximos') {
+        const da = distanceById.get(a.id);
+        const db = distanceById.get(b.id);
+        if (typeof da === 'number' && typeof db === 'number') return da - db;
+        if (typeof da === 'number') return -1;
+        if (typeof db === 'number') return 1;
+        return (b.criadoEm || '').localeCompare(a.criadoEm || '');
+      }
       if (sortBy === 'menor_preco') return (a.preco || 0) - (b.preco || 0);
       if (sortBy === 'maior_preco') return (b.preco || 0) - (a.preco || 0);
       if (sortBy === 'maior_area') return (b.areaTerrenoM2 || 0) - (a.areaTerrenoM2 || 0);
       return (b.criadoEm || '').localeCompare(a.criadoEm || '');
     });
-  }, [classificados, categoriaFilter, statusFilter, searchTerm, sortBy]);
+  }, [
+    classificados,
+    categoriaFilter,
+    statusFilter,
+    regiaoFilter,
+    cidadeFilter,
+    searchTerm,
+    sortBy,
+    distanceById,
+  ]);
 
   const visitanteAcc = project.projectAccounts?.visitante ?? {
     role: 'visitante' as const,
@@ -361,18 +618,25 @@ export const ClassificadosView: React.FC<ClassificadosViewProps> = ({
       areaTerrenoM2: item.areaTerrenoM2 > 0 ? String(item.areaTerrenoM2) : '',
       areaConstruidaM2: item.areaConstruidaM2 ? String(item.areaConstruidaM2) : '',
       cidade: item.cidade,
+      estado: item.estado || '',
+      regiao: item.regiao || inferRegiaoFromUF(item.estado) || '',
       bairro: item.bairro,
       endereco: item.endereco || '',
+      latitude: item.latitude,
+      longitude: item.longitude,
       quartos: item.quartos ? String(item.quartos) : '',
       banheiros: item.banheiros ? String(item.banheiros) : '',
       vagas: item.vagas ? String(item.vagas) : '',
       percentualObra:
         typeof item.percentualObra === 'number' ? String(item.percentualObra) : '',
       situacaoDocumental: item.situacaoDocumental || '',
+      servicoEspecialidade: item.servicoEspecialidade || '',
+      portfolioUrl: item.portfolioUrl || '',
       aceitaPermuta: Boolean(item.aceitaPermuta),
       aceitaFinanciamento: Boolean(item.aceitaFinanciamento),
       fotosUrls: item.fotosUrls || [],
       anuncianteNome: item.anuncianteNome,
+      anuncianteEmpresa: item.anuncianteEmpresa || '',
       anuncianteTelefone: item.anuncianteTelefone,
       anuncianteEmail: item.anuncianteEmail || '',
       status: item.status,
@@ -461,34 +725,54 @@ export const ClassificadosView: React.FC<ClassificadosViewProps> = ({
       return Number.isFinite(n) && n > 0 ? n : undefined;
     };
 
+    const isServico = form.categoria === 'servico';
+    const effectiveEstado = form.estado.trim().toUpperCase() || undefined;
+    const effectiveRegiao =
+      (form.regiao || inferRegiaoFromUF(effectiveEstado)) || undefined;
+
     const payload: Omit<ClassificadoItem, 'id' | 'criadoEm'> = {
       categoria: form.categoria,
       titulo: form.titulo.trim(),
       descricao: form.descricao.trim(),
       preco: parseNum(form.preco),
-      areaTerrenoM2: parseNum(form.areaTerrenoM2),
+      areaTerrenoM2: isServico ? 0 : parseNum(form.areaTerrenoM2),
       areaConstruidaM2:
-        form.categoria !== 'terreno' && parseNum(form.areaConstruidaM2) > 0
+        !isServico && form.categoria !== 'terreno' && parseNum(form.areaConstruidaM2) > 0
           ? parseNum(form.areaConstruidaM2)
           : undefined,
       cidade: form.cidade.trim(),
+      estado: effectiveEstado,
+      regiao: effectiveRegiao,
       bairro: form.bairro.trim(),
       endereco: form.endereco.trim() || undefined,
-      quartos: form.categoria !== 'terreno' ? parseOptionalInt(form.quartos) : undefined,
-      banheiros: form.categoria !== 'terreno' ? parseOptionalInt(form.banheiros) : undefined,
-      vagas: form.categoria !== 'terreno' ? parseOptionalInt(form.vagas) : undefined,
+      latitude: form.latitude,
+      longitude: form.longitude,
+      quartos: !isServico && form.categoria !== 'terreno' ? parseOptionalInt(form.quartos) : undefined,
+      banheiros: !isServico && form.categoria !== 'terreno' ? parseOptionalInt(form.banheiros) : undefined,
+      vagas: !isServico && form.categoria !== 'terreno' ? parseOptionalInt(form.vagas) : undefined,
       percentualObra:
         form.categoria === 'casa_construcao' && form.percentualObra !== ''
           ? Math.min(100, Math.max(0, Math.round(parseNum(form.percentualObra))))
           : undefined,
-      situacaoDocumental: form.situacaoDocumental.trim() || undefined,
-      aceitaPermuta: form.aceitaPermuta,
-      aceitaFinanciamento: form.aceitaFinanciamento,
+      situacaoDocumental: !isServico ? form.situacaoDocumental.trim() || undefined : undefined,
+      servicoEspecialidade: isServico ? form.servicoEspecialidade.trim() || undefined : undefined,
+      portfolioUrl: form.portfolioUrl.trim() || undefined,
+      aceitaPermuta: isServico ? false : form.aceitaPermuta,
+      aceitaFinanciamento: isServico ? false : form.aceitaFinanciamento,
       fotosUrls: form.fotosUrls,
-      anuncianteNome: form.anuncianteNome.trim() || 'Anunciante Visitante',
+      anuncianteNome: form.anuncianteNome.trim() || 'Anunciante',
+      anuncianteEmpresa: form.anuncianteEmpresa.trim() || undefined,
       anuncianteTelefone: form.anuncianteTelefone.trim(),
       anuncianteEmail: form.anuncianteEmail.trim() || undefined,
-      anunciantePerfil: editingItem ? editingItem.anunciantePerfil : activeRole,
+      anunciantePerfil: editingItem
+        ? editingItem.anunciantePerfil
+        : isAnunciantePortal
+          ? 'anunciante'
+          : activeRole,
+      anuncianteId: editingItem ? editingItem.anuncianteId : activeAdvertiserKey,
+      googleDriveFolderUrl: editingItem
+        ? editingItem.googleDriveFolderUrl || classificadosDriveConfig?.folderUrl
+        : classificadosDriveConfig?.folderUrl,
       obraOrigemId: editingItem ? editingItem.obraOrigemId : project.id,
       obraOrigemNome: editingItem ? editingItem.obraOrigemNome : project.nome,
       status: form.status,
@@ -509,17 +793,17 @@ export const ClassificadosView: React.FC<ClassificadosViewProps> = ({
       <div className="flex flex-col gap-3 sm:flex-row sm:items-end sm:justify-between">
         <div>
           <p className="text-[11px] font-bold uppercase tracking-wider text-blue-700">
-            Mural Imobiliário &amp; Oportunidades
+            Vitrine Global · Imóveis, Terrenos &amp; Serviços
           </p>
           <h1 className="font-display text-xl sm:text-2xl font-bold text-slate-900 tracking-tight">
-            Classificados de Imóveis &amp; Terrenos
+            Classificados de Obras, Terrenos &amp; Serviços
           </h1>
           <p className="mt-1 text-xs sm:text-sm text-slate-600 max-w-2xl">
-            Espaço dedicado para o Gestor e Visitantes autorizados anunciarem terrenos, casas para reforma e casas em construção.
+            Anúncios de todos os gestores e anunciantes visíveis para toda a rede. Publique terrenos, reformas, construções ou serviços com portfólio usando seu próprio Google Drive.
           </p>
         </div>
 
-        {canPublish && (
+        {canPublish ? (
           <button
             type="button"
             onClick={() => openCreateModal()}
@@ -528,7 +812,30 @@ export const ClassificadosView: React.FC<ClassificadosViewProps> = ({
             <Plus className="h-4 w-4" />
             Publicar Anúncio
           </button>
-        )}
+        ) : isGestor && onRequestPlanUpgrade ? (
+          <button
+            type="button"
+            onClick={onRequestPlanUpgrade}
+            className="inline-flex items-center justify-center gap-2 rounded-xl border border-amber-300 bg-amber-50 px-4 py-2.5 text-xs font-semibold text-amber-900 hover:bg-amber-100 whitespace-nowrap shrink-0 transition-colors"
+          >
+            <Lock className="h-3.5 w-3.5 text-amber-700" />
+            Publicar (Plano Prata+)
+          </button>
+        ) : isAnunciantePortal ? (
+          <button
+            type="button"
+            onClick={handleSubscribeVisitantePremium}
+            disabled={checkoutBusy}
+            className="inline-flex items-center justify-center gap-2 rounded-xl bg-violet-700 px-4 py-2.5 text-xs font-semibold text-white hover:bg-violet-800 shadow-xs whitespace-nowrap shrink-0 transition-colors disabled:opacity-60"
+          >
+            {checkoutBusy ? (
+              <Loader2 className="h-4 w-4 animate-spin" />
+            ) : (
+              <Sparkles className="h-4 w-4" />
+            )}
+            Assinar e Anunciar · {formatCurrency(VISITANTE_PREMIUM_PLAN.priceMonthly)}/mês
+          </button>
+        ) : null}
       </div>
 
       {/* Gestor Onboarding Strip: Visitor Login Management */}
@@ -658,13 +965,37 @@ export const ClassificadosView: React.FC<ClassificadosViewProps> = ({
         </section>
       )}
 
-      {/* Visitante Notice Banner */}
-      {activeRole === 'visitante' && (
+      {/* Publishing Gating Banners */}
+      {isGestor && !canPublish && (
+        <div className="rounded-xl border border-amber-200 bg-amber-50/70 px-4 py-3.5 flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+          <div className="flex items-start gap-2.5 text-xs text-amber-950">
+            <Lock className="h-4 w-4 text-amber-700 mt-0.5 shrink-0" />
+            <div>
+              <span className="font-bold">Visualização liberada no seu plano atual.</span>{' '}
+              Você pode pesquisar e entrar em contato com todos os anúncios da rede. Para publicar seus próprios terrenos, reformas, construções ou serviços, faça upgrade para o{' '}
+              <span className="font-semibold">Plano Prata ou superior</span>.
+            </div>
+          </div>
+          {onRequestPlanUpgrade && (
+            <button
+              type="button"
+              onClick={onRequestPlanUpgrade}
+              className="inline-flex items-center gap-1.5 rounded-lg bg-amber-700 px-3.5 py-2 text-xs font-semibold text-white hover:bg-amber-800 whitespace-nowrap shrink-0 self-start sm:self-auto"
+            >
+              <Sparkles className="h-3.5 w-3.5" />
+              Fazer Upgrade p/ Prata+
+            </button>
+          )}
+        </div>
+      )}
+
+      {/* Visitante Notice Banner (restored to pre-update free access) */}
+      {isVisitante && (
         <div className="rounded-xl border border-blue-200 bg-blue-50/70 px-4 py-3 flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between">
           <div className="flex items-start gap-2.5 text-xs text-blue-950">
             <UserCheck className="h-4 w-4 text-blue-700 mt-0.5 shrink-0" />
             <div>
-              <span className="font-bold">Acesso de Visitante autorizado:</span> você pode publicar terrenos, casas para reforma ou casas em construção e gerenciar seus próprios anúncios.
+              <span className="font-bold">Acesso de Visitante autorizado:</span> você pode publicar terrenos, casas para reforma, casas em construção ou serviços e gerenciar seus próprios anúncios.
             </div>
           </div>
           <button
@@ -673,21 +1004,124 @@ export const ClassificadosView: React.FC<ClassificadosViewProps> = ({
             className="inline-flex items-center gap-1.5 rounded-lg bg-blue-700 px-3 py-1.5 text-xs font-semibold text-white hover:bg-blue-800 whitespace-nowrap shrink-0 self-start sm:self-auto"
           >
             <Plus className="h-3.5 w-3.5" />
-            Novo Imóvel
+            Novo Anúncio
           </button>
         </div>
       )}
 
-      {/* 4-Card KPI Strip */}
-      <div className="grid grid-cols-1 min-[420px]:grid-cols-2 lg:grid-cols-4 gap-3 sm:gap-4">
+      {/* Paid Plan Banner strictly inside the separate Portal do Anunciante */}
+      {isAnunciantePortal && !isVisitantePremiumActive && (
+        <section className="rounded-xl border border-violet-200 bg-violet-50/70 p-4 sm:p-5 space-y-3">
+          <div className="flex flex-col gap-3 lg:flex-row lg:items-center lg:justify-between">
+            <div className="flex items-start gap-3">
+              <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-violet-100 text-violet-700 border border-violet-200">
+                <Sparkles className="h-5 w-5" />
+              </div>
+              <div className="space-y-1">
+                <div className="flex flex-wrap items-center gap-2">
+                  <h2 className="text-sm font-bold text-slate-900">
+                    {VISITANTE_PREMIUM_PLAN.name} — {formatCurrency(VISITANTE_PREMIUM_PLAN.priceMonthly)}/mês
+                  </h2>
+                  <span className="rounded-md border border-violet-200 bg-white px-2 py-0.5 text-[10px] font-bold uppercase text-violet-700">
+                    Portal do Anunciante
+                  </span>
+                </div>
+                <p className="text-xs text-slate-700 max-w-2xl">
+                  {VISITANTE_PREMIUM_PLAN.description}
+                </p>
+                <div className="flex flex-wrap gap-x-4 gap-y-1 pt-1 text-[11px] font-medium text-violet-900">
+                  {VISITANTE_PREMIUM_PLAN.highlights.map((h) => (
+                    <span key={h} className="inline-flex items-center gap-1">
+                      <Check className="h-3 w-3 text-violet-700 shrink-0" />
+                      {h}
+                    </span>
+                  ))}
+                </div>
+              </div>
+            </div>
+
+            <button
+              type="button"
+              onClick={handleSubscribeVisitantePremium}
+              disabled={checkoutBusy}
+              className="inline-flex items-center justify-center gap-2 rounded-xl bg-violet-700 px-4 py-2.5 text-xs font-semibold text-white hover:bg-violet-800 whitespace-nowrap shrink-0 self-start lg:self-auto disabled:opacity-60"
+            >
+              {checkoutBusy ? (
+                <Loader2 className="h-4 w-4 animate-spin" />
+              ) : (
+                <Sparkles className="h-4 w-4" />
+              )}
+              Assinar por {formatCurrency(VISITANTE_PREMIUM_PLAN.priceMonthly)}/mês
+            </button>
+          </div>
+          {checkoutNotice && (
+            <div className="rounded-lg border border-violet-200 bg-white px-3 py-2 text-xs font-medium text-violet-900">
+              {checkoutNotice}
+            </div>
+          )}
+        </section>
+      )}
+
+      {isAnunciantePortal && isVisitantePremiumActive && (
+        <div className="rounded-xl border border-emerald-200 bg-emerald-50/70 px-4 py-3 flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between">
+          <div className="flex items-start gap-2.5 text-xs text-emerald-950">
+            <UserCheck className="h-4 w-4 text-emerald-700 mt-0.5 shrink-0" />
+            <div>
+              <span className="font-bold">Plano Anunciante ativo:</span> você pode publicar terrenos, reformas, construções e serviços usando seu próprio Google Drive.
+              {visitantePremium?.currentPeriodEnd && (
+                <span className="ml-1 text-emerald-800">
+                  (Renovação até {formatDateBR(visitantePremium.currentPeriodEnd)})
+                </span>
+              )}
+            </div>
+          </div>
+          <div className="flex flex-wrap items-center gap-2 shrink-0 self-start sm:self-auto">
+            {onCancelVisitantePremium && (
+              <button
+                type="button"
+                onClick={onCancelVisitantePremium}
+                className="rounded-lg border border-emerald-300 bg-white px-3 py-1.5 text-xs font-semibold text-slate-700 hover:bg-slate-50 whitespace-nowrap"
+              >
+                Gerenciar / Cancelar
+              </button>
+            )}
+            <button
+              type="button"
+              onClick={() => openCreateModal()}
+              className="inline-flex items-center gap-1.5 rounded-lg bg-emerald-700 px-3 py-1.5 text-xs font-semibold text-white hover:bg-emerald-800 whitespace-nowrap"
+            >
+              <Plus className="h-3.5 w-3.5" />
+              Publicar Anúncio
+            </button>
+          </div>
+        </div>
+      )}
+
+      {checkoutNotice && isAnunciantePortal && isVisitantePremiumActive && (
+        <div className="rounded-xl border border-emerald-200 bg-emerald-50 px-4 py-2.5 text-xs font-medium text-emerald-900">
+          {checkoutNotice}
+        </div>
+      )}
+
+      {/* Independent Google Drive for Classificados */}
+      <ClassificadosDriveCard
+        activeRole={activeRole}
+        advertiserLabel={defaultAdvertiserName || activeRole}
+        driveConfig={classificadosDriveConfig}
+        canEdit={canPublish}
+        onUpdateDriveConfig={onUpdateClassificadosDriveConfig || (() => {})}
+      />
+
+      {/* 5-Card KPI Strip */}
+      <div className="grid grid-cols-2 md:grid-cols-3 lg:grid-cols-5 gap-3 sm:gap-4">
         <div className="rounded-xl border border-slate-200 bg-white p-4">
           <span className="text-[11px] font-semibold uppercase tracking-wider text-slate-500">
-            Anúncios Disponíveis
+            Disponíveis
           </span>
           <p className="mt-1 font-mono text-2xl font-bold text-slate-900 tabular-nums">
             {stats.ativos}
           </p>
-          <span className="text-[11px] text-slate-500">Total no mural: {classificados.length}</span>
+          <span className="text-[11px] text-slate-500">Total global: {classificados.length}</span>
         </div>
         <div className="rounded-xl border border-slate-200 bg-white p-4">
           <span className="text-[11px] font-semibold uppercase tracking-wider text-emerald-700">
@@ -700,7 +1134,7 @@ export const ClassificadosView: React.FC<ClassificadosViewProps> = ({
         </div>
         <div className="rounded-xl border border-slate-200 bg-white p-4">
           <span className="text-[11px] font-semibold uppercase tracking-wider text-amber-700">
-            Casas para Reforma
+            Reformas
           </span>
           <p className="mt-1 font-mono text-2xl font-bold text-slate-900 tabular-nums">
             {stats.reformas}
@@ -709,12 +1143,21 @@ export const ClassificadosView: React.FC<ClassificadosViewProps> = ({
         </div>
         <div className="rounded-xl border border-slate-200 bg-white p-4">
           <span className="text-[11px] font-semibold uppercase tracking-wider text-blue-700">
-            Casas em Construção
+            Construções
           </span>
           <p className="mt-1 font-mono text-2xl font-bold text-slate-900 tabular-nums">
             {stats.construcoes}
           </p>
           <span className="text-[11px] text-slate-500">Obras em andamento</span>
+        </div>
+        <div className="rounded-xl border border-slate-200 bg-white p-4 col-span-2 md:col-span-1">
+          <span className="text-[11px] font-semibold uppercase tracking-wider text-violet-700">
+            Serviços
+          </span>
+          <p className="mt-1 font-mono text-2xl font-bold text-slate-900 tabular-nums">
+            {stats.servicos}
+          </p>
+          <span className="text-[11px] text-slate-500">Profissionais e portfólios</span>
         </div>
       </div>
 
@@ -725,8 +1168,9 @@ export const ClassificadosView: React.FC<ClassificadosViewProps> = ({
             [
               { id: 'todos', label: 'Todos', count: classificados.length },
               { id: 'terreno', label: 'Terrenos', count: stats.terrenos },
-              { id: 'casa_reforma', label: 'Casas para Reforma', count: stats.reformas },
-              { id: 'casa_construcao', label: 'Casas em Construção', count: stats.construcoes },
+              { id: 'casa_reforma', label: 'Reformas', count: stats.reformas },
+              { id: 'casa_construcao', label: 'Construções', count: stats.construcoes },
+              { id: 'servico', label: 'Serviços', count: stats.servicos },
             ] as const
           ).map((tab) => {
             const active = categoriaFilter === tab.id;
@@ -754,49 +1198,116 @@ export const ClassificadosView: React.FC<ClassificadosViewProps> = ({
           })}
         </div>
 
-        <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-12">
-          <div className="relative sm:col-span-6">
+        <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-2 lg:grid-cols-12">
+          <div className="relative sm:col-span-2 lg:col-span-4">
             <Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-400" />
             <input
               type="text"
               value={searchTerm}
               onChange={(e) => setSearchTerm(e.target.value)}
-              placeholder="Buscar por cidade, bairro, título ou anunciante..."
+              placeholder="Buscar título, serviço, cidade, bairro ou anunciante..."
               className="w-full rounded-lg border border-slate-200 bg-slate-50/70 pl-9 pr-3 py-2 text-xs text-slate-900 placeholder:text-slate-400 focus:bg-white focus:border-blue-600 focus:outline-none"
             />
           </div>
 
-          <div className="sm:col-span-3">
+          <div className="lg:col-span-2">
+            <select
+              value={regiaoFilter}
+              onChange={(e) => setRegiaoFilter(e.target.value as 'todas' | ClassificadoRegiao)}
+              className="w-full rounded-lg border border-slate-200 bg-white px-3 py-2 text-xs font-medium text-slate-700 focus:border-blue-600 focus:outline-none"
+              aria-label="Filtrar por região"
+            >
+              <option value="todas">Todas regiões</option>
+              {REGIOES.map((reg) => (
+                <option key={reg} value={reg}>
+                  {reg}
+                </option>
+              ))}
+            </select>
+          </div>
+
+          <div className="lg:col-span-2">
+            <select
+              value={cidadeFilter}
+              onChange={(e) => setCidadeFilter(e.target.value)}
+              className="w-full rounded-lg border border-slate-200 bg-white px-3 py-2 text-xs font-medium text-slate-700 focus:border-blue-600 focus:outline-none"
+              aria-label="Filtrar por cidade"
+            >
+              <option value="todas">Todas cidades</option>
+              {availableCities.map((city) => (
+                <option key={city} value={city}>
+                  {city}
+                </option>
+              ))}
+            </select>
+          </div>
+
+          <div className="lg:col-span-2">
             <select
               value={statusFilter}
               onChange={(e) => setStatusFilter(e.target.value as 'todos' | ClassificadoStatus)}
               className="w-full rounded-lg border border-slate-200 bg-white px-3 py-2 text-xs font-medium text-slate-700 focus:border-blue-600 focus:outline-none"
+              aria-label="Filtrar por status"
             >
               <option value="todos">Todos os status</option>
-              <option value="disponivel">Somente Disponíveis</option>
+              <option value="disponivel">Disponíveis</option>
               <option value="reservado">Reservados</option>
-              <option value="vendido">Vendidos</option>
+              <option value="vendido">Vendidos / Encerrados</option>
               <option value="pausado">Pausados</option>
             </select>
           </div>
 
-          <div className="sm:col-span-3">
+          <div className="lg:col-span-2">
             <select
               value={sortBy}
               onChange={(e) =>
-                setSortBy(
-                  e.target.value as 'recentes' | 'menor_preco' | 'maior_preco' | 'maior_area'
+                handleSortChange(
+                  e.target.value as
+                    | 'recentes'
+                    | 'proximos'
+                    | 'menor_preco'
+                    | 'maior_preco'
+                    | 'maior_area'
                 )
               }
               className="w-full rounded-lg border border-slate-200 bg-white px-3 py-2 text-xs font-medium text-slate-700 focus:border-blue-600 focus:outline-none"
+              aria-label="Ordenar anúncios"
             >
               <option value="recentes">Mais recentes</option>
+              <option value="proximos">Mais próximos</option>
               <option value="menor_preco">Menor preço</option>
               <option value="maior_preco">Maior preço</option>
-              <option value="maior_area">Maior área do terreno</option>
+              <option value="maior_area">Maior área</option>
             </select>
           </div>
         </div>
+
+        {(geoBusy || geoNotice || (sortBy === 'proximos' && userCoords)) && (
+          <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-slate-100 bg-slate-50 px-3 py-2 text-[11px]">
+            {geoBusy ? (
+              <span className="inline-flex items-center gap-1.5 text-slate-600">
+                <Loader2 className="h-3.5 w-3.5 animate-spin text-blue-700" />
+                Obtendo sua localização para ordenar pelos anúncios mais próximos...
+              </span>
+            ) : geoNotice ? (
+              <span className="text-amber-800">{geoNotice}</span>
+            ) : userCoords ? (
+              <span className="inline-flex items-center gap-1.5 text-emerald-700 font-medium">
+                <Navigation className="h-3 w-3" />
+                Ordenando pela distância a partir da sua localização atual.
+              </span>
+            ) : null}
+            {sortBy === 'proximos' && !geoBusy && (
+              <button
+                type="button"
+                onClick={() => requestUserLocation()}
+                className="font-semibold text-blue-700 hover:text-blue-800 whitespace-nowrap"
+              >
+                Atualizar GPS
+              </button>
+            )}
+          </div>
+        )}
       </div>
 
       {/* Listings Grid or Empty State */}
@@ -813,8 +1324,8 @@ export const ClassificadosView: React.FC<ClassificadosViewProps> = ({
             </h3>
             <p className="text-xs text-slate-500 max-w-md mx-auto">
               {canPublish
-                ? 'Publique terrenos, casas para reforma ou casas em construção com fotos, metragem e contato direto via WhatsApp.'
-                : 'Aguarde o Gestor ou Visitantes autorizados publicarem oportunidades imobiliárias nesta obra.'}
+                ? 'Publique terrenos, reformas, construções ou serviços com portfólio, fotos no seu Google Drive e contato direto via WhatsApp.'
+                : 'Aguarde gestores com plano Prata+ ou Visitantes Premium publicarem oportunidades nesta vitrine global.'}
             </p>
           </div>
           {canPublish && (
@@ -833,15 +1344,23 @@ export const ClassificadosView: React.FC<ClassificadosViewProps> = ({
                 className="inline-flex items-center gap-1.5 rounded-lg border border-slate-200 bg-white px-3 py-2 text-xs font-semibold text-slate-800 hover:bg-slate-50"
               >
                 <Hammer className="h-3.5 w-3.5 text-amber-700" />
-                Casa para Reforma
+                Reforma
               </button>
               <button
                 type="button"
                 onClick={() => openCreateModal('casa_construcao')}
-                className="inline-flex items-center gap-1.5 rounded-lg bg-blue-700 px-3 py-2 text-xs font-semibold text-white hover:bg-blue-800"
+                className="inline-flex items-center gap-1.5 rounded-lg border border-slate-200 bg-white px-3 py-2 text-xs font-semibold text-slate-800 hover:bg-slate-50"
               >
-                <Building2 className="h-3.5 w-3.5" />
-                Casa em Construção
+                <Building2 className="h-3.5 w-3.5 text-blue-700" />
+                Construção
+              </button>
+              <button
+                type="button"
+                onClick={() => openCreateModal('servico')}
+                className="inline-flex items-center gap-1.5 rounded-lg bg-violet-700 px-3 py-2 text-xs font-semibold text-white hover:bg-violet-800"
+              >
+                <Briefcase className="h-3.5 w-3.5" />
+                Anunciar Serviço
               </button>
             </div>
           )}
@@ -854,10 +1373,13 @@ export const ClassificadosView: React.FC<ClassificadosViewProps> = ({
             const mainPhoto = item.fotosUrls?.[0];
             const imgFailed = brokenImages[item.id];
             const pricePerM2 =
-              item.preco > 0 && item.areaTerrenoM2 > 0
+              item.categoria !== 'servico' && item.preco > 0 && item.areaTerrenoM2 > 0
                 ? item.preco / item.areaTerrenoM2
                 : 0;
             const editable = canManageItem(item);
+            const distKm = distanceById.get(item.id);
+            const effRegiao = item.regiao || inferRegiaoFromUF(item.estado);
+            const safePortfolioUrl = sanitizePortfolioUrl(item.portfolioUrl);
 
             return (
               <article
@@ -884,6 +1406,13 @@ export const ClassificadosView: React.FC<ClassificadosViewProps> = ({
                     />
                   ) : (
                     <BlueprintPlaceholder categoria={item.categoria} />
+                  )}
+
+                  {typeof distKm === 'number' && (
+                    <span className="absolute left-2.5 top-2.5 inline-flex items-center gap-1 rounded-md bg-slate-950/80 px-2 py-0.5 font-mono text-[11px] font-semibold text-white">
+                      <Navigation className="h-3 w-3 text-emerald-400" />
+                      {distKm < 1 ? `${Math.round(distKm * 1000)} m` : `${distKm.toFixed(1)} km`}
+                    </span>
                   )}
 
                   {item.fotosUrls.length > 1 && (
@@ -928,11 +1457,18 @@ export const ClassificadosView: React.FC<ClassificadosViewProps> = ({
                       </h3>
                     </button>
 
-                    <p className="inline-flex items-center gap-1 text-xs text-slate-500">
+                    <p className="inline-flex items-center gap-1 text-xs text-slate-500 max-w-full">
                       <MapPin className="h-3.5 w-3.5 shrink-0 text-slate-400" />
                       <span className="truncate">
-                        {[item.bairro, item.cidade].filter(Boolean).join(' · ') ||
-                          'Localização sob consulta'}
+                        {[
+                          item.bairro,
+                          item.cidade && item.estado
+                            ? `${item.cidade}/${item.estado}`
+                            : item.cidade || item.estado,
+                          effRegiao,
+                        ]
+                          .filter(Boolean)
+                          .join(' · ') || 'Localização sob consulta'}
                       </span>
                     </p>
 
@@ -948,27 +1484,47 @@ export const ClassificadosView: React.FC<ClassificadosViewProps> = ({
                       )}
                     </div>
 
-                    {/* Numeric Technical Specs */}
-                    <div className="flex flex-wrap items-center gap-x-3 gap-y-1 border-t border-slate-100 pt-2.5 text-xs text-slate-600">
-                      <span className="font-mono tabular-nums">
-                        Terreno: <strong className="text-slate-900">{formatNumber(item.areaTerrenoM2, 0)} m²</strong>
-                      </span>
-                      {item.areaConstruidaM2 && item.areaConstruidaM2 > 0 && (
-                        <span className="font-mono tabular-nums">
-                          Área constr.: <strong className="text-slate-900">{formatNumber(item.areaConstruidaM2, 0)} m²</strong>
+                    {/* Numeric Technical Specs / Service Details */}
+                    {item.categoria === 'servico' ? (
+                      <div className="flex flex-wrap items-center justify-between gap-2 border-t border-slate-100 pt-2.5 text-xs text-slate-600">
+                        <span className="truncate font-medium text-violet-800">
+                          {item.servicoEspecialidade || 'Serviço especializado para obras'}
                         </span>
-                      )}
-                      {item.quartos && (
+                        {safePortfolioUrl && (
+                          <a
+                            href={safePortfolioUrl}
+                            target="_blank"
+                            rel="noopener noreferrer"
+                            onClick={(e) => e.stopPropagation()}
+                            className="inline-flex items-center gap-1 text-[11px] font-semibold text-blue-700 hover:underline whitespace-nowrap"
+                          >
+                            Portfólio
+                            <ExternalLink className="h-3 w-3" />
+                          </a>
+                        )}
+                      </div>
+                    ) : (
+                      <div className="flex flex-wrap items-center gap-x-3 gap-y-1 border-t border-slate-100 pt-2.5 text-xs text-slate-600">
                         <span className="font-mono tabular-nums">
-                          {item.quartos} qts
+                          Terreno: <strong className="text-slate-900">{formatNumber(item.areaTerrenoM2, 0)} m²</strong>
                         </span>
-                      )}
-                      {item.vagas && (
-                        <span className="font-mono tabular-nums">
-                          {item.vagas} vg
-                        </span>
-                      )}
-                    </div>
+                        {item.areaConstruidaM2 && item.areaConstruidaM2 > 0 && (
+                          <span className="font-mono tabular-nums">
+                            Área constr.: <strong className="text-slate-900">{formatNumber(item.areaConstruidaM2, 0)} m²</strong>
+                          </span>
+                        )}
+                        {item.quartos && (
+                          <span className="font-mono tabular-nums">
+                            {item.quartos} qts
+                          </span>
+                        )}
+                        {item.vagas && (
+                          <span className="font-mono tabular-nums">
+                            {item.vagas} vg
+                          </span>
+                        )}
+                      </div>
+                    )}
 
                     {item.categoria === 'casa_construcao' &&
                       typeof item.percentualObra === 'number' && (
@@ -987,11 +1543,16 @@ export const ClassificadosView: React.FC<ClassificadosViewProps> = ({
                   <div className="border-t border-slate-100 pt-3 flex items-center justify-between gap-2">
                     <div className="min-w-0">
                       <p className="text-xs font-semibold text-slate-800 truncate">
-                        {item.anuncianteNome}
+                        {item.anuncianteEmpresa || item.anuncianteNome}
                       </p>
                       <p className="text-[11px] text-slate-500 truncate">
-                        {item.anunciantePerfil === 'visitante' ? 'Visitante' : 'Gestor'} ·{' '}
-                        {formatDateBR(item.criadoEm)}
+                        {item.anuncianteEmpresa ? `${item.anuncianteNome} · ` : ''}
+                        {item.anunciantePerfil === 'anunciante'
+                          ? 'Anunciante'
+                          : item.anunciantePerfil === 'visitante'
+                            ? 'Visitante'
+                            : 'Gestor'}{' '}
+                        · {formatDateBR(item.criadoEm)}
                       </p>
                     </div>
 
@@ -1108,25 +1669,56 @@ export const ClassificadosView: React.FC<ClassificadosViewProps> = ({
               {/* Price & Specs */}
               <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
                 <div className="rounded-xl border border-slate-200 bg-slate-50/70 p-3">
-                  <span className="text-[11px] font-medium text-slate-500 block">Valor Pedido</span>
+                  <span className="text-[11px] font-medium text-slate-500 block">
+                    {detailItem.categoria === 'servico' ? 'Valor / Orçamento' : 'Valor Pedido'}
+                  </span>
                   <span className="font-mono text-base font-bold text-slate-900 tabular-nums">
                     {detailItem.preco > 0 ? formatCurrency(detailItem.preco) : 'Sob consulta'}
                   </span>
                 </div>
-                <div className="rounded-xl border border-slate-200 bg-slate-50/70 p-3">
-                  <span className="text-[11px] font-medium text-slate-500 block">Área do Terreno</span>
-                  <span className="font-mono text-base font-bold text-slate-900 tabular-nums">
-                    {formatNumber(detailItem.areaTerrenoM2, 0)} m²
-                  </span>
-                </div>
-                <div className="rounded-xl border border-slate-200 bg-slate-50/70 p-3">
-                  <span className="text-[11px] font-medium text-slate-500 block">Área Construída</span>
-                  <span className="font-mono text-base font-bold text-slate-900 tabular-nums">
-                    {detailItem.areaConstruidaM2
-                      ? `${formatNumber(detailItem.areaConstruidaM2, 0)} m²`
-                      : '—'}
-                  </span>
-                </div>
+                {detailItem.categoria === 'servico' ? (
+                  <>
+                    <div className="rounded-xl border border-slate-200 bg-slate-50/70 p-3">
+                      <span className="text-[11px] font-medium text-slate-500 block">Especialidade</span>
+                      <span className="text-sm font-bold text-violet-800">
+                        {detailItem.servicoEspecialidade || 'Serviços de obra'}
+                      </span>
+                    </div>
+                    <div className="rounded-xl border border-slate-200 bg-slate-50/70 p-3">
+                      <span className="text-[11px] font-medium text-slate-500 block">Portfólio / Link</span>
+                      {sanitizePortfolioUrl(detailItem.portfolioUrl) ? (
+                        <a
+                          href={sanitizePortfolioUrl(detailItem.portfolioUrl)!}
+                          target="_blank"
+                          rel="noopener noreferrer"
+                          className="inline-flex items-center gap-1 text-xs font-bold text-blue-700 hover:underline break-all"
+                        >
+                          Abrir portfólio
+                          <ExternalLink className="h-3 w-3 shrink-0" />
+                        </a>
+                      ) : (
+                        <span className="text-sm text-slate-400">—</span>
+                      )}
+                    </div>
+                  </>
+                ) : (
+                  <>
+                    <div className="rounded-xl border border-slate-200 bg-slate-50/70 p-3">
+                      <span className="text-[11px] font-medium text-slate-500 block">Área do Terreno</span>
+                      <span className="font-mono text-base font-bold text-slate-900 tabular-nums">
+                        {formatNumber(detailItem.areaTerrenoM2, 0)} m²
+                      </span>
+                    </div>
+                    <div className="rounded-xl border border-slate-200 bg-slate-50/70 p-3">
+                      <span className="text-[11px] font-medium text-slate-500 block">Área Construída</span>
+                      <span className="font-mono text-base font-bold text-slate-900 tabular-nums">
+                        {detailItem.areaConstruidaM2
+                          ? `${formatNumber(detailItem.areaConstruidaM2, 0)} m²`
+                          : '—'}
+                      </span>
+                    </div>
+                  </>
+                )}
                 <div className="rounded-xl border border-slate-200 bg-slate-50/70 p-3">
                   <span className="text-[11px] font-medium text-slate-500 block">Situação</span>
                   <span className="text-sm font-bold text-slate-900">
@@ -1140,10 +1732,23 @@ export const ClassificadosView: React.FC<ClassificadosViewProps> = ({
                 <div className="flex flex-wrap items-center gap-3 text-xs text-slate-600">
                   <span className="inline-flex items-center gap-1 font-medium text-slate-800">
                     <MapPin className="h-3.5 w-3.5 text-blue-700" />
-                    {[detailItem.endereco, detailItem.bairro, detailItem.cidade]
+                    {[
+                      detailItem.endereco,
+                      detailItem.bairro,
+                      detailItem.cidade && detailItem.estado
+                        ? `${detailItem.cidade}/${detailItem.estado}`
+                        : detailItem.cidade || detailItem.estado,
+                      detailItem.regiao || inferRegiaoFromUF(detailItem.estado),
+                    ]
                       .filter(Boolean)
                       .join(', ') || 'Endereço sob consulta'}
                   </span>
+                  {typeof distanceById.get(detailItem.id) === 'number' && (
+                    <span className="inline-flex items-center gap-1 font-mono text-emerald-700 font-semibold">
+                      <Navigation className="h-3 w-3" />
+                      {distanceById.get(detailItem.id)!.toFixed(1)} km de você
+                    </span>
+                  )}
                   {detailItem.situacaoDocumental && (
                     <span>· Doc: {detailItem.situacaoDocumental}</span>
                   )}
@@ -1169,7 +1774,9 @@ export const ClassificadosView: React.FC<ClassificadosViewProps> = ({
 
                 <div className="rounded-xl border border-slate-200 bg-white p-4">
                   <h4 className="text-xs font-bold uppercase tracking-wider text-slate-500 mb-1.5">
-                    Descrição do Imóvel / Terreno
+                    {detailItem.categoria === 'servico'
+                      ? 'Descrição dos Serviços & Portfólio'
+                      : 'Descrição do Imóvel / Terreno'}
                   </h4>
                   <p className="whitespace-pre-line text-sm text-slate-700 leading-relaxed">
                     {detailItem.descricao || 'Sem descrição complementar informada.'}
@@ -1181,9 +1788,19 @@ export const ClassificadosView: React.FC<ClassificadosViewProps> = ({
               <div className="rounded-xl border border-slate-200 bg-slate-50 p-4 flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
                 <div className="space-y-0.5 text-xs">
                   <span className="text-[11px] font-semibold uppercase tracking-wider text-slate-500">
-                    Anunciante ({detailItem.anunciantePerfil === 'visitante' ? 'Visitante' : 'Gestor'})
+                    Anunciante (
+                    {detailItem.anunciantePerfil === 'anunciante'
+                      ? 'Anunciante Classificados'
+                      : detailItem.anunciantePerfil === 'visitante'
+                        ? 'Visitante'
+                        : 'Gestor'}
+                    )
                   </span>
-                  <p className="text-sm font-bold text-slate-900">{detailItem.anuncianteNome}</p>
+                  <p className="text-sm font-bold text-slate-900">
+                    {detailItem.anuncianteEmpresa
+                      ? `${detailItem.anuncianteEmpresa} — ${detailItem.anuncianteNome}`
+                      : detailItem.anuncianteNome}
+                  </p>
                   <div className="flex flex-wrap items-center gap-3 text-slate-600">
                     {detailItem.anuncianteTelefone && (
                       <span className="inline-flex items-center gap-1 font-mono">
@@ -1225,7 +1842,7 @@ export const ClassificadosView: React.FC<ClassificadosViewProps> = ({
                   {editingItem ? 'Editar Anúncio nos Classificados' : 'Publicar nos Classificados'}
                 </h2>
                 <p className="text-xs text-slate-500">
-                  Anuncie Terrenos, Casas para Reforma ou Casas em Construção com contato direto.
+                  Anuncie Terrenos, Reformas, Construções ou Serviços com portfólio e contato direto.
                 </p>
               </div>
               <button
@@ -1241,31 +1858,31 @@ export const ClassificadosView: React.FC<ClassificadosViewProps> = ({
               {/* Category Selector */}
               <div className="space-y-2">
                 <label className="block text-xs font-semibold text-slate-700">
-                  Tipo de Imóvel *
+                  Categoria do Anúncio *
                 </label>
-                <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
-                  {(['terreno', 'casa_reforma', 'casa_construcao'] as ClassificadoCategoria[]).map(
-                    (cat) => {
-                      const meta = CATEGORIA_META[cat];
-                      const Icon = meta.icon;
-                      const active = form.categoria === cat;
-                      return (
-                        <button
-                          key={cat}
-                          type="button"
-                          onClick={() => setForm((f) => ({ ...f, categoria: cat }))}
-                          className={`flex items-center gap-2 rounded-xl border px-3 py-2.5 text-left text-xs font-semibold transition-colors ${
-                            active
-                              ? 'border-blue-700 bg-blue-50 text-blue-900 ring-1 ring-blue-700'
-                              : 'border-slate-200 bg-slate-50 text-slate-700 hover:bg-white'
-                          }`}
-                        >
-                          <Icon className={`h-4 w-4 shrink-0 ${active ? 'text-blue-700' : 'text-slate-500'}`} />
-                          <span>{meta.label}</span>
-                        </button>
-                      );
-                    }
-                  )}
+                <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
+                  {(
+                    ['terreno', 'casa_reforma', 'casa_construcao', 'servico'] as ClassificadoCategoria[]
+                  ).map((cat) => {
+                    const meta = CATEGORIA_META[cat];
+                    const Icon = meta.icon;
+                    const active = form.categoria === cat;
+                    return (
+                      <button
+                        key={cat}
+                        type="button"
+                        onClick={() => setForm((f) => ({ ...f, categoria: cat }))}
+                        className={`flex items-center gap-2 rounded-xl border px-3 py-2.5 text-left text-xs font-semibold transition-colors ${
+                          active
+                            ? 'border-blue-700 bg-blue-50 text-blue-900 ring-1 ring-blue-700'
+                            : 'border-slate-200 bg-slate-50 text-slate-700 hover:bg-white'
+                        }`}
+                      >
+                        <Icon className={`h-4 w-4 shrink-0 ${active ? 'text-blue-700' : 'text-slate-500'}`} />
+                        <span>{meta.shortLabel}</span>
+                      </button>
+                    );
+                  })}
                 </div>
               </div>
 
@@ -1285,7 +1902,9 @@ export const ClassificadosView: React.FC<ClassificadosViewProps> = ({
                         ? 'Ex: Terreno plano 12x30m em condomínio fechado'
                         : form.categoria === 'casa_reforma'
                           ? 'Ex: Casa térrea estruturada ideal para retrofit'
-                          : 'Ex: Sobrado em alvenaria estrutural — fase de acabamento'
+                          : form.categoria === 'servico'
+                            ? 'Ex: Execução de elétrica predial, hidráulica e acabamento fino'
+                            : 'Ex: Sobrado em alvenaria estrutural — fase de acabamento'
                     }
                     className="w-full rounded-lg border border-slate-200 px-3 py-2 text-sm focus:border-blue-600 focus:outline-none"
                   />
@@ -1293,53 +1912,97 @@ export const ClassificadosView: React.FC<ClassificadosViewProps> = ({
 
                 <div>
                   <label className="mb-1 block text-xs font-semibold text-slate-700">
-                    Descrição / Diferenciais *
+                    {form.categoria === 'servico'
+                      ? 'Descrição dos Serviços / Diferenciais *'
+                      : 'Descrição / Diferenciais *'}
                   </label>
                   <textarea
                     required
                     rows={3}
                     value={form.descricao}
                     onChange={(e) => setForm((f) => ({ ...f, descricao: e.target.value }))}
-                    placeholder="Detalhe topografia, padrão construtivo, pontos de interesse, estado da reforma ou etapa da obra..."
+                    placeholder={
+                      form.categoria === 'servico'
+                        ? 'Descreva sua experiência, regiões atendidas, garantias e obras já executadas...'
+                        : 'Detalhe topografia, padrão construtivo, pontos de interesse, estado da reforma ou etapa da obra...'
+                    }
                     className="w-full rounded-lg border border-slate-200 px-3 py-2 text-sm focus:border-blue-600 focus:outline-none"
                   />
                 </div>
               </div>
 
+              {/* Service-specific Fields */}
+              {form.categoria === 'servico' && (
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 rounded-xl border border-violet-200 bg-violet-50/50 p-3.5">
+                  <div>
+                    <label className="mb-1 block text-xs font-semibold text-violet-950">
+                      Especialidade do Serviço *
+                    </label>
+                    <input
+                      type="text"
+                      required
+                      value={form.servicoEspecialidade}
+                      onChange={(e) =>
+                        setForm((f) => ({ ...f, servicoEspecialidade: e.target.value }))
+                      }
+                      placeholder="Ex: Engenheiro Civil, Pintura, Elétrica, Terraplanagem..."
+                      className="w-full rounded-lg border border-violet-200 bg-white px-3 py-2 text-sm focus:border-violet-600 focus:outline-none"
+                    />
+                  </div>
+                  <div>
+                    <label className="mb-1 block text-xs font-semibold text-violet-950">
+                      Link do Portfólio / Site / Instagram
+                    </label>
+                    <input
+                      type="text"
+                      value={form.portfolioUrl}
+                      onChange={(e) => setForm((f) => ({ ...f, portfolioUrl: e.target.value }))}
+                      placeholder="https://instagram.com/suaempresa"
+                      className="w-full rounded-lg border border-violet-200 bg-white px-3 py-2 text-sm focus:border-violet-600 focus:outline-none"
+                    />
+                  </div>
+                </div>
+              )}
+
               {/* Numeric Values */}
               <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
                 <div>
                   <label className="mb-1 block text-xs font-semibold text-slate-700">
-                    Valor Pedido (R$) *
+                    {form.categoria === 'servico'
+                      ? 'Valor Base (R$, 0 = Sob consulta)'
+                      : 'Valor Pedido (R$) *'}
                   </label>
                   <input
                     type="number"
                     min="0"
                     step="0.01"
-                    required
+                    required={form.categoria !== 'servico'}
                     value={form.preco}
                     onChange={(e) => setForm((f) => ({ ...f, preco: e.target.value }))}
-                    placeholder="450000"
-                    className="w-full rounded-lg border border-slate-200 px-3 py-2 text-sm font-mono focus:border-blue-600 focus:outline-none"
-                  />
-                </div>
-                <div>
-                  <label className="mb-1 block text-xs font-semibold text-slate-700">
-                    Área do Terreno (m²) *
-                  </label>
-                  <input
-                    type="number"
-                    min="1"
-                    step="0.01"
-                    required
-                    value={form.areaTerrenoM2}
-                    onChange={(e) => setForm((f) => ({ ...f, areaTerrenoM2: e.target.value }))}
-                    placeholder="360"
+                    placeholder={form.categoria === 'servico' ? '0' : '450000'}
                     className="w-full rounded-lg border border-slate-200 px-3 py-2 text-sm font-mono focus:border-blue-600 focus:outline-none"
                   />
                 </div>
 
-                {form.categoria !== 'terreno' ? (
+                {form.categoria !== 'servico' && (
+                  <div>
+                    <label className="mb-1 block text-xs font-semibold text-slate-700">
+                      Área do Terreno (m²) *
+                    </label>
+                    <input
+                      type="number"
+                      min="1"
+                      step="0.01"
+                      required
+                      value={form.areaTerrenoM2}
+                      onChange={(e) => setForm((f) => ({ ...f, areaTerrenoM2: e.target.value }))}
+                      placeholder="360"
+                      className="w-full rounded-lg border border-slate-200 px-3 py-2 text-sm font-mono focus:border-blue-600 focus:outline-none"
+                    />
+                  </div>
+                )}
+
+                {form.categoria !== 'terreno' && form.categoria !== 'servico' ? (
                   <div>
                     <label className="mb-1 block text-xs font-semibold text-slate-700">
                       Área Construída (m²)
@@ -1370,14 +2033,14 @@ export const ClassificadosView: React.FC<ClassificadosViewProps> = ({
                     >
                       <option value="disponivel">Disponível</option>
                       <option value="reservado">Reservado</option>
-                      <option value="vendido">Vendido</option>
+                      <option value="vendido">Vendido / Encerrado</option>
                       <option value="pausado">Pausado</option>
                     </select>
                   </div>
                 )}
               </div>
 
-              {form.categoria !== 'terreno' && (
+              {form.categoria !== 'terreno' && form.categoria !== 'servico' && (
                 <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
                   <div>
                     <label className="mb-1 block text-xs font-semibold text-slate-700">
@@ -1460,78 +2123,187 @@ export const ClassificadosView: React.FC<ClassificadosViewProps> = ({
                 </div>
               )}
 
-              {/* Location & Documentation */}
-              <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
-                <div>
-                  <label className="mb-1 block text-xs font-semibold text-slate-700">
-                    Cidade *
-                  </label>
-                  <input
-                    type="text"
-                    required
-                    value={form.cidade}
-                    onChange={(e) => setForm((f) => ({ ...f, cidade: e.target.value }))}
-                    placeholder="Ex: Campinas / SP"
-                    className="w-full rounded-lg border border-slate-200 px-3 py-2 text-sm focus:border-blue-600 focus:outline-none"
-                  />
+              {/* Location, Region & GPS */}
+              <div className="space-y-3 rounded-xl border border-slate-200 bg-slate-50/50 p-3.5">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <span className="text-xs font-bold text-slate-800">
+                    Localização &amp; Proximidade (GPS)
+                  </span>
+                  <div className="flex items-center gap-2">
+                    <button
+                      type="button"
+                      disabled={geoBusy}
+                      onClick={() =>
+                        requestUserLocation((coords) => {
+                          setForm((f) => ({
+                            ...f,
+                            latitude: coords.lat,
+                            longitude: coords.lng,
+                          }));
+                        })
+                      }
+                      className="inline-flex items-center gap-1.5 rounded-lg border border-blue-200 bg-white px-2.5 py-1.5 text-[11px] font-semibold text-blue-700 hover:bg-blue-50 disabled:opacity-60"
+                    >
+                      {geoBusy ? (
+                        <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                      ) : (
+                        <LocateFixed className="h-3.5 w-3.5" />
+                      )}
+                      Usar minha localização (GPS)
+                    </button>
+                    {typeof form.latitude === 'number' && typeof form.longitude === 'number' && (
+                      <button
+                        type="button"
+                        onClick={() =>
+                          setForm((f) => ({ ...f, latitude: undefined, longitude: undefined }))
+                        }
+                        className="text-[11px] font-medium text-slate-500 hover:text-red-600"
+                      >
+                        Limpar GPS
+                      </button>
+                    )}
+                  </div>
                 </div>
-                <div>
-                  <label className="mb-1 block text-xs font-semibold text-slate-700">
-                    Bairro / Condomínio *
-                  </label>
-                  <input
-                    type="text"
-                    required
-                    value={form.bairro}
-                    onChange={(e) => setForm((f) => ({ ...f, bairro: e.target.value }))}
-                    placeholder="Ex: Alphaville"
-                    className="w-full rounded-lg border border-slate-200 px-3 py-2 text-sm focus:border-blue-600 focus:outline-none"
-                  />
+
+                {typeof form.latitude === 'number' && typeof form.longitude === 'number' && (
+                  <p className="inline-flex items-center gap-1.5 rounded-md border border-emerald-200 bg-emerald-50 px-2.5 py-1 font-mono text-[11px] text-emerald-800">
+                    <Navigation className="h-3 w-3" />
+                    Coordenadas salvas: {form.latitude.toFixed(4)}, {form.longitude.toFixed(4)}
+                  </p>
+                )}
+
+                <div className="grid grid-cols-1 sm:grid-cols-4 gap-3">
+                  <div className="sm:col-span-2">
+                    <label className="mb-1 block text-xs font-semibold text-slate-700">
+                      Cidade *
+                    </label>
+                    <input
+                      type="text"
+                      required
+                      value={form.cidade}
+                      onChange={(e) => setForm((f) => ({ ...f, cidade: e.target.value }))}
+                      placeholder="Ex: Campinas"
+                      className="w-full rounded-lg border border-slate-200 bg-white px-3 py-2 text-sm focus:border-blue-600 focus:outline-none"
+                    />
+                  </div>
+                  <div>
+                    <label className="mb-1 block text-xs font-semibold text-slate-700">
+                      Estado (UF)
+                    </label>
+                    <select
+                      value={form.estado}
+                      onChange={(e) => {
+                        const uf = e.target.value;
+                        const inferred = inferRegiaoFromUF(uf);
+                        setForm((f) => ({
+                          ...f,
+                          estado: uf,
+                          regiao: inferred || f.regiao,
+                        }));
+                      }}
+                      className="w-full rounded-lg border border-slate-200 bg-white px-3 py-2 text-sm focus:border-blue-600 focus:outline-none"
+                    >
+                      <option value="">UF</option>
+                      {ESTADOS_BR.map((uf) => (
+                        <option key={uf} value={uf}>
+                          {uf}
+                        </option>
+                      ))}
+                    </select>
+                  </div>
+                  <div>
+                    <label className="mb-1 block text-xs font-semibold text-slate-700">
+                      Região
+                    </label>
+                    <select
+                      value={form.regiao}
+                      onChange={(e) =>
+                        setForm((f) => ({
+                          ...f,
+                          regiao: e.target.value as '' | ClassificadoRegiao,
+                        }))
+                      }
+                      className="w-full rounded-lg border border-slate-200 bg-white px-3 py-2 text-sm focus:border-blue-600 focus:outline-none"
+                    >
+                      <option value="">Auto</option>
+                      {REGIOES.map((reg) => (
+                        <option key={reg} value={reg}>
+                          {reg}
+                        </option>
+                      ))}
+                    </select>
+                  </div>
                 </div>
-                <div>
-                  <label className="mb-1 block text-xs font-semibold text-slate-700">
-                    Documentação
-                  </label>
-                  <input
-                    type="text"
-                    value={form.situacaoDocumental}
-                    onChange={(e) =>
-                      setForm((f) => ({ ...f, situacaoDocumental: e.target.value }))
-                    }
-                    placeholder="Escritura / Matrícula"
-                    className="w-full rounded-lg border border-slate-200 px-3 py-2 text-sm focus:border-blue-600 focus:outline-none"
-                  />
+
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                  <div>
+                    <label className="mb-1 block text-xs font-semibold text-slate-700">
+                      Bairro / Área de Atendimento *
+                    </label>
+                    <input
+                      type="text"
+                      required
+                      value={form.bairro}
+                      onChange={(e) => setForm((f) => ({ ...f, bairro: e.target.value }))}
+                      placeholder={
+                        form.categoria === 'servico' ? 'Ex: Toda a região' : 'Ex: Alphaville'
+                      }
+                      className="w-full rounded-lg border border-slate-200 bg-white px-3 py-2 text-sm focus:border-blue-600 focus:outline-none"
+                    />
+                  </div>
+                  {form.categoria !== 'servico' && (
+                    <div>
+                      <label className="mb-1 block text-xs font-semibold text-slate-700">
+                        Documentação
+                      </label>
+                      <input
+                        type="text"
+                        value={form.situacaoDocumental}
+                        onChange={(e) =>
+                          setForm((f) => ({ ...f, situacaoDocumental: e.target.value }))
+                        }
+                        placeholder="Escritura / Matrícula"
+                        className="w-full rounded-lg border border-slate-200 bg-white px-3 py-2 text-sm focus:border-blue-600 focus:outline-none"
+                      />
+                    </div>
+                  )}
                 </div>
               </div>
 
-              <div className="flex flex-wrap items-center gap-4">
-                <label className="inline-flex items-center gap-2 text-xs font-medium text-slate-700 cursor-pointer">
-                  <input
-                    type="checkbox"
-                    checked={form.aceitaPermuta}
-                    onChange={(e) => setForm((f) => ({ ...f, aceitaPermuta: e.target.checked }))}
-                    className="h-4 w-4 rounded border-slate-300 text-blue-700"
-                  />
-                  Aceita permuta
-                </label>
-                <label className="inline-flex items-center gap-2 text-xs font-medium text-slate-700 cursor-pointer">
-                  <input
-                    type="checkbox"
-                    checked={form.aceitaFinanciamento}
-                    onChange={(e) =>
-                      setForm((f) => ({ ...f, aceitaFinanciamento: e.target.checked }))
-                    }
-                    className="h-4 w-4 rounded border-slate-300 text-blue-700"
-                  />
-                  Aceita financiamento
-                </label>
-              </div>
+              {form.categoria !== 'servico' && (
+                <div className="flex flex-wrap items-center gap-4">
+                  <label className="inline-flex items-center gap-2 text-xs font-medium text-slate-700 cursor-pointer">
+                    <input
+                      type="checkbox"
+                      checked={form.aceitaPermuta}
+                      onChange={(e) =>
+                        setForm((f) => ({ ...f, aceitaPermuta: e.target.checked }))
+                      }
+                      className="h-4 w-4 rounded border-slate-300 text-blue-700"
+                    />
+                    Aceita permuta
+                  </label>
+                  <label className="inline-flex items-center gap-2 text-xs font-medium text-slate-700 cursor-pointer">
+                    <input
+                      type="checkbox"
+                      checked={form.aceitaFinanciamento}
+                      onChange={(e) =>
+                        setForm((f) => ({ ...f, aceitaFinanciamento: e.target.checked }))
+                      }
+                      className="h-4 w-4 rounded border-slate-300 text-blue-700"
+                    />
+                    Aceita financiamento
+                  </label>
+                </div>
+              )}
 
               {/* Photos */}
               <div className="space-y-2">
                 <div className="flex items-center justify-between">
                   <label className="text-xs font-semibold text-slate-700">
-                    Fotos do Imóvel / Terreno (até 6 imagens · Google Drive da Obra)
+                    {form.categoria === 'servico'
+                      ? 'Fotos de Serviços / Portfólio (até 6 · Seu Google Drive dos Classificados)'
+                      : 'Fotos do Imóvel / Terreno (até 6 · Seu Google Drive dos Classificados)'}
                   </label>
                   <span className="font-mono text-[11px] text-slate-500">
                     {form.fotosUrls.length}/6
@@ -1582,7 +2354,7 @@ export const ClassificadosView: React.FC<ClassificadosViewProps> = ({
               </div>
 
               {/* Advertiser Contact */}
-              <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 border-t border-slate-100 pt-4">
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 border-t border-slate-100 pt-4">
                 <div>
                   <label className="mb-1 block text-xs font-semibold text-slate-700">
                     Nome do Anunciante *
@@ -1592,7 +2364,21 @@ export const ClassificadosView: React.FC<ClassificadosViewProps> = ({
                     required
                     value={form.anuncianteNome}
                     onChange={(e) => setForm((f) => ({ ...f, anuncianteNome: e.target.value }))}
-                    placeholder="Seu nome ou imobiliária"
+                    placeholder="Seu nome completo"
+                    className="w-full rounded-lg border border-slate-200 px-3 py-2 text-sm focus:border-blue-600 focus:outline-none"
+                  />
+                </div>
+                <div>
+                  <label className="mb-1 block text-xs font-semibold text-slate-700">
+                    Empresa / Razão Social (opcional)
+                  </label>
+                  <input
+                    type="text"
+                    value={form.anuncianteEmpresa}
+                    onChange={(e) =>
+                      setForm((f) => ({ ...f, anuncianteEmpresa: e.target.value }))
+                    }
+                    placeholder="Nome da empresa ou escritório"
                     className="w-full rounded-lg border border-slate-200 px-3 py-2 text-sm focus:border-blue-600 focus:outline-none"
                   />
                 </div>
@@ -1648,7 +2434,7 @@ export const ClassificadosView: React.FC<ClassificadosViewProps> = ({
 
       <DriveAuthPromptModal
         isOpen={driveUpload.authPromptOpen}
-        projectName={project.nome}
+        projectName="Catálogo Classificados"
         expectedAccountEmail={driveUpload.expectedAccountEmail}
         pendingFileCount={driveUpload.pendingFileCount}
         errorMsg={driveUpload.uploadError}

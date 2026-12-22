@@ -1,5 +1,6 @@
 import React, { useState } from 'react';
 import {
+  ArrowLeft,
   ArrowRight,
   Briefcase,
   Bug,
@@ -18,6 +19,7 @@ import {
   Ruler,
   ShieldCheck,
   Sun,
+  Tag,
   User,
 } from 'lucide-react';
 import { AppLanguage, AuthAccount, DeviceType, ObraProject, ThemeMode, UserRole } from '../types';
@@ -218,6 +220,17 @@ interface LoginViewProps {
     password: string,
     extra?: { telefone?: string; cpf?: string }
   ) => Promise<{ ok: boolean; needsEmailConfirm?: boolean; error?: string }>;
+  onLoginAnunciante?: (
+    identifier: string,
+    password: string
+  ) => Promise<{ ok: boolean; error?: string }>;
+  onRegisterAnunciante?: (input: {
+    nome: string;
+    empresa?: string;
+    email: string;
+    telefone: string;
+    password: string;
+  }) => Promise<{ ok: boolean; error?: string }>;
   onOpenBugReport?: () => void;
 }
 
@@ -231,6 +244,8 @@ export const LoginView: React.FC<LoginViewProps> = ({
   onChangeLanguage,
   onLogin,
   onRegister,
+  onLoginAnunciante,
+  onRegisterAnunciante,
   onOpenBugReport,
 }) => {
   const copy = UI_COPY[language];
@@ -238,9 +253,11 @@ export const LoginView: React.FC<LoginViewProps> = ({
   const roleLabels = ROLE_LABELS_I18N[language];
   const selectorCopy = ROLE_SELECTOR_COPY[language];
 
+  const [portalMode, setPortalMode] = useState<'obra' | 'anunciante'>('obra');
   const [selectedRole, setSelectedRole] = useState<UserRole>('gestor');
   const [mode, setMode] = useState<'login' | 'register'>('login');
   const [fullName, setFullName] = useState('');
+  const [empresa, setEmpresa] = useState('');
   const [identifier, setIdentifier] = useState('');
   const [telefone, setTelefone] = useState('');
   const [cpf, setCpf] = useState('');
@@ -264,6 +281,32 @@ export const LoginView: React.FC<LoginViewProps> = ({
     e.preventDefault();
     setErrorMsg('');
     setSuccessMsg('');
+
+    if (portalMode === 'anunciante') {
+      setLoading(true);
+      try {
+        if (mode === 'register' && onRegisterAnunciante) {
+          const res = await onRegisterAnunciante({
+            nome: fullName,
+            empresa,
+            email: identifier,
+            telefone,
+            password,
+          });
+          if (!res.ok) {
+            setErrorMsg(res.error || 'Não foi possível criar a conta de anunciante.');
+          }
+        } else if (onLoginAnunciante) {
+          const res = await onLoginAnunciante(identifier, password);
+          if (!res.ok) {
+            setErrorMsg(res.error || 'Falha ao entrar no Portal do Anunciante.');
+          }
+        }
+      } finally {
+        setLoading(false);
+      }
+      return;
+    }
 
     if (mode === 'register' && onRegister && selectedRole === 'gestor') {
       const phoneDigits = telefone.replace(/\D/g, '');
@@ -489,248 +532,481 @@ export const LoginView: React.FC<LoginViewProps> = ({
             </div>
           )}
 
-          <div className="space-y-1.5">
-            <h1 className="font-display text-2xl sm:text-[28px] font-bold tracking-tight text-slate-900 text-balance">
-              {mode === 'register' ? 'Criar Conta de Gestor' : copy.loginTitle}
-            </h1>
-            <p className="text-sm text-slate-500 leading-relaxed">
-              {mode === 'register'
-                ? 'Cadastro exclusivo do Gestor com e-mail, celular, CPF e senha'
-                : copy.loginSubtitle}
-            </p>
-          </div>
-
-          {/* 4-Profile Portal Selector Buttons */}
-          <div className="mt-6 space-y-2.5">
-            <span className="block text-xs font-semibold text-slate-700">
-              {selectorCopy.selectorLabel}
-            </span>
-            <div className="grid grid-cols-1 min-[300px]:grid-cols-2 sm:grid-cols-4 gap-2">
-              {roleChoices.map((choice) => {
-                const Icon = choice.icon;
-                const active = selectedRole === choice.id;
-                return (
-                  <button
-                    key={choice.id}
-                    type="button"
-                    onClick={() => handleSelectRole(choice.id)}
-                    aria-pressed={active}
-                    className={`flex min-h-[44px] flex-col items-center justify-center gap-1 rounded-xl border px-2 py-2.5 text-center transition-colors ${
-                      active
-                        ? 'border-blue-700 bg-blue-50 text-blue-800 ring-1 ring-blue-700'
-                        : 'border-slate-200 bg-slate-50/70 text-slate-600 hover:bg-white hover:text-slate-900'
-                    }`}
-                  >
-                    <Icon className={`h-4 w-4 shrink-0 ${active ? 'text-blue-700' : 'text-slate-500'}`} />
-                    <span className="text-xs font-semibold whitespace-nowrap">{choice.label}</span>
-                  </button>
-                );
-              })}
-            </div>
-            <p className="text-xs text-slate-500 leading-relaxed">
-              {selectorCopy.descriptions[selectedRole]}
-            </p>
-          </div>
-
-          <form onSubmit={handleSubmit} className="mt-5 space-y-4">
-            {mode === 'register' && selectedRole === 'gestor' && (
-              <div>
-                <label
-                  htmlFor="login-fullname"
-                  className="mb-1.5 block text-xs font-semibold text-slate-700"
-                >
-                  Nome Completo
-                </label>
-                <div className="relative">
-                  <User className="pointer-events-none absolute left-3.5 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-400" />
-                  <input
-                    id="login-fullname"
-                    type="text"
-                    required
-                    value={fullName}
-                    onChange={(e) => setFullName(e.target.value)}
-                    placeholder="Seu nome completo"
-                    className="w-full rounded-xl border border-slate-200 bg-slate-50/70 pl-10 pr-4 py-3 text-sm text-slate-900 placeholder:text-slate-400 transition-colors focus:bg-white focus:border-blue-700 focus:outline-none"
-                  />
-                </div>
-              </div>
-            )}
-
-            <div>
-              <label
-                htmlFor="login-user"
-                className="mb-1.5 block text-xs font-semibold text-slate-700"
-              >
-                {mode === 'register'
-                  ? 'E-mail'
-                  : selectedRole === 'gestor'
-                    ? heroCopy.gestorUserLabel
-                    : heroCopy.portalUserLabel}
-              </label>
-              <div className="relative">
-                <User className="pointer-events-none absolute left-3.5 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-400" />
-                <input
-                  id="login-user"
-                  type={mode === 'register' ? 'email' : 'text'}
-                  required
-                  autoComplete="username"
-                  value={identifier}
-                  onChange={(e) => {
-                    setIdentifier(e.target.value);
-                    if (errorMsg) setErrorMsg('');
-                  }}
-                  placeholder={
-                    mode === 'register'
-                      ? 'nome@empresa.com.br'
-                      : selectedRole === 'gestor'
-                        ? heroCopy.gestorUserPlaceholder
-                        : heroCopy.portalUserPlaceholder
-                  }
-                  className="w-full rounded-xl border border-slate-200 bg-slate-50/70 pl-10 pr-4 py-3 text-sm text-slate-900 placeholder:text-slate-400 transition-colors focus:bg-white focus:border-blue-700 focus:outline-none"
-                />
-              </div>
-            </div>
-
-            {mode === 'register' && selectedRole === 'gestor' && (
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                <div>
-                  <label
-                    htmlFor="login-phone"
-                    className="mb-1.5 block text-xs font-semibold text-slate-700"
-                  >
-                    Celular (WhatsApp)
-                  </label>
-                  <div className="relative">
-                    <Phone className="pointer-events-none absolute left-3.5 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-400" />
-                    <input
-                      id="login-phone"
-                      type="tel"
-                      required
-                      value={telefone}
-                      onChange={(e) => {
-                        setTelefone(formatPhoneBR(e.target.value));
-                        if (errorMsg) setErrorMsg('');
-                      }}
-                      placeholder="(11) 99999-9999"
-                      className="w-full rounded-xl border border-slate-200 bg-slate-50/70 pl-10 pr-3 py-3 text-sm tabular-nums text-slate-900 placeholder:text-slate-400 transition-colors focus:bg-white focus:border-blue-700 focus:outline-none"
-                    />
-                  </div>
-                </div>
-                <div>
-                  <label
-                    htmlFor="login-cpf"
-                    className="mb-1.5 block text-xs font-semibold text-slate-700"
-                  >
-                    CPF
-                  </label>
-                  <div className="relative">
-                    <IdCard className="pointer-events-none absolute left-3.5 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-400" />
-                    <input
-                      id="login-cpf"
-                      type="text"
-                      inputMode="numeric"
-                      required
-                      value={cpf}
-                      onChange={(e) => {
-                        setCpf(formatCpfBR(e.target.value));
-                        if (errorMsg) setErrorMsg('');
-                      }}
-                      placeholder="000.000.000-00"
-                      className="w-full rounded-xl border border-slate-200 bg-slate-50/70 pl-10 pr-3 py-3 text-sm tabular-nums text-slate-900 placeholder:text-slate-400 transition-colors focus:bg-white focus:border-blue-700 focus:outline-none"
-                    />
-                  </div>
-                </div>
-              </div>
-            )}
-
-            <div>
-              <label
-                htmlFor="login-pass"
-                className="mb-1.5 block text-xs font-semibold text-slate-700"
-              >
-                {copy.loginPassLabel}
-              </label>
-              <div className="relative">
-                <Lock className="pointer-events-none absolute left-3.5 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-400" />
-                <input
-                  id="login-pass"
-                  type={showPass ? 'text' : 'password'}
-                  required
-                  minLength={mode === 'register' ? 6 : undefined}
-                  autoComplete={mode === 'register' ? 'new-password' : 'current-password'}
-                  value={password}
-                  onChange={(e) => {
-                    setPassword(e.target.value);
-                    if (errorMsg) setErrorMsg('');
-                  }}
-                  placeholder="••••••••"
-                  className="w-full rounded-xl border border-slate-200 bg-slate-50/70 pl-10 pr-11 py-3 text-sm text-slate-900 placeholder:text-slate-400 transition-colors focus:bg-white focus:border-blue-700 focus:outline-none"
-                />
-                <button
-                  type="button"
-                  onClick={() => setShowPass((v) => !v)}
-                  className="absolute right-3 top-1/2 -translate-y-1/2 rounded-md p-1 text-slate-400 transition-colors hover:text-slate-700"
-                  aria-label="Mostrar ou ocultar senha"
-                >
-                  {showPass ? <EyeOff className="h-4 w-4" /> : <Eye className="h-4 w-4" />}
-                </button>
-              </div>
-            </div>
-
-            {errorMsg && (
-              <div className="rounded-xl border border-red-200 bg-red-50 px-4 py-3 text-xs font-medium text-red-700">
-                {errorMsg}
-              </div>
-            )}
-
-            {successMsg && (
-              <div className="rounded-xl border border-emerald-200 bg-emerald-50 px-4 py-3 text-xs font-medium text-emerald-800">
-                {successMsg}
-              </div>
-            )}
-
-            <button
-              type="submit"
-              disabled={loading}
-              className="inline-flex w-full items-center justify-center gap-2 rounded-xl bg-blue-700 px-5 py-3 text-sm font-semibold text-white transition-colors hover:bg-blue-800 disabled:opacity-60 whitespace-nowrap"
-            >
-              <span>
-                {loading
-                  ? 'Aguarde...'
-                  : mode === 'register'
-                    ? 'Criar Conta e Acessar'
-                    : `${selectorCopy.enterAsPrefix} ${roleLabels[selectedRole]}`}
-              </span>
-              <ArrowRight className="h-4 w-4" />
-            </button>
-
-            {onRegister && selectedRole === 'gestor' && (
-              <div className="text-center">
+          {portalMode === 'anunciante' ? (
+            <>
+              <div className="space-y-2">
                 <button
                   type="button"
                   onClick={() => {
-                    setMode((m) => (m === 'login' ? 'register' : 'login'));
+                    setPortalMode('obra');
+                    setMode('login');
                     setErrorMsg('');
                     setSuccessMsg('');
                   }}
-                  className="text-xs font-medium text-blue-700 hover:text-blue-800"
+                  className="inline-flex items-center gap-1.5 text-xs font-semibold text-slate-600 hover:text-slate-900"
                 >
-                  {mode === 'login'
-                    ? 'Primeiro acesso? Criar conta de Gestor'
-                    : 'Já possui conta? Entrar no portal'}
+                  <ArrowLeft className="h-3.5 w-3.5" />
+                  Voltar aos Portais da Obra
                 </button>
-              </div>
-            )}
-
-            {selectedRole !== 'gestor' && (
-              <div className="rounded-xl border border-slate-200 bg-slate-50/70 px-3.5 py-2.5 flex items-start gap-2">
-                <ShieldCheck className="h-4 w-4 text-blue-700 shrink-0 mt-0.5" />
-                <p className="text-[11px] leading-relaxed text-slate-600">
-                  {heroCopy.portalNotice}
+                <div className="inline-flex items-center gap-1.5 rounded-md border border-violet-200 bg-violet-50 px-2.5 py-1 text-[11px] font-bold uppercase tracking-wide text-violet-700">
+                  <Tag className="h-3 w-3" />
+                  Portal Separado · Classificados
+                </div>
+                <h1 className="font-display text-2xl sm:text-[26px] font-bold tracking-tight text-slate-900 text-balance">
+                  {mode === 'register'
+                    ? 'Criar Conta de Anunciante'
+                    : 'Portal do Anunciante'}
+                </h1>
+                <p className="text-sm text-slate-500 leading-relaxed">
+                  Acesse exclusivamente os <strong>Classificados</strong> e a{' '}
+                  <strong>Prévia de Demonstração do App</strong>. Sem vínculo ou acesso às obras de gestores.
                 </p>
               </div>
-            )}
-          </form>
+
+              <div className="mt-5 grid grid-cols-2 gap-1 rounded-xl border border-slate-200 bg-slate-50 p-1">
+                <button
+                  type="button"
+                  onClick={() => {
+                    setMode('login');
+                    setErrorMsg('');
+                    setSuccessMsg('');
+                  }}
+                  className={`rounded-lg py-2 text-xs font-semibold transition-colors ${
+                    mode === 'login'
+                      ? 'bg-white text-slate-900 shadow-xs'
+                      : 'text-slate-600 hover:text-slate-900'
+                  }`}
+                >
+                  Já tenho conta
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setMode('register');
+                    setErrorMsg('');
+                    setSuccessMsg('');
+                  }}
+                  className={`rounded-lg py-2 text-xs font-semibold transition-colors ${
+                    mode === 'register'
+                      ? 'bg-white text-slate-900 shadow-xs'
+                      : 'text-slate-600 hover:text-slate-900'
+                  }`}
+                >
+                  Criar conta
+                </button>
+              </div>
+
+              <form onSubmit={handleSubmit} className="mt-5 space-y-4">
+                {mode === 'register' && (
+                  <>
+                    <div>
+                      <label
+                        htmlFor="anunc-nome"
+                        className="mb-1.5 block text-xs font-semibold text-slate-700"
+                      >
+                        Nome Completo *
+                      </label>
+                      <input
+                        id="anunc-nome"
+                        type="text"
+                        required
+                        value={fullName}
+                        onChange={(e) => setFullName(e.target.value)}
+                        placeholder="Seu nome completo"
+                        className="w-full rounded-xl border border-slate-200 bg-slate-50/70 px-4 py-3 text-sm text-slate-900 placeholder:text-slate-400 focus:bg-white focus:border-violet-700 focus:outline-none"
+                      />
+                    </div>
+                    <div>
+                      <label
+                        htmlFor="anunc-empresa"
+                        className="mb-1.5 block text-xs font-semibold text-slate-700"
+                      >
+                        Empresa / Imobiliária / Razão Social (opcional)
+                      </label>
+                      <input
+                        id="anunc-empresa"
+                        type="text"
+                        value={empresa}
+                        onChange={(e) => setEmpresa(e.target.value)}
+                        placeholder="Ex: Construtora / Corretor / Prestador"
+                        className="w-full rounded-xl border border-slate-200 bg-slate-50/70 px-4 py-3 text-sm text-slate-900 placeholder:text-slate-400 focus:bg-white focus:border-violet-700 focus:outline-none"
+                      />
+                    </div>
+                  </>
+                )}
+
+                <div>
+                  <label
+                    htmlFor="anunc-email"
+                    className="mb-1.5 block text-xs font-semibold text-slate-700"
+                  >
+                    {mode === 'register' ? 'E-mail *' : 'E-mail ou Celular *'}
+                  </label>
+                  <input
+                    id="anunc-email"
+                    type={mode === 'register' ? 'email' : 'text'}
+                    required
+                    value={identifier}
+                    onChange={(e) => {
+                      setIdentifier(e.target.value);
+                      if (errorMsg) setErrorMsg('');
+                    }}
+                    placeholder={
+                      mode === 'register' ? 'contato@empresa.com.br' : 'E-mail ou WhatsApp cadastrado'
+                    }
+                    className="w-full rounded-xl border border-slate-200 bg-slate-50/70 px-4 py-3 text-sm text-slate-900 placeholder:text-slate-400 focus:bg-white focus:border-violet-700 focus:outline-none"
+                  />
+                </div>
+
+                {mode === 'register' && (
+                  <div>
+                    <label
+                      htmlFor="anunc-phone"
+                      className="mb-1.5 block text-xs font-semibold text-slate-700"
+                    >
+                      WhatsApp / Celular *
+                    </label>
+                    <input
+                      id="anunc-phone"
+                      type="tel"
+                      required
+                      value={telefone}
+                      onChange={(e) => setTelefone(formatPhoneBR(e.target.value))}
+                      placeholder="(11) 99999-9999"
+                      className="w-full rounded-xl border border-slate-200 bg-slate-50/70 px-4 py-3 text-sm tabular-nums text-slate-900 placeholder:text-slate-400 focus:bg-white focus:border-violet-700 focus:outline-none"
+                    />
+                  </div>
+                )}
+
+                <div>
+                  <label
+                    htmlFor="anunc-pass"
+                    className="mb-1.5 block text-xs font-semibold text-slate-700"
+                  >
+                    Senha *
+                  </label>
+                  <div className="relative">
+                    <Lock className="pointer-events-none absolute left-3.5 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-400" />
+                    <input
+                      id="anunc-pass"
+                      type={showPass ? 'text' : 'password'}
+                      required
+                      minLength={mode === 'register' ? 6 : undefined}
+                      value={password}
+                      onChange={(e) => {
+                        setPassword(e.target.value);
+                        if (errorMsg) setErrorMsg('');
+                      }}
+                      placeholder="••••••••"
+                      className="w-full rounded-xl border border-slate-200 bg-slate-50/70 pl-10 pr-11 py-3 text-sm text-slate-900 placeholder:text-slate-400 focus:bg-white focus:border-violet-700 focus:outline-none"
+                    />
+                    <button
+                      type="button"
+                      onClick={() => setShowPass((v) => !v)}
+                      className="absolute right-3 top-1/2 -translate-y-1/2 rounded-md p-1 text-slate-400 hover:text-slate-700"
+                      aria-label="Mostrar ou ocultar senha"
+                    >
+                      {showPass ? <EyeOff className="h-4 w-4" /> : <Eye className="h-4 w-4" />}
+                    </button>
+                  </div>
+                </div>
+
+                {errorMsg && (
+                  <div className="rounded-xl border border-red-200 bg-red-50 px-4 py-3 text-xs font-medium text-red-700">
+                    {errorMsg}
+                  </div>
+                )}
+
+                <button
+                  type="submit"
+                  disabled={loading}
+                  className="inline-flex w-full items-center justify-center gap-2 rounded-xl bg-violet-700 px-5 py-3 text-sm font-semibold text-white transition-colors hover:bg-violet-800 disabled:opacity-60 whitespace-nowrap"
+                >
+                  <span>
+                    {loading
+                      ? 'Aguarde...'
+                      : mode === 'register'
+                        ? 'Criar Conta e Entrar nos Classificados'
+                        : 'Entrar no Portal do Anunciante'}
+                  </span>
+                  <ArrowRight className="h-4 w-4" />
+                </button>
+              </form>
+            </>
+          ) : (
+            <>
+              <div className="space-y-1.5">
+                <h1 className="font-display text-2xl sm:text-[28px] font-bold tracking-tight text-slate-900 text-balance">
+                  {mode === 'register' ? 'Criar Conta de Gestor' : copy.loginTitle}
+                </h1>
+                <p className="text-sm text-slate-500 leading-relaxed">
+                  {mode === 'register'
+                    ? 'Cadastro exclusivo do Gestor com e-mail, celular, CPF e senha'
+                    : copy.loginSubtitle}
+                </p>
+              </div>
+
+              {/* 4-Profile Portal Selector Buttons */}
+              <div className="mt-6 space-y-2.5">
+                <span className="block text-xs font-semibold text-slate-700">
+                  {selectorCopy.selectorLabel}
+                </span>
+                <div className="grid grid-cols-1 min-[300px]:grid-cols-2 sm:grid-cols-4 gap-2">
+                  {roleChoices.map((choice) => {
+                    const Icon = choice.icon;
+                    const active = selectedRole === choice.id;
+                    return (
+                      <button
+                        key={choice.id}
+                        type="button"
+                        onClick={() => handleSelectRole(choice.id)}
+                        aria-pressed={active}
+                        className={`flex min-h-[44px] flex-col items-center justify-center gap-1 rounded-xl border px-2 py-2.5 text-center transition-colors ${
+                          active
+                            ? 'border-blue-700 bg-blue-50 text-blue-800 ring-1 ring-blue-700'
+                            : 'border-slate-200 bg-slate-50/70 text-slate-600 hover:bg-white hover:text-slate-900'
+                        }`}
+                      >
+                        <Icon className={`h-4 w-4 shrink-0 ${active ? 'text-blue-700' : 'text-slate-500'}`} />
+                        <span className="text-xs font-semibold whitespace-nowrap">{choice.label}</span>
+                      </button>
+                    );
+                  })}
+                </div>
+                <p className="text-xs text-slate-500 leading-relaxed">
+                  {selectorCopy.descriptions[selectedRole]}
+                </p>
+              </div>
+
+              <form onSubmit={handleSubmit} className="mt-5 space-y-4">
+                {mode === 'register' && selectedRole === 'gestor' && (
+                  <div>
+                    <label
+                      htmlFor="login-fullname"
+                      className="mb-1.5 block text-xs font-semibold text-slate-700"
+                    >
+                      Nome Completo
+                    </label>
+                    <div className="relative">
+                      <User className="pointer-events-none absolute left-3.5 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-400" />
+                      <input
+                        id="login-fullname"
+                        type="text"
+                        required
+                        value={fullName}
+                        onChange={(e) => setFullName(e.target.value)}
+                        placeholder="Seu nome completo"
+                        className="w-full rounded-xl border border-slate-200 bg-slate-50/70 pl-10 pr-4 py-3 text-sm text-slate-900 placeholder:text-slate-400 transition-colors focus:bg-white focus:border-blue-700 focus:outline-none"
+                      />
+                    </div>
+                  </div>
+                )}
+
+                <div>
+                  <label
+                    htmlFor="login-user"
+                    className="mb-1.5 block text-xs font-semibold text-slate-700"
+                  >
+                    {mode === 'register'
+                      ? 'E-mail'
+                      : selectedRole === 'gestor'
+                        ? heroCopy.gestorUserLabel
+                        : heroCopy.portalUserLabel}
+                  </label>
+                  <div className="relative">
+                    <User className="pointer-events-none absolute left-3.5 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-400" />
+                    <input
+                      id="login-user"
+                      type={mode === 'register' ? 'email' : 'text'}
+                      required
+                      autoComplete="username"
+                      value={identifier}
+                      onChange={(e) => {
+                        setIdentifier(e.target.value);
+                        if (errorMsg) setErrorMsg('');
+                      }}
+                      placeholder={
+                        mode === 'register'
+                          ? 'nome@empresa.com.br'
+                          : selectedRole === 'gestor'
+                            ? heroCopy.gestorUserPlaceholder
+                            : heroCopy.portalUserPlaceholder
+                      }
+                      className="w-full rounded-xl border border-slate-200 bg-slate-50/70 pl-10 pr-4 py-3 text-sm text-slate-900 placeholder:text-slate-400 transition-colors focus:bg-white focus:border-blue-700 focus:outline-none"
+                    />
+                  </div>
+                </div>
+
+                {mode === 'register' && selectedRole === 'gestor' && (
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                    <div>
+                      <label
+                        htmlFor="login-phone"
+                        className="mb-1.5 block text-xs font-semibold text-slate-700"
+                      >
+                        Celular (WhatsApp)
+                      </label>
+                      <div className="relative">
+                        <Phone className="pointer-events-none absolute left-3.5 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-400" />
+                        <input
+                          id="login-phone"
+                          type="tel"
+                          required
+                          value={telefone}
+                          onChange={(e) => {
+                            setTelefone(formatPhoneBR(e.target.value));
+                            if (errorMsg) setErrorMsg('');
+                          }}
+                          placeholder="(11) 99999-9999"
+                          className="w-full rounded-xl border border-slate-200 bg-slate-50/70 pl-10 pr-3 py-3 text-sm tabular-nums text-slate-900 placeholder:text-slate-400 transition-colors focus:bg-white focus:border-blue-700 focus:outline-none"
+                        />
+                      </div>
+                    </div>
+                    <div>
+                      <label
+                        htmlFor="login-cpf"
+                        className="mb-1.5 block text-xs font-semibold text-slate-700"
+                      >
+                        CPF
+                      </label>
+                      <div className="relative">
+                        <IdCard className="pointer-events-none absolute left-3.5 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-400" />
+                        <input
+                          id="login-cpf"
+                          type="text"
+                          inputMode="numeric"
+                          required
+                          value={cpf}
+                          onChange={(e) => {
+                            setCpf(formatCpfBR(e.target.value));
+                            if (errorMsg) setErrorMsg('');
+                          }}
+                          placeholder="000.000.000-00"
+                          className="w-full rounded-xl border border-slate-200 bg-slate-50/70 pl-10 pr-3 py-3 text-sm tabular-nums text-slate-900 placeholder:text-slate-400 transition-colors focus:bg-white focus:border-blue-700 focus:outline-none"
+                        />
+                      </div>
+                    </div>
+                  </div>
+                )}
+
+                <div>
+                  <label
+                    htmlFor="login-pass"
+                    className="mb-1.5 block text-xs font-semibold text-slate-700"
+                  >
+                    {copy.loginPassLabel}
+                  </label>
+                  <div className="relative">
+                    <Lock className="pointer-events-none absolute left-3.5 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-400" />
+                    <input
+                      id="login-pass"
+                      type={showPass ? 'text' : 'password'}
+                      required
+                      minLength={mode === 'register' ? 6 : undefined}
+                      autoComplete={mode === 'register' ? 'new-password' : 'current-password'}
+                      value={password}
+                      onChange={(e) => {
+                        setPassword(e.target.value);
+                        if (errorMsg) setErrorMsg('');
+                      }}
+                      placeholder="••••••••"
+                      className="w-full rounded-xl border border-slate-200 bg-slate-50/70 pl-10 pr-11 py-3 text-sm text-slate-900 placeholder:text-slate-400 transition-colors focus:bg-white focus:border-blue-700 focus:outline-none"
+                    />
+                    <button
+                      type="button"
+                      onClick={() => setShowPass((v) => !v)}
+                      className="absolute right-3 top-1/2 -translate-y-1/2 rounded-md p-1 text-slate-400 transition-colors hover:text-slate-700"
+                      aria-label="Mostrar ou ocultar senha"
+                    >
+                      {showPass ? <EyeOff className="h-4 w-4" /> : <Eye className="h-4 w-4" />}
+                    </button>
+                  </div>
+                </div>
+
+                {errorMsg && (
+                  <div className="rounded-xl border border-red-200 bg-red-50 px-4 py-3 text-xs font-medium text-red-700">
+                    {errorMsg}
+                  </div>
+                )}
+
+                {successMsg && (
+                  <div className="rounded-xl border border-emerald-200 bg-emerald-50 px-4 py-3 text-xs font-medium text-emerald-800">
+                    {successMsg}
+                  </div>
+                )}
+
+                <button
+                  type="submit"
+                  disabled={loading}
+                  className="inline-flex w-full items-center justify-center gap-2 rounded-xl bg-blue-700 px-5 py-3 text-sm font-semibold text-white transition-colors hover:bg-blue-800 disabled:opacity-60 whitespace-nowrap"
+                >
+                  <span>
+                    {loading
+                      ? 'Aguarde...'
+                      : mode === 'register'
+                        ? 'Criar Conta e Acessar'
+                        : `${selectorCopy.enterAsPrefix} ${roleLabels[selectedRole]}`}
+                  </span>
+                  <ArrowRight className="h-4 w-4" />
+                </button>
+
+                {onRegister && selectedRole === 'gestor' && (
+                  <div className="text-center">
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setMode((m) => (m === 'login' ? 'register' : 'login'));
+                        setErrorMsg('');
+                        setSuccessMsg('');
+                      }}
+                      className="text-xs font-medium text-blue-700 hover:text-blue-800"
+                    >
+                      {mode === 'login'
+                        ? 'Primeiro acesso? Criar conta de Gestor'
+                        : 'Já possui conta? Entrar no portal'}
+                    </button>
+                  </div>
+                )}
+
+                {selectedRole !== 'gestor' && (
+                  <div className="rounded-xl border border-slate-200 bg-slate-50/70 px-3.5 py-2.5 flex items-start gap-2">
+                    <ShieldCheck className="h-4 w-4 text-blue-700 shrink-0 mt-0.5" />
+                    <p className="text-[11px] leading-relaxed text-slate-600">
+                      {heroCopy.portalNotice}
+                    </p>
+                  </div>
+                )}
+              </form>
+
+              {/* Dedicated Separated Card for Portal do Anunciante (Classificados) */}
+              {(onLoginAnunciante || onRegisterAnunciante) && (
+                <div className="mt-6 rounded-xl border border-violet-200 bg-violet-50/60 p-3.5 flex flex-col gap-2.5 sm:flex-row sm:items-center sm:justify-between">
+                  <div className="min-w-0">
+                    <div className="flex items-center gap-1.5 text-xs font-bold text-violet-950">
+                      <Tag className="h-3.5 w-3.5 text-violet-700 shrink-0" />
+                      Portal do Anunciante (Classificados)
+                    </div>
+                    <p className="mt-0.5 text-[11px] text-violet-900/80 leading-snug">
+                      Acesso separado só para anunciar nos Classificados e ver a prévia do app.
+                    </p>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setPortalMode('anunciante');
+                      setMode('login');
+                      setErrorMsg('');
+                      setSuccessMsg('');
+                    }}
+                    className="inline-flex items-center justify-center gap-1.5 rounded-lg bg-violet-700 px-3 py-2 text-xs font-semibold text-white hover:bg-violet-800 whitespace-nowrap shrink-0 transition-colors"
+                  >
+                    Acessar Portal
+                    <ArrowRight className="h-3.5 w-3.5" />
+                  </button>
+                </div>
+              )}
+            </>
+          )}
         </div>
 
         {/* Quiet Footer */}

@@ -46,6 +46,7 @@ import { RequisicoesView } from './components/RequisicoesView';
 import { EstoqueView } from './components/EstoqueView';
 import { PerdasView } from './components/PerdasView';
 import { ClassificadosView } from './components/ClassificadosView';
+import { AnunciantePortalView } from './components/AnunciantePortalView';
 import { ConfiguracoesView } from './components/ConfiguracoesView';
 import { VisitantePortalView } from './components/VisitantePortalView';
 import { LoginView } from './components/LoginView';
@@ -238,11 +239,6 @@ export function App() {
   };
 
   const handleNavigate = (tab: TabId, options?: { fromDrawer?: boolean }) => {
-    if (tab === 'classificados' && !store.hasFeature('classificados')) {
-      store.openFeatureUpgradeModal('classificados');
-      setMobileMenuOpen(false);
-      return;
-    }
     if (tab === 'assinaturas' && !store.hasFeature('assinatura_digital')) {
       store.openFeatureUpgradeModal('assinatura_digital');
       setMobileMenuOpen(false);
@@ -598,6 +594,15 @@ export function App() {
             activeRole={store.activeRole}
             userProfile={store.activeUserProfile}
             classificados={store.classificados}
+            canPublish={store.canPublishClassificados}
+            activeAdvertiserKey={store.activeAdvertiserKey}
+            classificadosDriveConfig={store.classificadosDriveConfig}
+            visitantePremium={store.visitantePremium}
+            isVisitantePremiumActive={store.isVisitantePremiumActive}
+            onUpdateClassificadosDriveConfig={store.updateClassificadosDriveConfig}
+            onActivateVisitantePremium={store.activateVisitantePremium}
+            onCancelVisitantePremium={store.cancelVisitantePremium}
+            onRequestPlanUpgrade={() => store.openFeatureUpgradeModal('classificados')}
             navSignal={activeNavSignal}
             onTopicSync={topicSyncHandlers.classificados}
             onAddClassificado={store.addClassificado}
@@ -919,8 +924,7 @@ export function App() {
             {visibleNavItems.map((item) => {
               const Icon = item.icon;
               const active = currentTabItem.id === item.id;
-              const isLocked =
-                item.id === 'classificados' && !store.hasFeature('classificados');
+              const isLocked = false;
               return (
                 <button
                   key={item.id}
@@ -1162,6 +1166,46 @@ export function App() {
     </div>
   );
 
+  if (store.isAnunciantePortal && store.activeAnuncianteAccount) {
+    return (
+      <div
+        data-theme={store.appSettings.themeMode}
+        data-accent={store.appSettings.accentColor}
+        data-font={store.appSettings.fontFamily}
+        data-device={effectiveDevice}
+        data-orientation={deviceProfile.orientation}
+        data-res-tier={deviceProfile.resolutionTier}
+        className="maisobra-shell min-h-dvh bg-[#eef2f7] text-slate-900"
+      >
+        <OfflineBanner />
+        <AnunciantePortalView
+          account={store.activeAnuncianteAccount}
+          placeholderProject={store.activeProject}
+          classificados={store.classificados}
+          activeAdvertiserKey={store.activeAdvertiserKey}
+          classificadosDriveConfig={store.classificadosDriveConfig}
+          visitantePremium={store.visitantePremium}
+          isPremiumActive={store.isVisitantePremiumActive}
+          onUpdateClassificadosDriveConfig={store.updateClassificadosDriveConfig}
+          onActivatePremium={store.activateVisitantePremium}
+          onCancelPremium={store.cancelVisitantePremium}
+          onAddClassificado={store.addClassificado}
+          onUpdateClassificado={store.updateClassificado}
+          onDeleteClassificado={store.deleteClassificado}
+          onOpenWhatsApp={(msg, phone, label) => openWhatsApp(msg, phone, label)}
+          onLogout={store.logoutAnunciante}
+        />
+        <WhatsAppModal
+          isOpen={waModal.open}
+          onClose={() => setWaModal((m) => ({ ...m, open: false }))}
+          defaultPhone={waModal.phone}
+          defaultRecipientLabel={waModal.label}
+          defaultMessage={waModal.message}
+        />
+      </div>
+    );
+  }
+
   if (!store.loggedInRole) {
     return (
       <div
@@ -1190,6 +1234,8 @@ export function App() {
           onChangeLanguage={(language) => store.updateAppSettings({ language })}
           onLogin={store.login}
           onRegister={store.registerSupabaseAccount}
+          onLoginAnunciante={store.loginAnunciante}
+          onRegisterAnunciante={store.registerAnunciante}
           onOpenBugReport={() => setBugModalOpen(true)}
         />
         <BugReportModal
@@ -1563,8 +1609,7 @@ export function App() {
                 {visibleNavItems.map((item) => {
                   const Icon = item.icon;
                   const active = currentTabItem.id === item.id;
-                  const isLocked =
-                    item.id === 'classificados' && !store.hasFeature('classificados');
+                  const isLocked = false;
                   return (
                     <button
                       key={item.id}
@@ -1709,8 +1754,7 @@ export function App() {
               {visibleNavItems.slice(0, 4).map((item) => {
                 const Icon = item.icon;
                 const active = currentTabItem.id === item.id;
-                const isLocked =
-                  item.id === 'classificados' && !store.hasFeature('classificados');
+                const isLocked = false;
                 const isLandscapeCompact =
                   !mobilePreview &&
                   deviceProfile.orientation === 'landscape' &&

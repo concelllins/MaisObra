@@ -902,6 +902,7 @@ export function getTabTopics(params: {
       const construcaoCount = classificados.filter(
         (c) => c.categoria === 'casa_construcao'
       ).length;
+      const servicosCount = classificados.filter((c) => c.categoria === 'servico').length;
       const items: TopicItem[] = [
         {
           id: 'view:todos',
@@ -923,8 +924,8 @@ export function getTabTopics(params: {
         },
         {
           id: 'view:casa_reforma',
-          label: 'Casas para Reforma',
-          shortLabel: 'Reforma',
+          label: 'Reformas',
+          shortLabel: 'Reformas',
           meta: `${reformaCount}`,
           metaTone: reformaCount > 0 ? 'amber' : 'slate',
           actionType: 'view',
@@ -932,12 +933,29 @@ export function getTabTopics(params: {
         },
         {
           id: 'view:casa_construcao',
-          label: 'Casas em Construção',
-          shortLabel: 'Construção',
+          label: 'Construções',
+          shortLabel: 'Construções',
           meta: `${construcaoCount}`,
           metaTone: construcaoCount > 0 ? 'blue' : 'slate',
           actionType: 'view',
           actionValue: 'casa_construcao',
+        },
+        {
+          id: 'view:servico',
+          label: 'Serviços & Portfólios',
+          shortLabel: 'Serviços',
+          meta: `${servicosCount}`,
+          metaTone: servicosCount > 0 ? 'emerald' : 'slate',
+          actionType: 'view',
+          actionValue: 'servico',
+        },
+        {
+          id: 'sec:sec-classif-drive',
+          label: 'Meu Google Drive',
+          shortLabel: 'Drive',
+          actionType: 'section',
+          actionValue: 'drive',
+          sectionId: 'sec-classif-drive',
         },
       ];
       if (activeRole === 'gestor') {
