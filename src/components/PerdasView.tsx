@@ -2,6 +2,7 @@ import React, { useMemo, useState } from 'react';
 import {
   AlertOctagon,
   CheckCircle2,
+  Clock,
   Download,
   Plus,
   Trash2,
@@ -12,6 +13,7 @@ import {
   CausaRaiz,
   ObraProject,
   PerdaRetrabalho,
+  PerdaStatus,
   PerdaTipo,
   UnitMeasure,
 } from '../types';
@@ -24,9 +26,34 @@ interface PerdasViewProps {
   navSignal?: NavSignal | null;
   onTopicSync?: (topicId: string) => void;
   onAddPerda: (perda: Omit<PerdaRetrabalho, 'id'>) => void;
+  onUpdateStatus: (id: string, status: PerdaStatus) => void;
   onToggleStatus: (id: string) => void;
   onDeletePerda: (id: string) => void;
 }
+
+const STATUS_META: Record<
+  PerdaStatus,
+  { label: string; className: string; badgeClassName: string }
+> = {
+  aberta: {
+    label: 'Em aberto',
+    className:
+      'border-amber-300 bg-amber-50 text-amber-800 hover:bg-amber-100 focus:border-amber-500',
+    badgeClassName: 'border-amber-200 bg-amber-50 text-amber-700',
+  },
+  em_andamento: {
+    label: 'Em andamento',
+    className:
+      'border-blue-300 bg-blue-50 text-blue-800 hover:bg-blue-100 focus:border-blue-500',
+    badgeClassName: 'border-blue-200 bg-blue-50 text-blue-700',
+  },
+  resolvida: {
+    label: 'Resolvida',
+    className:
+      'border-emerald-300 bg-emerald-50 text-emerald-800 hover:bg-emerald-100 focus:border-emerald-500',
+    badgeClassName: 'border-emerald-200 bg-emerald-50 text-emerald-700',
+  },
+};
 
 const CAUSAS: CausaRaiz[] = [
   'Erro de execução',
@@ -45,11 +72,12 @@ export const PerdasView: React.FC<PerdasViewProps> = ({
   navSignal,
   onTopicSync,
   onAddPerda,
-  onToggleStatus,
+  onUpdateStatus,
   onDeletePerda,
 }) => {
   const [modalOpen, setModalOpen] = useState(false);
   const [tipoFilter, setTipoFilter] = useState<'todos' | PerdaTipo>('todos');
+  const [statusFilter, setStatusFilter] = useState<'todos' | PerdaStatus>('todos');
 
   React.useEffect(() => {
     if (!navSignal || navSignal.type !== 'tipo') return;
@@ -70,6 +98,7 @@ export const PerdasView: React.FC<PerdasViewProps> = ({
   const [custoEstimado, setCustoEstimado] = useState('');
   const [causaRaiz, setCausaRaiz] = useState<CausaRaiz>('Erro de execução');
   const [acaoCorretiva, setAcaoCorretiva] = useState('');
+  const [status, setStatus] = useState<PerdaStatus>('aberta');
 
   const metrics = useMemo(() => {
     const totalCusto = project.perdas.reduce((acc, p) => acc + p.custoEstimado, 0);
@@ -79,7 +108,8 @@ export const PerdasView: React.FC<PerdasViewProps> = ({
     const totalRetrabalho = project.perdas
       .filter((p) => p.tipo === 'retrabalho')
       .reduce((acc, p) => acc + p.custoEstimado, 0);
-    const abertas = project.perdas.filter((p) => p.status === 'aberta').length;
+    const abertas = project.perdas.filter((p) => p.status !== 'resolvida').length;
+    const emAndamento = project.perdas.filter((p) => p.status === 'em_andamento').length;
 
     const byCause = CAUSAS.map((c) => {
       const val = project.perdas
@@ -88,13 +118,16 @@ export const PerdasView: React.FC<PerdasViewProps> = ({
       return { causa: c, val };
     }).filter((x) => x.val > 0);
 
-    return { totalCusto, totalPerdaMat, totalRetrabalho, abertas, byCause };
+    return { totalCusto, totalPerdaMat, totalRetrabalho, abertas, emAndamento, byCause };
   }, [project.perdas]);
 
   const filtered = useMemo(() => {
-    if (tipoFilter === 'todos') return project.perdas;
-    return project.perdas.filter((p) => p.tipo === tipoFilter);
-  }, [project.perdas, tipoFilter]);
+    return project.perdas.filter((p) => {
+      const matchTipo = tipoFilter === 'todos' || p.tipo === tipoFilter;
+      const matchStatus = statusFilter === 'todos' || p.status === statusFilter;
+      return matchTipo && matchStatus;
+    });
+  }, [project.perdas, tipoFilter, statusFilter]);
 
   const handleSubmit = (e: React.FormEvent) => {
     e.preventDefault();
@@ -108,12 +141,13 @@ export const PerdasView: React.FC<PerdasViewProps> = ({
       custoEstimado: Math.max(0, Number(custoEstimado) || 0),
       causaRaiz,
       acaoCorretiva: acaoCorretiva.trim(),
-      status: 'aberta',
+      status,
     });
     setDescricao('');
     setQuantidade('');
     setCustoEstimado('');
     setAcaoCorretiva('');
+    setStatus('aberta');
     setModalOpen(false);
   };
 
@@ -130,7 +164,7 @@ export const PerdasView: React.FC<PerdasViewProps> = ({
         p.unidade,
         p.custoEstimado.toFixed(2).replace('.', ','),
         p.causaRaiz,
-        p.status,
+        STATUS_META[p.status]?.label || p.status,
       ])
     );
   };
@@ -196,6 +230,9 @@ export const PerdasView: React.FC<PerdasViewProps> = ({
           <p className="mt-2 font-mono text-2xl font-semibold text-amber-700 tabular-nums">
             {metrics.abertas}
           </p>
+          {metrics.emAndamento > 0 && (
+            <p className="mt-2 text-xs text-blue-700">{metrics.emAndamento} em andamento</p>
+          )}
         </div>
       </section>
 
@@ -227,27 +264,46 @@ export const PerdasView: React.FC<PerdasViewProps> = ({
       )}
 
       {/* Filter */}
-      <div className="flex items-center gap-2">
-        {(
-          [
-            { key: 'todos', label: 'Todos registros' },
-            { key: 'perda_material', label: 'Perdas de Material' },
-            { key: 'retrabalho', label: 'Retrabalhos' },
-          ] as const
-        ).map((t) => (
-          <button
-            key={t.key}
-            type="button"
-            onClick={() => setTipoFilter(t.key)}
-            className={`rounded-lg px-3 py-1.5 text-xs font-medium whitespace-nowrap shrink-0 ${
-              tipoFilter === t.key
-                ? 'bg-slate-900 text-white'
-                : 'border border-slate-200 bg-white text-slate-600 hover:bg-slate-50'
-            }`}
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <div className="flex flex-wrap items-center gap-2">
+          {(
+            [
+              { key: 'todos', label: 'Todos registros' },
+              { key: 'perda_material', label: 'Perdas de Material' },
+              { key: 'retrabalho', label: 'Retrabalhos' },
+            ] as const
+          ).map((t) => (
+            <button
+              key={t.key}
+              type="button"
+              onClick={() => setTipoFilter(t.key)}
+              className={`rounded-lg px-3 py-1.5 text-xs font-medium whitespace-nowrap shrink-0 ${
+                tipoFilter === t.key
+                  ? 'bg-slate-900 text-white'
+                  : 'border border-slate-200 bg-white text-slate-600 hover:bg-slate-50'
+              }`}
+            >
+              {t.label}
+            </button>
+          ))}
+        </div>
+
+        <div className="flex items-center gap-2">
+          <label htmlFor="perda-status-filter" className="text-xs font-medium text-slate-500">
+            Status:
+          </label>
+          <select
+            id="perda-status-filter"
+            value={statusFilter}
+            onChange={(e) => setStatusFilter(e.target.value as 'todos' | PerdaStatus)}
+            className="rounded-lg border border-slate-200 bg-white px-2.5 py-1.5 text-xs font-medium text-slate-700 focus:border-blue-600 focus:outline-none"
           >
-            {t.label}
-          </button>
-        ))}
+            <option value="todos">Todos os status</option>
+            <option value="aberta">Em aberto</option>
+            <option value="em_andamento">Em andamento</option>
+            <option value="resolvida">Resolvida</option>
+          </select>
+        </div>
       </div>
 
       {filtered.length === 0 ? (
@@ -309,20 +365,36 @@ export const PerdasView: React.FC<PerdasViewProps> = ({
                       {formatCurrency(p.custoEstimado)}
                     </td>
                     <td className="px-4 py-3 whitespace-nowrap">
-                      <button
-                        type="button"
-                        onClick={() => canRegister && onToggleStatus(p.id)}
-                        className={`inline-flex items-center gap-1 font-medium ${
-                          p.status === 'resolvida' ? 'text-emerald-700' : 'text-amber-700'
-                        }`}
-                      >
-                        {p.status === 'resolvida' ? (
-                          <CheckCircle2 className="h-3.5 w-3.5" />
+                      {(() => {
+                        const meta = STATUS_META[p.status] || STATUS_META.aberta;
+                        const Icon =
+                          p.status === 'resolvida'
+                            ? CheckCircle2
+                            : p.status === 'em_andamento'
+                              ? Clock
+                              : AlertOctagon;
+                        return canRegister ? (
+                          <div className="inline-flex items-center gap-1.5">
+                            <select
+                              aria-label={`Alterar status de ${p.descricao}`}
+                              value={p.status}
+                              onChange={(e) => onUpdateStatus(p.id, e.target.value as PerdaStatus)}
+                              className={`cursor-pointer rounded-lg border px-2.5 py-1 text-xs font-semibold transition-colors focus:outline-none ${meta.className}`}
+                            >
+                              <option value="aberta">Em aberto</option>
+                              <option value="em_andamento">Em andamento</option>
+                              <option value="resolvida">Resolvida</option>
+                            </select>
+                          </div>
                         ) : (
-                          <AlertOctagon className="h-3.5 w-3.5" />
-                        )}
-                        {p.status === 'resolvida' ? 'Resolvida' : 'Em aberto'}
-                      </button>
+                          <span
+                            className={`inline-flex items-center gap-1 rounded-lg border px-2.5 py-1 text-xs font-semibold ${meta.badgeClassName}`}
+                          >
+                            <Icon className="h-3.5 w-3.5 shrink-0" />
+                            {meta.label}
+                          </span>
+                        );
+                      })()}
                     </td>
                     {canRegister && (
                       <td className="px-4 py-3 text-right">
@@ -480,17 +552,31 @@ export const PerdasView: React.FC<PerdasViewProps> = ({
                 </div>
               </div>
 
-              <div>
-                <label className="mb-1 block text-xs font-medium text-slate-700">
-                  Ação Corretiva / Preventiva
-                </label>
-                <input
-                  type="text"
-                  value={acaoCorretiva}
-                  onChange={(e) => setAcaoCorretiva(e.target.value)}
-                  placeholder="Ex: Reorientação da equipe e conferência de gabarito"
-                  className="w-full rounded-lg border border-slate-200 px-3 py-2 text-sm focus:border-blue-600 focus:outline-none"
-                />
+              <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
+                <div className="sm:col-span-2">
+                  <label className="mb-1 block text-xs font-medium text-slate-700">
+                    Ação Corretiva / Preventiva
+                  </label>
+                  <input
+                    type="text"
+                    value={acaoCorretiva}
+                    onChange={(e) => setAcaoCorretiva(e.target.value)}
+                    placeholder="Ex: Reorientação da equipe e conferência de gabarito"
+                    className="w-full rounded-lg border border-slate-200 px-3 py-2 text-sm focus:border-blue-600 focus:outline-none"
+                  />
+                </div>
+                <div>
+                  <label className="mb-1 block text-xs font-medium text-slate-700">Status</label>
+                  <select
+                    value={status}
+                    onChange={(e) => setStatus(e.target.value as PerdaStatus)}
+                    className="w-full rounded-lg border border-slate-200 bg-white px-3 py-2 text-sm focus:border-blue-600 focus:outline-none"
+                  >
+                    <option value="aberta">Em aberto</option>
+                    <option value="em_andamento">Em andamento</option>
+                    <option value="resolvida">Resolvida</option>
+                  </select>
+                </div>
               </div>
 
               <div className="flex items-center justify-end gap-2 border-t border-slate-200 pt-4">

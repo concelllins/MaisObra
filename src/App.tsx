@@ -574,6 +574,7 @@ export function App() {
             navSignal={activeNavSignal}
             onTopicSync={topicSyncHandlers.perdas}
             onAddPerda={store.addPerda}
+            onUpdateStatus={store.updatePerdaStatus}
             onToggleStatus={store.togglePerdaStatus}
             onDeletePerda={store.deletePerda}
           />

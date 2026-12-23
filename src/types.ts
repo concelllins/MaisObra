@@ -571,6 +571,8 @@ export type CausaRaiz =
   | 'Intempérie climática'
   | 'Outro';
 
+export type PerdaStatus = 'aberta' | 'em_andamento' | 'resolvida';
+
 export interface PerdaRetrabalho {
   id: string;
   data: string;
@@ -582,7 +584,7 @@ export interface PerdaRetrabalho {
   custoEstimado: number;
   causaRaiz: CausaRaiz;
   acaoCorretiva: string;
-  status: 'aberta' | 'resolvida';
+  status: PerdaStatus;
 }
 
 export interface DocumentoAssinatura {

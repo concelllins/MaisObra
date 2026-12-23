@@ -26,6 +26,7 @@ import {
   ObraProject,
   OfflineChatMensagemItem,
   PerdaRetrabalho,
+  PerdaStatus,
   PermissionKey,
   PlanTier,
   ProjectAccounts,
@@ -5335,13 +5336,26 @@ export function useObraStore() {
     [updateActiveProject, triggerBrowserPush]
   );
 
+  const updatePerdaStatus = useCallback(
+    (id: string, status: PerdaStatus) => {
+      updateActiveProject(
+        (p) => ({
+          ...p,
+          perdas: p.perdas.map((pr) => (pr.id === id ? { ...pr, status } : pr)),
+        }),
+        ['perdas']
+      );
+    },
+    [updateActiveProject]
+  );
+
   const togglePerdaStatus = useCallback(
     (id: string) => {
       updateActiveProject(
         (p) => ({
           ...p,
           perdas: p.perdas.map((pr) =>
-            pr.id === id ? { ...pr, status: pr.status === 'aberta' ? 'resolvida' : 'aberta' } : pr
+            pr.id === id ? { ...pr, status: pr.status === 'resolvida' ? 'aberta' : 'resolvida' } : pr
           ),
         }),
         ['perdas']
@@ -5845,7 +5859,7 @@ export function useObraStore() {
 
     if (prefs.alertaPerdaRetrabalho) {
       activeProject.perdas
-        .filter((p) => p.status === 'aberta')
+        .filter((p) => p.status !== 'resolvida')
         .forEach((perda) => {
           const id = `alert_loss_${perda.id}`;
           alerts.push({
@@ -6084,6 +6098,7 @@ export function useObraStore() {
     receiveRequisicaoToEstoque,
     deleteRequisicao,
     addPerda,
+    updatePerdaStatus,
     togglePerdaStatus,
     deletePerda,
     addAssinaturaDoc,

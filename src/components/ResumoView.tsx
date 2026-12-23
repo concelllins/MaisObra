@@ -396,7 +396,7 @@ export const ResumoView: React.FC<ResumoViewProps> = ({
       .filter((e) => e.unidade === 'm²')
       .reduce((acc, e) => acc + e.metragemExecutada, 0);
 
-    const perdasAbertas = project.perdas.filter((p) => p.status === 'aberta').length;
+    const perdasAbertas = project.perdas.filter((p) => p.status !== 'resolvida').length;
     const totalPerdas = project.perdas.reduce((acc, p) => acc + p.custoEstimado, 0);
     const assinaturasPendentes = project.assinaturas.filter((a) => a.status === 'pendente').length;
 
