@@ -949,6 +949,7 @@ interface GlobalClassificadoRow {
   servico_especialidade?: string | null;
   portfolio_url?: string | null;
   aceita_permuta?: boolean | null;
+  proposta_permuta?: string | null;
   aceita_financiamento?: boolean | null;
   fotos_urls?: unknown;
   google_drive_folder_url?: string | null;
@@ -989,6 +990,7 @@ export async function fetchGlobalClassificados(): Promise<ClassificadoItem[] | n
       servicoEspecialidade: row.servico_especialidade || undefined,
       portfolioUrl: row.portfolio_url || undefined,
       aceitaPermuta: Boolean(row.aceita_permuta),
+      propostaPermuta: row.proposta_permuta || undefined,
       aceitaFinanciamento: Boolean(row.aceita_financiamento),
       fotosUrls: Array.isArray(row.fotos_urls)
         ? row.fotos_urls.map((u) => rejectEmbeddedPhotoDataUri(String(u))).filter(Boolean)
@@ -1049,6 +1051,7 @@ export async function upsertGlobalClassificado(
         servico_especialidade: item.servicoEspecialidade || null,
         portfolio_url: item.portfolioUrl || null,
         aceita_permuta: Boolean(item.aceitaPermuta),
+        proposta_permuta: item.propostaPermuta || null,
         aceita_financiamento: Boolean(item.aceitaFinanciamento),
         fotos_urls: safePhotos,
         google_drive_folder_url: item.googleDriveFolderUrl || null,

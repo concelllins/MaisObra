@@ -3731,7 +3731,7 @@ create table if not exists public.classificados_globais (
   anunciante_empresa text,
   anunciante_telefone text not null default '',
   anunciante_email text,
-  categoria text not null check (categoria in ('terreno', 'casa_reforma', 'casa_construcao', 'servico')),
+  categoria text not null check (categoria in ('terreno', 'casa_reforma', 'casa_construcao', 'servico', 'compra_contrato')),
   titulo text not null,
   descricao text not null default '',
   preco numeric(14, 2) not null default 0,
@@ -3752,6 +3752,7 @@ create table if not exists public.classificados_globais (
   servico_especialidade text,
   portfolio_url text,
   aceita_permuta boolean not null default false,
+  proposta_permuta text,
   aceita_financiamento boolean not null default false,
   fotos_urls jsonb not null default '[]'::jsonb,
   google_drive_folder_url text,
@@ -3759,6 +3760,14 @@ create table if not exists public.classificados_globais (
   criado_em timestamptz not null default now(),
   atualizado_em timestamptz not null default now()
 );
+
+alter table public.classificados_globais
+  add column if not exists proposta_permuta text;
+alter table public.classificados_globais
+  drop constraint if exists classificados_globais_categoria_check;
+alter table public.classificados_globais
+  add constraint classificados_globais_categoria_check
+  check (categoria in ('terreno', 'casa_reforma', 'casa_construcao', 'servico', 'compra_contrato'));
 
 create index if not exists idx_classificados_globais_categoria on public.classificados_globais (categoria, status);
 create index if not exists idx_classificados_globais_regiao_cidade on public.classificados_globais (regiao, estado, cidade);

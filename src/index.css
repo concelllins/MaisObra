@@ -3,7 +3,8 @@
 @theme {
   --font-display: "Bricolage Grotesque", "Plus Jakarta Sans", system-ui, -apple-system, sans-serif;
   --font-sans: "Plus Jakarta Sans", "DM Sans", system-ui, -apple-system, sans-serif;
-  --font-mono: "JetBrains Mono", ui-monospace, SFMono-Regular, monospace;
+  --font-mono: "Inter", "DM Sans", system-ui, -apple-system, sans-serif;
+  --font-code: "JetBrains Mono", ui-monospace, SFMono-Regular, monospace;
 }
 
 @layer base {
@@ -36,7 +37,10 @@
   }
   .font-mono,
   .tabular-nums {
-    font-variant-numeric: tabular-nums;
+    font-family: var(--font-mono);
+    font-variant-numeric: tabular-nums lining-nums;
+    font-feature-settings: "tnum" 1, "lnum" 1, "zero" 0;
+    letter-spacing: -0.01em;
   }
   input:not([type="checkbox"]):not([type="radio"]):not([type="file"]),
   select,
@@ -44,6 +48,16 @@
     scroll-margin-top: 5.5rem;
     scroll-margin-bottom: 7.5rem;
   }
+}
+
+code,
+pre,
+code.font-mono,
+pre.font-mono {
+  font-family: var(--font-code);
+  font-variant-numeric: normal;
+  font-feature-settings: normal;
+  letter-spacing: 0;
 }
 
 .min-h-dvh {

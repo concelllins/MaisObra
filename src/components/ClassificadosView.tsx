@@ -23,6 +23,7 @@ import {
   Plus,
   Search,
   Settings,
+  ShoppingBag,
   Sparkles,
   Trash2,
   UserCheck,
@@ -164,6 +165,13 @@ const CATEGORIA_META: Record<
     textClass: 'text-violet-700',
     icon: Briefcase,
   },
+  compra_contrato: {
+    label: 'Compra / Contrato',
+    shortLabel: 'Compra / Contrato',
+    dotClass: 'bg-rose-600',
+    textClass: 'text-rose-700',
+    icon: ShoppingBag,
+  },
 };
 
 const STATUS_META: Record<
@@ -210,6 +218,7 @@ interface ClassificadoFormState {
   servicoEspecialidade: string;
   portfolioUrl: string;
   aceitaPermuta: boolean;
+  propostaPermuta: string;
   aceitaFinanciamento: boolean;
   fotosUrls: string[];
   anuncianteNome: string;
@@ -242,6 +251,8 @@ function BlueprintPlaceholder({ categoria }: { categoria: ClassificadoCategoria 
           <Hammer className="h-9 w-9 text-amber-400" />
         ) : categoria === 'servico' ? (
           <Briefcase className="h-9 w-9 text-violet-400" />
+        ) : categoria === 'compra_contrato' ? (
+          <ShoppingBag className="h-9 w-9 text-rose-400" />
         ) : (
           <Home className="h-9 w-9 text-blue-400" />
         )}
@@ -353,11 +364,13 @@ export const ClassificadosView: React.FC<ClassificadosViewProps> = ({
     banheiros: '',
     vagas: '',
     percentualObra: cat === 'casa_construcao' ? '45' : '',
-    situacaoDocumental: cat === 'servico' ? '' : 'Escritura / Matrícula regularizada',
+    situacaoDocumental:
+      cat === 'servico' || cat === 'compra_contrato' ? '' : 'Escritura / Matrícula regularizada',
     servicoEspecialidade:
       activeRole === 'visitante' ? project.visitanteEmpresa?.especialidade || '' : '',
     portfolioUrl: '',
     aceitaPermuta: false,
+    propostaPermuta: '',
     aceitaFinanciamento: false,
     fotosUrls: [],
     anuncianteNome: defaultAdvertiserName,
@@ -378,7 +391,8 @@ export const ClassificadosView: React.FC<ClassificadosViewProps> = ({
         val === 'terreno' ||
         val === 'casa_reforma' ||
         val === 'casa_construcao' ||
-        val === 'servico'
+        val === 'servico' ||
+        val === 'compra_contrato'
       ) {
         setCategoriaFilter(val);
       }
@@ -497,7 +511,8 @@ export const ClassificadosView: React.FC<ClassificadosViewProps> = ({
     const reformas = classificados.filter((c) => c.categoria === 'casa_reforma').length;
     const construcoes = classificados.filter((c) => c.categoria === 'casa_construcao').length;
     const servicos = classificados.filter((c) => c.categoria === 'servico').length;
-    return { ativos, terrenos, reformas, construcoes, servicos };
+    const compraContrato = classificados.filter((c) => c.categoria === 'compra_contrato').length;
+    return { ativos, terrenos, reformas, construcoes, servicos, compraContrato };
   }, [classificados]);
 
   const distanceById = useMemo(() => {
@@ -536,6 +551,7 @@ export const ClassificadosView: React.FC<ClassificadosViewProps> = ({
           item.bairro,
           item.endereco || '',
           item.servicoEspecialidade || '',
+          item.propostaPermuta || '',
           item.anuncianteNome,
           item.anuncianteEmpresa || '',
         ]
@@ -633,6 +649,7 @@ export const ClassificadosView: React.FC<ClassificadosViewProps> = ({
       servicoEspecialidade: item.servicoEspecialidade || '',
       portfolioUrl: item.portfolioUrl || '',
       aceitaPermuta: Boolean(item.aceitaPermuta),
+      propostaPermuta: item.propostaPermuta || '',
       aceitaFinanciamento: Boolean(item.aceitaFinanciamento),
       fotosUrls: item.fotosUrls || [],
       anuncianteNome: item.anuncianteNome,
@@ -726,6 +743,8 @@ export const ClassificadosView: React.FC<ClassificadosViewProps> = ({
     };
 
     const isServico = form.categoria === 'servico';
+    const isCompraContrato = form.categoria === 'compra_contrato';
+    const isNonProperty = isServico || isCompraContrato;
     const effectiveEstado = form.estado.trim().toUpperCase() || undefined;
     const effectiveRegiao =
       (form.regiao || inferRegiaoFromUF(effectiveEstado)) || undefined;
@@ -735,9 +754,9 @@ export const ClassificadosView: React.FC<ClassificadosViewProps> = ({
       titulo: form.titulo.trim(),
       descricao: form.descricao.trim(),
       preco: parseNum(form.preco),
-      areaTerrenoM2: isServico ? 0 : parseNum(form.areaTerrenoM2),
+      areaTerrenoM2: isNonProperty ? 0 : parseNum(form.areaTerrenoM2),
       areaConstruidaM2:
-        !isServico && form.categoria !== 'terreno' && parseNum(form.areaConstruidaM2) > 0
+        !isNonProperty && form.categoria !== 'terreno' && parseNum(form.areaConstruidaM2) > 0
           ? parseNum(form.areaConstruidaM2)
           : undefined,
       cidade: form.cidade.trim(),
@@ -747,18 +766,20 @@ export const ClassificadosView: React.FC<ClassificadosViewProps> = ({
       endereco: form.endereco.trim() || undefined,
       latitude: form.latitude,
       longitude: form.longitude,
-      quartos: !isServico && form.categoria !== 'terreno' ? parseOptionalInt(form.quartos) : undefined,
-      banheiros: !isServico && form.categoria !== 'terreno' ? parseOptionalInt(form.banheiros) : undefined,
-      vagas: !isServico && form.categoria !== 'terreno' ? parseOptionalInt(form.vagas) : undefined,
+      quartos: !isNonProperty && form.categoria !== 'terreno' ? parseOptionalInt(form.quartos) : undefined,
+      banheiros: !isNonProperty && form.categoria !== 'terreno' ? parseOptionalInt(form.banheiros) : undefined,
+      vagas: !isNonProperty && form.categoria !== 'terreno' ? parseOptionalInt(form.vagas) : undefined,
       percentualObra:
         form.categoria === 'casa_construcao' && form.percentualObra !== ''
           ? Math.min(100, Math.max(0, Math.round(parseNum(form.percentualObra))))
           : undefined,
-      situacaoDocumental: !isServico ? form.situacaoDocumental.trim() || undefined : undefined,
-      servicoEspecialidade: isServico ? form.servicoEspecialidade.trim() || undefined : undefined,
+      situacaoDocumental: !isNonProperty ? form.situacaoDocumental.trim() || undefined : undefined,
+      servicoEspecialidade: isNonProperty ? form.servicoEspecialidade.trim() || undefined : undefined,
       portfolioUrl: form.portfolioUrl.trim() || undefined,
       aceitaPermuta: isServico ? false : form.aceitaPermuta,
-      aceitaFinanciamento: isServico ? false : form.aceitaFinanciamento,
+      propostaPermuta:
+        !isServico && form.aceitaPermuta ? form.propostaPermuta.trim() || undefined : undefined,
+      aceitaFinanciamento: isNonProperty ? false : form.aceitaFinanciamento,
       fotosUrls: form.fotosUrls,
       anuncianteNome: form.anuncianteNome.trim() || 'Anunciante',
       anuncianteEmpresa: form.anuncianteEmpresa.trim() || undefined,
@@ -1132,8 +1153,8 @@ export const ClassificadosView: React.FC<ClassificadosViewProps> = ({
         onUpdateDriveConfig={onUpdateClassificadosDriveConfig || (() => {})}
       />
 
-      {/* 5-Card KPI Strip */}
-      <div className="grid grid-cols-2 md:grid-cols-3 lg:grid-cols-5 gap-3 sm:gap-4">
+      {/* 6-Card KPI Strip */}
+      <div className="grid grid-cols-2 md:grid-cols-3 lg:grid-cols-6 gap-3 sm:gap-4">
         <div className="rounded-xl border border-slate-200 bg-white p-4">
           <span className="text-[11px] font-semibold uppercase tracking-wider text-slate-500">
             Disponíveis
@@ -1170,7 +1191,7 @@ export const ClassificadosView: React.FC<ClassificadosViewProps> = ({
           </p>
           <span className="text-[11px] text-slate-500">Obras em andamento</span>
         </div>
-        <div className="rounded-xl border border-slate-200 bg-white p-4 col-span-2 md:col-span-1">
+        <div className="rounded-xl border border-slate-200 bg-white p-4">
           <span className="text-[11px] font-semibold uppercase tracking-wider text-violet-700">
             Serviços
           </span>
@@ -1178,6 +1199,15 @@ export const ClassificadosView: React.FC<ClassificadosViewProps> = ({
             {stats.servicos}
           </p>
           <span className="text-[11px] text-slate-500">Profissionais e portfólios</span>
+        </div>
+        <div className="rounded-xl border border-slate-200 bg-white p-4">
+          <span className="text-[11px] font-semibold uppercase tracking-wider text-rose-700">
+            Compra / Contrato
+          </span>
+          <p className="mt-1 font-mono text-2xl font-bold text-slate-900 tabular-nums">
+            {stats.compraContrato}
+          </p>
+          <span className="text-[11px] text-slate-500">Demandas e contratações</span>
         </div>
       </div>
 
@@ -1191,6 +1221,7 @@ export const ClassificadosView: React.FC<ClassificadosViewProps> = ({
               { id: 'casa_reforma', label: 'Reformas', count: stats.reformas },
               { id: 'casa_construcao', label: 'Construções', count: stats.construcoes },
               { id: 'servico', label: 'Serviços', count: stats.servicos },
+              { id: 'compra_contrato', label: 'Compra / Contrato', count: stats.compraContrato },
             ] as const
           ).map((tab) => {
             const active = categoriaFilter === tab.id;
@@ -1393,7 +1424,10 @@ export const ClassificadosView: React.FC<ClassificadosViewProps> = ({
             const mainPhoto = item.fotosUrls?.[0];
             const imgFailed = brokenImages[item.id];
             const pricePerM2 =
-              item.categoria !== 'servico' && item.preco > 0 && item.areaTerrenoM2 > 0
+              item.categoria !== 'servico' &&
+              item.categoria !== 'compra_contrato' &&
+              item.preco > 0 &&
+              item.areaTerrenoM2 > 0
                 ? item.preco / item.areaTerrenoM2
                 : 0;
             const editable = canManageItem(item);
@@ -1493,18 +1527,39 @@ export const ClassificadosView: React.FC<ClassificadosViewProps> = ({
                     </p>
 
                     {/* Price + Price/m2 */}
-                    <div className="flex items-baseline justify-between gap-2 pt-1">
-                      <span className="font-mono text-xl font-bold text-slate-900 tabular-nums">
-                        {item.preco > 0 ? formatCurrency(item.preco) : 'Sob consulta'}
-                      </span>
-                      {pricePerM2 > 0 && (
-                        <span className="font-mono text-[11px] text-slate-500 tabular-nums">
-                          {formatCurrency(pricePerM2)}/m²
+                    <div className="space-y-0.5 pt-1">
+                      <div className="flex items-baseline justify-between gap-2">
+                        <span className="font-mono text-xl font-bold text-slate-900 tabular-nums">
+                          {item.categoria === 'compra_contrato'
+                            ? item.preco > 0
+                              ? formatCurrency(item.preco)
+                              : item.aceitaPermuta
+                                ? 'Permuta'
+                                : 'A combinar'
+                            : item.preco > 0
+                              ? formatCurrency(item.preco)
+                              : 'Sob consulta'}
                         </span>
+                        {pricePerM2 > 0 && (
+                          <span className="font-mono text-[11px] text-slate-500 tabular-nums">
+                            {formatCurrency(pricePerM2)}/m²
+                          </span>
+                        )}
+                      </div>
+                      {item.aceitaPermuta && (
+                        <p className="text-[11px] font-medium text-rose-700 truncate">
+                          {item.categoria === 'compra_contrato'
+                            ? item.propostaPermuta
+                              ? `Permuta: ${item.propostaPermuta}`
+                              : 'Propõe / aceita permuta'
+                            : item.propostaPermuta
+                              ? `Aceita permuta: ${item.propostaPermuta}`
+                              : 'Aceita permuta'}
+                        </p>
                       )}
                     </div>
 
-                    {/* Numeric Technical Specs / Service Details */}
+                    {/* Numeric Technical Specs / Service / Compra-Contrato Details */}
                     {item.categoria === 'servico' ? (
                       <div className="flex flex-wrap items-center justify-between gap-2 border-t border-slate-100 pt-2.5 text-xs text-slate-600">
                         <span className="truncate font-medium text-violet-800">
@@ -1519,6 +1574,24 @@ export const ClassificadosView: React.FC<ClassificadosViewProps> = ({
                             className="inline-flex items-center gap-1 text-[11px] font-semibold text-blue-700 hover:underline whitespace-nowrap"
                           >
                             Portfólio
+                            <ExternalLink className="h-3 w-3" />
+                          </a>
+                        )}
+                      </div>
+                    ) : item.categoria === 'compra_contrato' ? (
+                      <div className="flex flex-wrap items-center justify-between gap-2 border-t border-slate-100 pt-2.5 text-xs text-slate-600">
+                        <span className="truncate font-medium text-rose-800">
+                          {item.servicoEspecialidade || 'Demanda de compra ou contratação'}
+                        </span>
+                        {safePortfolioUrl && (
+                          <a
+                            href={safePortfolioUrl}
+                            target="_blank"
+                            rel="noopener noreferrer"
+                            onClick={(e) => e.stopPropagation()}
+                            className="inline-flex items-center gap-1 text-[11px] font-semibold text-blue-700 hover:underline whitespace-nowrap"
+                          >
+                            Referência
                             <ExternalLink className="h-3 w-3" />
                           </a>
                         )}
@@ -1690,22 +1763,51 @@ export const ClassificadosView: React.FC<ClassificadosViewProps> = ({
               <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
                 <div className="rounded-xl border border-slate-200 bg-slate-50/70 p-3">
                   <span className="text-[11px] font-medium text-slate-500 block">
-                    {detailItem.categoria === 'servico' ? 'Valor / Orçamento' : 'Valor Pedido'}
+                    {detailItem.categoria === 'compra_contrato'
+                      ? 'Proposta de Valor'
+                      : detailItem.categoria === 'servico'
+                        ? 'Valor / Orçamento'
+                        : 'Valor Pedido'}
                   </span>
                   <span className="font-mono text-base font-bold text-slate-900 tabular-nums">
-                    {detailItem.preco > 0 ? formatCurrency(detailItem.preco) : 'Sob consulta'}
+                    {detailItem.categoria === 'compra_contrato'
+                      ? detailItem.preco > 0
+                        ? formatCurrency(detailItem.preco)
+                        : detailItem.aceitaPermuta
+                          ? 'Permuta'
+                          : 'A combinar'
+                      : detailItem.preco > 0
+                        ? formatCurrency(detailItem.preco)
+                        : 'Sob consulta'}
                   </span>
                 </div>
-                {detailItem.categoria === 'servico' ? (
+                {detailItem.categoria === 'servico' || detailItem.categoria === 'compra_contrato' ? (
                   <>
                     <div className="rounded-xl border border-slate-200 bg-slate-50/70 p-3">
-                      <span className="text-[11px] font-medium text-slate-500 block">Especialidade</span>
-                      <span className="text-sm font-bold text-violet-800">
-                        {detailItem.servicoEspecialidade || 'Serviços de obra'}
+                      <span className="text-[11px] font-medium text-slate-500 block">
+                        {detailItem.categoria === 'compra_contrato'
+                          ? 'O que procura'
+                          : 'Especialidade'}
+                      </span>
+                      <span
+                        className={`text-sm font-bold ${
+                          detailItem.categoria === 'compra_contrato'
+                            ? 'text-rose-800'
+                            : 'text-violet-800'
+                        }`}
+                      >
+                        {detailItem.servicoEspecialidade ||
+                          (detailItem.categoria === 'compra_contrato'
+                            ? 'Compra ou contratação'
+                            : 'Serviços de obra')}
                       </span>
                     </div>
                     <div className="rounded-xl border border-slate-200 bg-slate-50/70 p-3">
-                      <span className="text-[11px] font-medium text-slate-500 block">Portfólio / Link</span>
+                      <span className="text-[11px] font-medium text-slate-500 block">
+                        {detailItem.categoria === 'compra_contrato'
+                          ? 'Referência / Link'
+                          : 'Portfólio / Link'}
+                      </span>
                       {sanitizePortfolioUrl(detailItem.portfolioUrl) ? (
                         <a
                           href={sanitizePortfolioUrl(detailItem.portfolioUrl)!}
@@ -1713,7 +1815,9 @@ export const ClassificadosView: React.FC<ClassificadosViewProps> = ({
                           rel="noopener noreferrer"
                           className="inline-flex items-center gap-1 text-xs font-bold text-blue-700 hover:underline break-all"
                         >
-                          Abrir portfólio
+                          {detailItem.categoria === 'compra_contrato'
+                            ? 'Abrir referência'
+                            : 'Abrir portfólio'}
                           <ExternalLink className="h-3 w-3 shrink-0" />
                         </a>
                       ) : (
@@ -1772,7 +1876,12 @@ export const ClassificadosView: React.FC<ClassificadosViewProps> = ({
                   {detailItem.situacaoDocumental && (
                     <span>· Doc: {detailItem.situacaoDocumental}</span>
                   )}
-                  {detailItem.aceitaPermuta && <span>· Aceita permuta</span>}
+                  {detailItem.aceitaPermuta && (
+                    <span className="font-medium text-rose-700">
+                      · {detailItem.categoria === 'compra_contrato' ? 'Propõe / aceita permuta' : 'Aceita permuta'}
+                      {detailItem.propostaPermuta ? `: ${detailItem.propostaPermuta}` : ''}
+                    </span>
+                  )}
                   {detailItem.aceitaFinanciamento && <span>· Aceita financiamento</span>}
                 </div>
 
@@ -1796,7 +1905,9 @@ export const ClassificadosView: React.FC<ClassificadosViewProps> = ({
                   <h4 className="text-xs font-bold uppercase tracking-wider text-slate-500 mb-1.5">
                     {detailItem.categoria === 'servico'
                       ? 'Descrição dos Serviços & Portfólio'
-                      : 'Descrição do Imóvel / Terreno'}
+                      : detailItem.categoria === 'compra_contrato'
+                        ? 'Detalhes do que deseja comprar ou contratar'
+                        : 'Descrição do Imóvel / Terreno'}
                   </h4>
                   <p className="whitespace-pre-line text-sm text-slate-700 leading-relaxed">
                     {detailItem.descricao || 'Sem descrição complementar informada.'}
@@ -1880,9 +1991,15 @@ export const ClassificadosView: React.FC<ClassificadosViewProps> = ({
                 <label className="block text-xs font-semibold text-slate-700">
                   Categoria do Anúncio *
                 </label>
-                <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
+                <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-5 gap-2">
                   {(
-                    ['terreno', 'casa_reforma', 'casa_construcao', 'servico'] as ClassificadoCategoria[]
+                    [
+                      'terreno',
+                      'casa_reforma',
+                      'casa_construcao',
+                      'servico',
+                      'compra_contrato',
+                    ] as ClassificadoCategoria[]
                   ).map((cat) => {
                     const meta = CATEGORIA_META[cat];
                     const Icon = meta.icon;
@@ -1899,7 +2016,7 @@ export const ClassificadosView: React.FC<ClassificadosViewProps> = ({
                         }`}
                       >
                         <Icon className={`h-4 w-4 shrink-0 ${active ? 'text-blue-700' : 'text-slate-500'}`} />
-                        <span>{meta.shortLabel}</span>
+                        <span className="leading-tight">{meta.shortLabel}</span>
                       </button>
                     );
                   })}
@@ -1924,7 +2041,9 @@ export const ClassificadosView: React.FC<ClassificadosViewProps> = ({
                           ? 'Ex: Casa térrea estruturada ideal para retrofit'
                           : form.categoria === 'servico'
                             ? 'Ex: Execução de elétrica predial, hidráulica e acabamento fino'
-                            : 'Ex: Sobrado em alvenaria estrutural — fase de acabamento'
+                            : form.categoria === 'compra_contrato'
+                              ? 'Ex: Procuro terreno até 400m² ou contratação de equipe de pintura'
+                              : 'Ex: Sobrado em alvenaria estrutural — fase de acabamento'
                     }
                     className="w-full rounded-lg border border-slate-200 px-3 py-2 text-sm focus:border-blue-600 focus:outline-none"
                   />
@@ -1934,7 +2053,9 @@ export const ClassificadosView: React.FC<ClassificadosViewProps> = ({
                   <label className="mb-1 block text-xs font-semibold text-slate-700">
                     {form.categoria === 'servico'
                       ? 'Descrição dos Serviços / Diferenciais *'
-                      : 'Descrição / Diferenciais *'}
+                      : form.categoria === 'compra_contrato'
+                        ? 'O que você quer comprar ou contratar? (Detalhes) *'
+                        : 'Descrição / Diferenciais *'}
                   </label>
                   <textarea
                     required
@@ -1944,7 +2065,9 @@ export const ClassificadosView: React.FC<ClassificadosViewProps> = ({
                     placeholder={
                       form.categoria === 'servico'
                         ? 'Descreva sua experiência, regiões atendidas, garantias e obras já executadas...'
-                        : 'Detalhe topografia, padrão construtivo, pontos de interesse, estado da reforma ou etapa da obra...'
+                        : form.categoria === 'compra_contrato'
+                          ? 'Informe especificações desejadas, prazo, quantidade, localização preferencial e condições da proposta (valor ou permuta)...'
+                          : 'Detalhe topografia, padrão construtivo, pontos de interesse, estado da reforma ou etapa da obra...'
                     }
                     className="w-full rounded-lg border border-slate-200 px-3 py-2 text-sm focus:border-blue-600 focus:outline-none"
                   />
@@ -1984,27 +2107,67 @@ export const ClassificadosView: React.FC<ClassificadosViewProps> = ({
                 </div>
               )}
 
+              {/* Compra / Contrato specific Fields */}
+              {form.categoria === 'compra_contrato' && (
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 rounded-xl border border-rose-200 bg-rose-50/50 p-3.5">
+                  <div>
+                    <label className="mb-1 block text-xs font-semibold text-rose-950">
+                      Item ou Serviço Desejado
+                    </label>
+                    <input
+                      type="text"
+                      value={form.servicoEspecialidade}
+                      onChange={(e) =>
+                        setForm((f) => ({ ...f, servicoEspecialidade: e.target.value }))
+                      }
+                      placeholder="Ex: Terreno, Cimento, Pedreiro, Pintura..."
+                      className="w-full rounded-lg border border-rose-200 bg-white px-3 py-2 text-sm focus:border-rose-600 focus:outline-none"
+                    />
+                  </div>
+                  <div>
+                    <label className="mb-1 block text-xs font-semibold text-rose-950">
+                      Link de Referência / Projeto (opcional)
+                    </label>
+                    <input
+                      type="text"
+                      value={form.portfolioUrl}
+                      onChange={(e) => setForm((f) => ({ ...f, portfolioUrl: e.target.value }))}
+                      placeholder="https://drive.google.com/..."
+                      className="w-full rounded-lg border border-rose-200 bg-white px-3 py-2 text-sm focus:border-rose-600 focus:outline-none"
+                    />
+                  </div>
+                </div>
+              )}
+
               {/* Numeric Values */}
               <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
                 <div>
                   <label className="mb-1 block text-xs font-semibold text-slate-700">
                     {form.categoria === 'servico'
                       ? 'Valor Base (R$, 0 = Sob consulta)'
-                      : 'Valor Pedido (R$) *'}
+                      : form.categoria === 'compra_contrato'
+                        ? 'Proposta em Valor (R$, opcional)'
+                        : 'Valor Pedido (R$) *'}
                   </label>
                   <input
                     type="number"
                     min="0"
                     step="0.01"
-                    required={form.categoria !== 'servico'}
+                    required={form.categoria !== 'servico' && form.categoria !== 'compra_contrato'}
                     value={form.preco}
                     onChange={(e) => setForm((f) => ({ ...f, preco: e.target.value }))}
-                    placeholder={form.categoria === 'servico' ? '0' : '450000'}
+                    placeholder={
+                      form.categoria === 'servico'
+                        ? '0'
+                        : form.categoria === 'compra_contrato'
+                          ? 'Opcional (ou a combinar)'
+                          : '450000'
+                    }
                     className="w-full rounded-lg border border-slate-200 px-3 py-2 text-sm font-mono focus:border-blue-600 focus:outline-none"
                   />
                 </div>
 
-                {form.categoria !== 'servico' && (
+                {form.categoria !== 'servico' && form.categoria !== 'compra_contrato' && (
                   <div>
                     <label className="mb-1 block text-xs font-semibold text-slate-700">
                       Área do Terreno (m²) *
@@ -2022,7 +2185,9 @@ export const ClassificadosView: React.FC<ClassificadosViewProps> = ({
                   </div>
                 )}
 
-                {form.categoria !== 'terreno' && form.categoria !== 'servico' ? (
+                {form.categoria !== 'terreno' &&
+                form.categoria !== 'servico' &&
+                form.categoria !== 'compra_contrato' ? (
                   <div>
                     <label className="mb-1 block text-xs font-semibold text-slate-700">
                       Área Construída (m²)
@@ -2060,7 +2225,9 @@ export const ClassificadosView: React.FC<ClassificadosViewProps> = ({
                 )}
               </div>
 
-              {form.categoria !== 'terreno' && form.categoria !== 'servico' && (
+              {form.categoria !== 'terreno' &&
+                form.categoria !== 'servico' &&
+                form.categoria !== 'compra_contrato' && (
                 <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
                   <div>
                     <label className="mb-1 block text-xs font-semibold text-slate-700">
@@ -2266,12 +2433,14 @@ export const ClassificadosView: React.FC<ClassificadosViewProps> = ({
                       value={form.bairro}
                       onChange={(e) => setForm((f) => ({ ...f, bairro: e.target.value }))}
                       placeholder={
-                        form.categoria === 'servico' ? 'Ex: Toda a região' : 'Ex: Alphaville'
+                        form.categoria === 'servico' || form.categoria === 'compra_contrato'
+                          ? 'Ex: Toda a região'
+                          : 'Ex: Alphaville'
                       }
                       className="w-full rounded-lg border border-slate-200 bg-white px-3 py-2 text-sm focus:border-blue-600 focus:outline-none"
                     />
                   </div>
-                  {form.categoria !== 'servico' && (
+                  {form.categoria !== 'servico' && form.categoria !== 'compra_contrato' && (
                     <div>
                       <label className="mb-1 block text-xs font-semibold text-slate-700">
                         Documentação
@@ -2291,29 +2460,51 @@ export const ClassificadosView: React.FC<ClassificadosViewProps> = ({
               </div>
 
               {form.categoria !== 'servico' && (
-                <div className="flex flex-wrap items-center gap-4">
-                  <label className="inline-flex items-center gap-2 text-xs font-medium text-slate-700 cursor-pointer">
-                    <input
-                      type="checkbox"
-                      checked={form.aceitaPermuta}
-                      onChange={(e) =>
-                        setForm((f) => ({ ...f, aceitaPermuta: e.target.checked }))
-                      }
-                      className="h-4 w-4 rounded border-slate-300 text-blue-700"
-                    />
-                    Aceita permuta
-                  </label>
-                  <label className="inline-flex items-center gap-2 text-xs font-medium text-slate-700 cursor-pointer">
-                    <input
-                      type="checkbox"
-                      checked={form.aceitaFinanciamento}
-                      onChange={(e) =>
-                        setForm((f) => ({ ...f, aceitaFinanciamento: e.target.checked }))
-                      }
-                      className="h-4 w-4 rounded border-slate-300 text-blue-700"
-                    />
-                    Aceita financiamento
-                  </label>
+                <div className="space-y-2.5">
+                  <div className="flex flex-wrap items-center gap-4">
+                    <label className="inline-flex items-center gap-2 text-xs font-medium text-slate-700 cursor-pointer">
+                      <input
+                        type="checkbox"
+                        checked={form.aceitaPermuta}
+                        onChange={(e) =>
+                          setForm((f) => ({ ...f, aceitaPermuta: e.target.checked }))
+                        }
+                        className="h-4 w-4 rounded border-slate-300 text-blue-700"
+                      />
+                      {form.categoria === 'compra_contrato'
+                        ? 'Propor / aceitar permuta'
+                        : 'Aceita permuta'}
+                    </label>
+                    {form.categoria !== 'compra_contrato' && (
+                      <label className="inline-flex items-center gap-2 text-xs font-medium text-slate-700 cursor-pointer">
+                        <input
+                          type="checkbox"
+                          checked={form.aceitaFinanciamento}
+                          onChange={(e) =>
+                            setForm((f) => ({ ...f, aceitaFinanciamento: e.target.checked }))
+                          }
+                          className="h-4 w-4 rounded border-slate-300 text-blue-700"
+                        />
+                        Aceita financiamento
+                      </label>
+                    )}
+                  </div>
+                  {form.aceitaPermuta && (
+                    <div>
+                      <label className="mb-1 block text-xs font-semibold text-slate-700">
+                        Descrição da permuta (opcional)
+                      </label>
+                      <input
+                        type="text"
+                        value={form.propostaPermuta}
+                        onChange={(e) =>
+                          setForm((f) => ({ ...f, propostaPermuta: e.target.value }))
+                        }
+                        placeholder="Ex: Ofereço terreno, veículo, apartamento ou parte em materiais de construção"
+                        className="w-full rounded-lg border border-slate-200 px-3 py-2 text-sm focus:border-blue-600 focus:outline-none"
+                      />
+                    </div>
+                  )}
                 </div>
               )}
 
@@ -2323,7 +2514,9 @@ export const ClassificadosView: React.FC<ClassificadosViewProps> = ({
                   <label className="text-xs font-semibold text-slate-700">
                     {form.categoria === 'servico'
                       ? 'Fotos de Serviços / Portfólio (até 6 · Seu Google Drive dos Classificados)'
-                      : 'Fotos do Imóvel / Terreno (até 6 · Seu Google Drive dos Classificados)'}
+                      : form.categoria === 'compra_contrato'
+                        ? 'Fotos / Referências da Compra ou Contrato (até 6 · opcional)'
+                        : 'Fotos do Imóvel / Terreno (até 6 · Seu Google Drive dos Classificados)'}
                   </label>
                   <span className="font-mono text-[11px] text-slate-500">
                     {form.fotosUrls.length}/6

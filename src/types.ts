@@ -140,7 +140,8 @@ export type ClassificadoCategoria =
   | 'terreno'
   | 'casa_reforma'
   | 'casa_construcao'
-  | 'servico';
+  | 'servico'
+  | 'compra_contrato';
 
 export type ClassificadoRegiao =
   | 'Norte'
@@ -191,6 +192,7 @@ export interface ClassificadoItem {
   servicoEspecialidade?: string;
   portfolioUrl?: string;
   aceitaPermuta?: boolean;
+  propostaPermuta?: string;
   aceitaFinanciamento?: boolean;
   fotosUrls: string[];
   anuncianteNome: string;

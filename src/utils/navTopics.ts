@@ -903,6 +903,9 @@ export function getTabTopics(params: {
         (c) => c.categoria === 'casa_construcao'
       ).length;
       const servicosCount = classificados.filter((c) => c.categoria === 'servico').length;
+      const compraContratoCount = classificados.filter(
+        (c) => c.categoria === 'compra_contrato'
+      ).length;
       const items: TopicItem[] = [
         {
           id: 'view:todos',
@@ -948,6 +951,15 @@ export function getTabTopics(params: {
           metaTone: servicosCount > 0 ? 'emerald' : 'slate',
           actionType: 'view',
           actionValue: 'servico',
+        },
+        {
+          id: 'view:compra_contrato',
+          label: 'Compra / Contrato',
+          shortLabel: 'Compra / Contrato',
+          meta: `${compraContratoCount}`,
+          metaTone: compraContratoCount > 0 ? 'amber' : 'slate',
+          actionType: 'view',
+          actionValue: 'compra_contrato',
         },
         {
           id: 'sec:sec-classif-drive',
