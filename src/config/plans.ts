@@ -323,6 +323,14 @@ export interface UsageCounts {
   totalUsers: number;
 }
 
+function normalizeQuotaKey(cpfCnpj?: string, username?: string, fallback?: string): string {
+  const digits = (cpfCnpj || '').replace(/\D/g, '');
+  if (digits.length === 11 || digits.length === 14) return `doc:${digits}`;
+  const cleanUser = (username || '').trim().toLowerCase();
+  if (cleanUser) return `user:${cleanUser}`;
+  return (fallback || '').trim().toLowerCase();
+}
+
 export function computeUsageCounts(
   projects: ObraProject[],
   teamMembers: TeamMemberInvite[] = []
@@ -340,7 +348,7 @@ export function computeUsageCounts(
 
   for (const m of teamMembers) {
     if (!m.ativo) continue;
-    const key = (m.username || m.emailOrUsername || m.id).trim().toLowerCase();
+    const key = normalizeQuotaKey(m.cpf, m.username || m.emailOrUsername, m.id);
     if (m.role === 'construtor') builderSet.add(key);
     if (m.role === 'cliente') clientSet.add(key);
     if (m.role === 'visitante') visitorSet.add(key);
@@ -349,18 +357,15 @@ export function computeUsageCounts(
   for (const p of projects) {
     const cAcc = p.projectAccounts?.construtor;
     if (cAcc?.ativo) {
-      const key = (cAcc.username || '').trim().toLowerCase() || `${p.id}:construtor`;
-      builderSet.add(key);
+      builderSet.add(normalizeQuotaKey(cAcc.cpfCnpj, cAcc.username, `${p.id}:construtor`));
     }
     const clAcc = p.projectAccounts?.cliente;
     if (clAcc?.ativo) {
-      const key = (clAcc.username || '').trim().toLowerCase() || `${p.id}:cliente`;
-      clientSet.add(key);
+      clientSet.add(normalizeQuotaKey(clAcc.cpfCnpj, clAcc.username, `${p.id}:cliente`));
     }
     const vAcc = p.projectAccounts?.visitante;
     if (vAcc?.ativo) {
-      const key = (vAcc.username || '').trim().toLowerCase() || `${p.id}:visitante`;
-      visitorSet.add(key);
+      visitorSet.add(normalizeQuotaKey(vAcc.cpfCnpj, vAcc.username, `${p.id}:visitante`));
     }
   }
 
@@ -518,7 +523,7 @@ export function checkCanAddUserRole(
     };
   }
 
-  const normalizedCandidate = (candidateIdentifier || '').trim().toLowerCase();
+  const normalizedCandidate = normalizeQuotaKey(candidateIdentifier, candidateIdentifier, candidateIdentifier);
   const usage = computeUsageCounts(projects, teamMembers);
 
   const roleLabels: Record<TeamInviteRole, string> = {
@@ -552,10 +557,16 @@ export function checkCanAddUserRole(
     const existingBuilderKeys = new Set<string>();
     teamMembers
       .filter((m) => m.ativo && m.role === 'construtor')
-      .forEach((m) => existingBuilderKeys.add((m.username || m.emailOrUsername || m.id).trim().toLowerCase()));
+      .forEach((m) => existingBuilderKeys.add(normalizeQuotaKey(m.cpf, m.username || m.emailOrUsername, m.id)));
     projects.forEach((p) => {
-      if (p.projectAccounts?.construtor?.ativo && p.projectAccounts.construtor.username) {
-        existingBuilderKeys.add(p.projectAccounts.construtor.username.trim().toLowerCase());
+      if (p.projectAccounts?.construtor?.ativo) {
+        existingBuilderKeys.add(
+          normalizeQuotaKey(
+            p.projectAccounts.construtor.cpfCnpj,
+            p.projectAccounts.construtor.username,
+            `${p.id}:construtor`
+          )
+        );
       }
     });
 
@@ -587,10 +598,16 @@ export function checkCanAddUserRole(
     const existingVisitorKeys = new Set<string>();
     teamMembers
       .filter((m) => m.ativo && m.role === 'visitante')
-      .forEach((m) => existingVisitorKeys.add((m.username || m.emailOrUsername || m.id).trim().toLowerCase()));
+      .forEach((m) => existingVisitorKeys.add(normalizeQuotaKey(m.cpf, m.username || m.emailOrUsername, m.id)));
     projects.forEach((p) => {
-      if (p.projectAccounts?.visitante?.ativo && p.projectAccounts.visitante.username) {
-        existingVisitorKeys.add(p.projectAccounts.visitante.username.trim().toLowerCase());
+      if (p.projectAccounts?.visitante?.ativo) {
+        existingVisitorKeys.add(
+          normalizeQuotaKey(
+            p.projectAccounts.visitante.cpfCnpj,
+            p.projectAccounts.visitante.username,
+            `${p.id}:visitante`
+          )
+        );
       }
     });
 
@@ -618,10 +635,16 @@ export function checkCanAddUserRole(
   const existingClientKeys = new Set<string>();
   teamMembers
     .filter((m) => m.ativo && m.role === 'cliente')
-    .forEach((m) => existingClientKeys.add((m.username || m.emailOrUsername || m.id).trim().toLowerCase()));
+    .forEach((m) => existingClientKeys.add(normalizeQuotaKey(m.cpf, m.username || m.emailOrUsername, m.id)));
   projects.forEach((p) => {
-    if (p.projectAccounts?.cliente?.ativo && p.projectAccounts.cliente.username) {
-      existingClientKeys.add(p.projectAccounts.cliente.username.trim().toLowerCase());
+    if (p.projectAccounts?.cliente?.ativo) {
+      existingClientKeys.add(
+        normalizeQuotaKey(
+          p.projectAccounts.cliente.cpfCnpj,
+          p.projectAccounts.cliente.username,
+          `${p.id}:cliente`
+        )
+      );
     }
   });
 

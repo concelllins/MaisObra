@@ -54,6 +54,7 @@ import {
   UserRole,
 } from '../types';
 import {
+  getNextHigherPlan,
   getPlanDisplayName,
   hasPlanFeature,
   isSubscriptionActive,
@@ -64,7 +65,12 @@ import {
   UsageCounts,
 } from '../config/plans';
 import { ROLE_LABELS_I18N, UI_COPY } from '../utils/i18n';
-import { formatCurrency, formatNumber } from '../utils/format';
+import {
+  formatCpfCnpjBR,
+  formatCurrency,
+  formatNumber,
+  isValidCpfCnpjLength,
+} from '../utils/format';
 import {
   DeviceProfile,
   getDeviceLabel,
@@ -127,6 +133,7 @@ interface ConfiguracoesViewProps {
   onUpdateGoogleDrive?: (config: GoogleDriveProjectConfig | undefined) => void;
   onOpenFullProjectEdit: () => void;
   onOpenWhatsApp: (message: string, phone?: string, label?: string) => void;
+  onOpenSuporte?: () => void;
   permissions: RolePermissions;
   canManagePermissions: boolean;
   onTogglePermission: (role: UserRole, perm: PermissionKey) => void;
@@ -267,7 +274,6 @@ export const ConfiguracoesView: React.FC<ConfiguracoesViewProps> = ({
   onSupabaseRegister,
   onUpdateUserProfile,
   onChangeOwnPassword,
-  onUpdateGestorAccount,
   onUpdateProjectAuthAccount,
   onUpdateProjectRoleProfile,
   onUpdateProjectDetails,
@@ -279,6 +285,7 @@ export const ConfiguracoesView: React.FC<ConfiguracoesViewProps> = ({
   onUpdateGoogleDrive,
   onOpenFullProjectEdit,
   onOpenWhatsApp,
+  onOpenSuporte,
   permissions,
   canManagePermissions,
   onTogglePermission,
@@ -632,174 +639,183 @@ export const ConfiguracoesView: React.FC<ConfiguracoesViewProps> = ({
     setTimeout(() => setOwnPassSuccess(false), 3000);
   };
 
-  // Visitor account state for active Obra (configurable by Gestor)
-  const visitorAccount = project.projectAccounts.visitante;
-  const visitorProfile = project.projectProfiles.visitante;
-  const [vUsername, setVUsername] = useState(visitorAccount.username);
-  const [vPassword, setVPassword] = useState(visitorAccount.password);
-  const [vDisplayName, setVDisplayName] = useState(visitorProfile.nome || 'Visitante');
-  const [vAtivo, setVAtivo] = useState(visitorAccount.ativo);
-  const [vExpiraEm, setVExpiraEm] = useState(visitorAccount.expiraEm || '');
-  const [vObs, setVObs] = useState(visitorAccount.observacoes || '');
-  const [showVisitorPass, setShowVisitorPass] = useState(false);
-  const [visitorSaved, setVisitorSaved] = useState(false);
-  const [copiedInvite, setCopiedInvite] = useState(false);
-  const [showRolePasswords, setShowRolePasswords] = useState<Record<UserRole, boolean>>({
-    gestor: false,
-    construtor: false,
-    cliente: false,
-    visitante: false,
+  type ProjectAccessRole = 'construtor' | 'cliente' | 'visitante';
+  interface RoleAccessDraft {
+    cpfCnpj: string;
+    password: string;
+    displayName: string;
+    ativo: boolean;
+    expiraEm: string;
+    obs: string;
+  }
+
+  const buildRoleAccessDrafts = (proj: ObraProject): Record<ProjectAccessRole, RoleAccessDraft> => ({
+    construtor: {
+      cpfCnpj: proj.projectAccounts.construtor.cpfCnpj || proj.projectProfiles.construtor.cpf || '',
+      password: proj.projectAccounts.construtor.password || '',
+      displayName: proj.projectProfiles.construtor.nome || 'Construtor',
+      ativo: proj.projectAccounts.construtor.ativo,
+      expiraEm: proj.projectAccounts.construtor.expiraEm || '',
+      obs: proj.projectAccounts.construtor.observacoes || '',
+    },
+    cliente: {
+      cpfCnpj: proj.projectAccounts.cliente.cpfCnpj || proj.projectProfiles.cliente.cpf || '',
+      password: proj.projectAccounts.cliente.password || '',
+      displayName: proj.projectProfiles.cliente.nome || 'Cliente',
+      ativo: proj.projectAccounts.cliente.ativo,
+      expiraEm: proj.projectAccounts.cliente.expiraEm || '',
+      obs: proj.projectAccounts.cliente.observacoes || '',
+    },
+    visitante: {
+      cpfCnpj: proj.projectAccounts.visitante.cpfCnpj || proj.projectProfiles.visitante.cpf || '',
+      password: proj.projectAccounts.visitante.password || '',
+      displayName: proj.projectProfiles.visitante.nome || 'Visitante',
+      ativo: proj.projectAccounts.visitante.ativo,
+      expiraEm: proj.projectAccounts.visitante.expiraEm || '',
+      obs: proj.projectAccounts.visitante.observacoes || '',
+    },
   });
-  const [gUsernameDraft, setGUsernameDraft] = useState(gestorAccount.username);
-  const [gPasswordDraft, setGPasswordDraft] = useState(gestorAccount.password);
-  const [cUsernameDraft, setCUsernameDraft] = useState(project.projectAccounts.construtor.username);
-  const [cPasswordDraft, setCPasswordDraft] = useState(project.projectAccounts.construtor.password);
-  const [cAtivoDraft, setCAtivoDraft] = useState(project.projectAccounts.construtor.ativo);
-  const [clUsernameDraft, setClUsernameDraft] = useState(project.projectAccounts.cliente.username);
-  const [clPasswordDraft, setClPasswordDraft] = useState(project.projectAccounts.cliente.password);
-  const [clAtivoDraft, setClAtivoDraft] = useState(project.projectAccounts.cliente.ativo);
-  const [accessesSaved, setAccessesSaved] = useState(false);
-  const [accessesError, setAccessesError] = useState('');
-  const [visitorError, setVisitorError] = useState('');
+
+  const [selectedAccessRole, setSelectedAccessRole] = useState<ProjectAccessRole>('construtor');
+  const [accessDrafts, setAccessDrafts] = useState<Record<ProjectAccessRole, RoleAccessDraft>>(() =>
+    buildRoleAccessDrafts(project)
+  );
+  const [showAccessPass, setShowAccessPass] = useState(false);
+  const [accessSaved, setAccessSaved] = useState(false);
+  const [accessError, setAccessError] = useState('');
+  const [copiedInvite, setCopiedInvite] = useState(false);
+  const [copiedObraCode, setCopiedObraCode] = useState(false);
 
   useEffect(() => {
-    setGUsernameDraft(gestorAccount.username);
-    setGPasswordDraft(gestorAccount.password);
-  }, [gestorAccount.username, gestorAccount.password]);
+    setAccessDrafts(buildRoleAccessDrafts(project));
+    setAccessError('');
+    setAccessSaved(false);
+  }, [project.id, project.projectAccounts, project.projectProfiles]);
 
-  useEffect(() => {
-    setCUsernameDraft(project.projectAccounts.construtor.username);
-    setCPasswordDraft(project.projectAccounts.construtor.password);
-    setCAtivoDraft(project.projectAccounts.construtor.ativo);
-    setClUsernameDraft(project.projectAccounts.cliente.username);
-    setClPasswordDraft(project.projectAccounts.cliente.password);
-    setClAtivoDraft(project.projectAccounts.cliente.ativo);
-    setVUsername(project.projectAccounts.visitante.username);
-    setVPassword(project.projectAccounts.visitante.password);
-    setVAtivo(project.projectAccounts.visitante.ativo);
-    setVExpiraEm(project.projectAccounts.visitante.expiraEm || '');
-    setVObs(project.projectAccounts.visitante.observacoes || '');
-    setVDisplayName(project.projectProfiles.visitante.nome || 'Visitante');
-  }, [project.id, project.projectAccounts, project.projectProfiles.visitante]);
-
-  const handleSavePortalAccesses = (e: React.FormEvent) => {
-    e.preventDefault();
-    setAccessesError('');
-    setAccessesSaved(false);
-
-    const cUser = cUsernameDraft.trim();
-    const cPass = cPasswordDraft.trim();
-    const clUser = clUsernameDraft.trim();
-    const clPass = clPasswordDraft.trim();
-
-    if (cAtivoDraft && (!cUser || (!cPass && !project.projectAccounts.construtor.password.trim() && !supabaseStatus.multiUserReady))) {
-      setAccessesError('Defina o login e a senha do Construtor antes de ativar o acesso.');
-      return;
-    }
-    if (cAtivoDraft && !cUser) {
-      setAccessesError('Defina o login do Construtor.');
-      return;
-    }
-    if (clAtivoDraft && (!clUser || (!clPass && !project.projectAccounts.cliente.password.trim() && !supabaseStatus.multiUserReady))) {
-      setAccessesError('Defina o login e a senha do Cliente antes de ativar o acesso.');
-      return;
-    }
-    if (clAtivoDraft && !clUser) {
-      setAccessesError('Defina o login do Cliente.');
-      return;
-    }
-
-    const gPass = gPasswordDraft.trim();
-    onUpdateGestorAccount({
-      username: gUsernameDraft.trim() || 'gestor',
-      ...(gPass ? { password: gPass } : {}),
-    });
-
-    const cResult = onUpdateProjectAuthAccount('construtor', {
-      username: cUser || 'construtor',
-      ...(cPass ? { password: cPass } : {}),
-      ativo: cAtivoDraft,
-    });
-    if (cResult && cResult.ok === false) {
-      setCAtivoDraft(project.projectAccounts.construtor.ativo);
-    }
-
-    const clResult = onUpdateProjectAuthAccount('cliente', {
-      username: clUser || 'cliente',
-      ...(clPass ? { password: clPass } : {}),
-      ativo: clAtivoDraft,
-    });
-    if (clResult && clResult.ok === false) {
-      setClAtivoDraft(project.projectAccounts.cliente.ativo);
-    }
-
-    if (
-      (cResult && cResult.ok === false) ||
-      (clResult && clResult.ok === false)
-    ) {
-      return;
-    }
-
-    setAccessesSaved(true);
-    setTimeout(() => setAccessesSaved(false), 2500);
+  const currentDraft = accessDrafts[selectedAccessRole];
+  const currentRoleLabel = ROLE_LABELS_I18N[lang][selectedAccessRole];
+  const updateCurrentDraft = (patch: Partial<RoleAccessDraft>) => {
+    setAccessDrafts((prev) => ({
+      ...prev,
+      [selectedAccessRole]: { ...prev[selectedAccessRole], ...patch },
+    }));
   };
 
-  const handleSaveVisitorConfig = (e: React.FormEvent) => {
+  const activeObraCode = project.codigoObra || '-----';
+  const isUnlimitedPlan = Boolean(subscription?.developerFullAccess);
+  const effectivePlanTier: PaidPlanTier =
+    subscription && subscription.planTier !== 'none' ? subscription.planTier : 'bronze';
+  const effectivePlanCfg = PLAN_CONFIGS[effectivePlanTier];
+
+  const getRolePlanMeta = (role: ProjectAccessRole) => {
+    const used =
+      role === 'construtor'
+        ? (usageCounts?.builders ?? 0)
+        : role === 'cliente'
+          ? (usageCounts?.clients ?? 0)
+          : (usageCounts?.visitors ?? 0);
+    const max =
+      role === 'construtor'
+        ? (subscription?.maxBuilders ?? effectivePlanCfg.maxBuilders)
+        : role === 'cliente'
+          ? (subscription?.maxClients ?? effectivePlanCfg.maxClients)
+          : (subscription?.maxVisitors ?? effectivePlanCfg.maxVisitors);
+    const featureLocked = role === 'visitante' && visitorPortalLocked;
+    const isCurrentlyActive = Boolean(project.projectAccounts[role].ativo);
+    const limitReachedForEnable =
+      !isUnlimitedPlan && !featureLocked && !isCurrentlyActive && used >= max;
+    const recommendedTier: PaidPlanTier = featureLocked
+      ? 'prata'
+      : (getNextHigherPlan(subscription?.planTier ?? 'bronze') ?? 'platinum');
+    const recommendedCfg = PLAN_CONFIGS[recommendedTier];
+    return {
+      used,
+      max,
+      featureLocked,
+      isCurrentlyActive,
+      limitReachedForEnable,
+      recommendedTier,
+      recommendedCfg,
+    };
+  };
+
+  const selectedRoleMeta = getRolePlanMeta(selectedAccessRole);
+  const selectedRoleLocked = selectedRoleMeta.featureLocked;
+
+  const handleSaveUnifiedAccess = (e: React.FormEvent) => {
     e.preventDefault();
-    setVisitorError('');
-    setVisitorSaved(false);
-    if (visitorPortalLocked) {
+    setAccessError('');
+    setAccessSaved(false);
+
+    if (selectedRoleLocked) {
       onRequestVisitorUpgrade?.();
       return;
     }
-    const nextUser = vUsername.trim();
-    const nextPass = vPassword.trim();
-    if (!nextUser) {
-      setVisitorError('Informe o login do Visitante.');
+
+    const nextDoc = currentDraft.cpfCnpj.trim();
+    const nextPass = currentDraft.password.trim();
+    const existingPass = project.projectAccounts[selectedAccessRole].password.trim();
+
+    if (!nextDoc || !isValidCpfCnpjLength(nextDoc)) {
+      setAccessError(
+        `Informe um CPF (11 dígitos) ou CNPJ (14 dígitos) válido para o ${currentRoleLabel}.`
+      );
       return;
     }
-    if (vAtivo && !nextPass && !project.projectAccounts.visitante.password.trim() && !supabaseStatus.multiUserReady) {
-      setVisitorError('Defina uma senha para o Visitante antes de ativar o acesso.');
+    if (currentDraft.ativo && !nextPass && !existingPass && !supabaseStatus.multiUserReady) {
+      setAccessError(`Defina uma senha para o ${currentRoleLabel} antes de ativar o acesso.`);
       return;
     }
-    const vResult = onUpdateProjectAuthAccount('visitante', {
-      username: nextUser,
+
+    const formattedDoc = formatCpfCnpjBR(nextDoc);
+    const res = onUpdateProjectAuthAccount(selectedAccessRole, {
+      username: project.projectAccounts[selectedAccessRole].username || selectedAccessRole,
+      cpfCnpj: formattedDoc,
       ...(nextPass ? { password: nextPass } : {}),
-      ativo: vAtivo,
-      expiraEm: vExpiraEm,
-      observacoes: vObs.trim(),
+      ativo: currentDraft.ativo,
+      expiraEm: currentDraft.expiraEm,
+      observacoes: currentDraft.obs.trim(),
     });
-    if (vResult && vResult.ok === false) {
-      setVAtivo(project.projectAccounts.visitante.ativo);
+    if (res && res.ok === false) {
+      updateCurrentDraft({ ativo: project.projectAccounts[selectedAccessRole].ativo });
       return;
     }
-    onUpdateProjectRoleProfile('visitante', {
-      nome: vDisplayName.trim() || 'Visitante',
+    onUpdateProjectRoleProfile(selectedAccessRole, {
+      nome: currentDraft.displayName.trim() || currentRoleLabel,
+      cpf: formattedDoc,
     });
-    setVisitorSaved(true);
-    setTimeout(() => setVisitorSaved(false), 2500);
+    setAccessSaved(true);
+    setTimeout(() => setAccessSaved(false), 2500);
   };
 
-  const handleGenerateVisitorPassword = () => {
+  const handleGenerateAccessPassword = () => {
     const chars = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
     let code = '';
     for (let i = 0; i < 6; i++) {
       code += chars[Math.floor(Math.random() * chars.length)];
     }
-    setVPassword(code);
-    setShowVisitorPass(true);
-    setVisitorError('');
+    updateCurrentDraft({ password: code });
+    setShowAccessPass(true);
+    setAccessError('');
   };
 
-  const visitorInviteText = `Acesso ao Portal do Visitante — *MaisObra* (${project.nome}):\nLogin: ${vUsername.trim() || 'visitante'}\nSenha: ${vPassword.trim() || '(defina a senha)'}${
-    vExpiraEm ? `\nVálido até: ${vExpiraEm.split('-').reverse().join('/')}` : ''
+  const unifiedInviteText = `Acesso ao Portal do ${currentRoleLabel} — *MaisObra* (${project.nome}):\nCódigo da Obra: ${activeObraCode}\nCPF / CNPJ: ${currentDraft.cpfCnpj.trim() || '(informe o CPF/CNPJ)'}\nSenha: ${currentDraft.password.trim() || '(defina a senha)'}${
+    currentDraft.expiraEm ? `\nVálido até: ${currentDraft.expiraEm.split('-').reverse().join('/')}` : ''
   }`;
 
-  const handleCopyVisitorInvite = async () => {
-    const ok = await copyTextWithFallback(visitorInviteText);
+  const handleCopyUnifiedInvite = async () => {
+    const ok = await copyTextWithFallback(unifiedInviteText);
     if (ok) {
       setCopiedInvite(true);
       setTimeout(() => setCopiedInvite(false), 2000);
+    }
+  };
+
+  const handleCopyObraCode = async () => {
+    const ok = await copyTextWithFallback(activeObraCode);
+    if (ok) {
+      setCopiedObraCode(true);
+      setTimeout(() => setCopiedObraCode(false), 2000);
     }
   };
 
@@ -957,6 +973,239 @@ export const ConfiguracoesView: React.FC<ConfiguracoesViewProps> = ({
     setProjSaved(true);
     setTimeout(() => setProjSaved(false), 2500);
   };
+
+  if (activeRole === 'construtor') {
+    return (
+      <div className="space-y-6">
+        <div className="flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between">
+          <div>
+            <h1 className="text-xl font-bold text-slate-900">Configurações</h1>
+            <p className="text-xs text-slate-500">
+              Personalize cor, fonte, idioma e tema do aplicativo ou acesse o chat/suporte.
+            </p>
+          </div>
+          <button
+            type="button"
+            onClick={onResetAppSettings}
+            className="inline-flex items-center gap-1.5 rounded-lg border border-slate-200 bg-white px-3.5 py-2 text-xs font-medium text-slate-700 hover:bg-slate-50 whitespace-nowrap shrink-0 self-start sm:self-auto"
+          >
+            <RotateCcw className="h-3.5 w-3.5" />
+            {copy.resetDefaults}
+          </button>
+        </div>
+
+        {/* Idioma + Template Claro / Escuro */}
+        <div id="sec-cfg-aparencia" className="grid grid-cols-1 gap-6 lg:grid-cols-2 scroll-mt-20">
+          <section className="rounded-xl border border-slate-200 bg-white p-6 space-y-4">
+            <div className="flex items-center gap-2.5">
+              <Globe className="h-5 w-5 text-blue-700" />
+              <div>
+                <h2 className="text-sm font-semibold text-slate-900">{copy.languageTitle}</h2>
+                <p className="text-xs text-slate-500">{copy.languageSubtitle}</p>
+              </div>
+            </div>
+
+            <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
+              {LANGUAGE_OPTIONS.map((opt) => {
+                const active = appSettings.language === opt.id;
+                return (
+                  <button
+                    key={opt.id}
+                    type="button"
+                    onClick={() => onUpdateAppSettings({ language: opt.id })}
+                    className={`rounded-xl border p-3.5 text-left transition-all ${
+                      active
+                        ? 'border-blue-700 bg-blue-50/60 ring-1 ring-blue-700'
+                        : 'border-slate-200 bg-white hover:border-slate-300'
+                    }`}
+                  >
+                    <div className="flex items-center justify-between">
+                      <span className="font-mono text-[11px] font-bold text-slate-500">
+                        {opt.native}
+                      </span>
+                      {active && <Check className="h-3.5 w-3.5 text-blue-700" />}
+                    </div>
+                    <p className="mt-1.5 text-xs font-semibold text-slate-900">{opt.label}</p>
+                  </button>
+                );
+              })}
+            </div>
+          </section>
+
+          <section className="rounded-xl border border-slate-200 bg-white p-6 space-y-4">
+            <div className="flex items-center gap-2.5">
+              {appSettings.themeMode === 'dark' ? (
+                <Moon className="h-5 w-5 text-blue-700" />
+              ) : (
+                <Sun className="h-5 w-5 text-blue-700" />
+              )}
+              <div>
+                <h2 className="text-sm font-semibold text-slate-900">{copy.themeTitle}</h2>
+                <p className="text-xs text-slate-500">{copy.themeSubtitle}</p>
+              </div>
+            </div>
+
+            <div className="grid grid-cols-2 gap-3">
+              <button
+                type="button"
+                onClick={() => onUpdateAppSettings({ themeMode: 'light' })}
+                className={`rounded-xl border p-4 text-left transition-all ${
+                  appSettings.themeMode === 'light'
+                    ? 'border-blue-700 bg-blue-50/60 ring-1 ring-blue-700'
+                    : 'border-slate-200 bg-white hover:border-slate-300'
+                }`}
+              >
+                <div className="flex items-center justify-between">
+                  <span className="inline-flex items-center gap-1.5 text-xs font-semibold text-slate-900">
+                    <Sun className="h-4 w-4 text-amber-500" />
+                    {copy.themeLight}
+                  </span>
+                  {appSettings.themeMode === 'light' && <Check className="h-4 w-4 text-blue-700" />}
+                </div>
+                <p className="mt-1.5 text-[11px] text-slate-500">{copy.themeLightDesc}</p>
+              </button>
+
+              <button
+                type="button"
+                onClick={() => onUpdateAppSettings({ themeMode: 'dark' })}
+                className={`rounded-xl border p-4 text-left transition-all ${
+                  appSettings.themeMode === 'dark'
+                    ? 'border-blue-700 bg-blue-50/60 ring-1 ring-blue-700'
+                    : 'border-slate-200 bg-white hover:border-slate-300'
+                }`}
+              >
+                <div className="flex items-center justify-between">
+                  <span className="inline-flex items-center gap-1.5 text-xs font-semibold text-slate-900">
+                    <Moon className="h-4 w-4 text-indigo-400" />
+                    {copy.themeDark}
+                  </span>
+                  {appSettings.themeMode === 'dark' && <Check className="h-4 w-4 text-blue-700" />}
+                </div>
+                <p className="mt-1.5 text-[11px] text-slate-500">{copy.themeDarkDesc}</p>
+              </button>
+            </div>
+          </section>
+        </div>
+
+        {/* 5 Opções de Cor */}
+        <section
+          id="sec-cfg-cores"
+          className="rounded-xl border border-slate-200 bg-white p-6 space-y-4 scroll-mt-20"
+        >
+          <div className="flex items-center gap-2.5">
+            <Palette className="h-5 w-5 text-blue-700" />
+            <div>
+              <h2 className="text-sm font-semibold text-slate-900">{copy.colorTitle}</h2>
+              <p className="text-xs text-slate-500">{copy.colorSubtitle}</p>
+            </div>
+          </div>
+
+          <div className="grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-5">
+            {COLOR_OPTIONS.map((color) => {
+              const active = appSettings.accentColor === color.id;
+              return (
+                <button
+                  key={color.id}
+                  type="button"
+                  onClick={() => onUpdateAppSettings({ accentColor: color.id })}
+                  className={`flex items-center gap-3 rounded-xl border p-3.5 text-left transition-all ${
+                    active
+                      ? 'border-blue-700 bg-blue-50/60 ring-1 ring-blue-700'
+                      : 'border-slate-200 bg-white hover:border-slate-300'
+                  }`}
+                >
+                  <span
+                    className="h-7 w-7 shrink-0 rounded-lg border border-black/10 flex items-center justify-center text-white"
+                    style={{ backgroundColor: color.hex }}
+                  >
+                    {active && <Check className="h-4 w-4" />}
+                  </span>
+                  <div className="min-w-0">
+                    <p className="truncate text-xs font-semibold text-slate-900">{color.label}</p>
+                    <p className="font-mono text-[10px] text-slate-500 uppercase">{color.hex}</p>
+                  </div>
+                </button>
+              );
+            })}
+          </div>
+        </section>
+
+        {/* 5 Opções de Fonte */}
+        <section
+          id="sec-cfg-fontes"
+          className="rounded-xl border border-slate-200 bg-white p-6 space-y-4 scroll-mt-20"
+        >
+          <div className="flex items-center gap-2.5">
+            <Type className="h-5 w-5 text-blue-700" />
+            <div>
+              <h2 className="text-sm font-semibold text-slate-900">{copy.fontTitle}</h2>
+              <p className="text-xs text-slate-500">{copy.fontSubtitle}</p>
+            </div>
+          </div>
+
+          <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-5">
+            {FONT_OPTIONS.map((font) => {
+              const active = appSettings.fontFamily === font.id;
+              return (
+                <button
+                  key={font.id}
+                  type="button"
+                  onClick={() => onUpdateAppSettings({ fontFamily: font.id })}
+                  className={`rounded-xl border p-4 text-left transition-all ${
+                    active
+                      ? 'border-blue-700 bg-blue-50/60 ring-1 ring-blue-700'
+                      : 'border-slate-200 bg-white hover:border-slate-300'
+                  }`}
+                >
+                  <div className="flex items-center justify-between">
+                    <span
+                      className="text-sm font-bold text-slate-900"
+                      style={{ fontFamily: font.familyCss }}
+                    >
+                      {font.label}
+                    </span>
+                    {active && <Check className="h-4 w-4 text-blue-700 shrink-0" />}
+                  </div>
+                  <p
+                    className="mt-1.5 text-xs text-slate-500"
+                    style={{ fontFamily: font.familyCss }}
+                  >
+                    {font.sample}
+                  </p>
+                </button>
+              );
+            })}
+          </div>
+        </section>
+
+        {/* Chat / Suporte */}
+        {onOpenSuporte && (
+          <section
+            id="sec-cfg-suporte"
+            className="rounded-xl border border-slate-200 bg-white p-6 flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between scroll-mt-20"
+          >
+            <div className="flex items-start gap-2.5">
+              <MessageCircle className="mt-0.5 h-5 w-5 text-blue-700 shrink-0" />
+              <div>
+                <h2 className="text-sm font-semibold text-slate-900">Chat / Suporte</h2>
+                <p className="text-xs text-slate-500">
+                  Fale diretamente com o Gestor da obra ou envie um relato pelo canal de suporte.
+                </p>
+              </div>
+            </div>
+            <button
+              type="button"
+              onClick={onOpenSuporte}
+              className="inline-flex items-center justify-center gap-1.5 rounded-lg bg-blue-700 px-4 py-2 text-xs font-semibold text-white hover:bg-blue-800 whitespace-nowrap shrink-0"
+            >
+              <MessageCircle className="h-3.5 w-3.5" />
+              Abrir Chat / Suporte
+            </button>
+          </section>
+        )}
+      </div>
+    );
+  }
 
   return (
     <div className="space-y-6">
@@ -2139,7 +2388,7 @@ export const ConfiguracoesView: React.FC<ConfiguracoesViewProps> = ({
 
       {/* Alterar Minha Senha (Disponível para Gestor, Construtor e Cliente; Visitante não altera senha) */}
       {loggedInRole !== 'visitante' && (
-      <section className="rounded-xl border border-slate-200 bg-white p-6 space-y-4">
+      <section id="sec-cfg-senha" className="rounded-xl border border-slate-200 bg-white p-6 space-y-4 scroll-mt-20">
         <div className="flex flex-col gap-2 border-b border-slate-100 pb-4 sm:flex-row sm:items-center sm:justify-between">
           <div className="flex items-center gap-2.5">
             <KeyRound className="h-5 w-5 text-blue-700 shrink-0" />
@@ -2789,11 +3038,11 @@ export const ConfiguracoesView: React.FC<ConfiguracoesViewProps> = ({
                         : 'Cliente';
                 const res = onAddTeamMemberInvite({
                   nome: inviteNome,
-                  emailOrUsername: inviteIdent,
-                  username: activeAddRole === 'gestor' ? inviteUsername : inviteIdent,
+                  emailOrUsername: activeAddRole === 'gestor' ? inviteIdent : inviteCpf || inviteIdent,
+                  username: activeAddRole === 'gestor' ? inviteUsername : inviteIdent || inviteCpf,
                   password: invitePassword,
                   telefone: activeAddRole === 'gestor' ? inviteTelefone : undefined,
-                  cpf: activeAddRole === 'gestor' ? inviteCpf : undefined,
+                  cpf: activeAddRole === 'gestor' ? inviteCpf : formatCpfCnpjBR(inviteCpf),
                   projetoId: activeAddRole === 'gestor' ? undefined : inviteProjectId,
                   role: activeAddRole,
                 });
@@ -2954,15 +3203,16 @@ export const ConfiguracoesView: React.FC<ConfiguracoesViewProps> = ({
                   </div>
                   <div>
                     <label className="mb-1 block text-[11px] font-medium text-slate-700">
-                      Login de Acesso *
+                      CPF / CNPJ *
                     </label>
                     <input
                       type="text"
+                      inputMode="numeric"
                       required
-                      value={inviteIdent}
-                      onChange={(e) => setInviteIdent(e.target.value)}
-                      placeholder={`Ex: ${activeAddRole}.joao`}
-                      className="w-full rounded-lg border border-slate-200 bg-white px-3 py-2 text-xs focus:border-blue-600 focus:outline-none"
+                      value={inviteCpf}
+                      onChange={(e) => setInviteCpf(formatCpfCnpjBR(e.target.value))}
+                      placeholder="000.000.000-00 ou CNPJ"
+                      className="w-full rounded-lg border border-slate-200 bg-white px-3 py-2 text-xs tabular-nums focus:border-blue-600 focus:outline-none"
                     />
                   </div>
                   <div>
@@ -3009,7 +3259,7 @@ export const ConfiguracoesView: React.FC<ConfiguracoesViewProps> = ({
                     >
                       {projects.map((p) => (
                         <option key={p.id} value={p.id}>
-                          {p.nome}
+                          {p.nome} {p.codigoObra ? `(Cód. ${p.codigoObra})` : ''}
                         </option>
                       ))}
                     </select>
@@ -3072,11 +3322,15 @@ export const ConfiguracoesView: React.FC<ConfiguracoesViewProps> = ({
                         : member.role === 'visitante'
                           ? 'border-slate-200 bg-slate-100 text-slate-700'
                           : 'border-emerald-200 bg-emerald-50 text-emerald-800';
-                  const linkedProject = member.projetoId
-                    ? projects.find((p) => p.id === member.projetoId)?.nome
-                    : null;
+                  const linkedProjectObj = member.projetoId
+                    ? projects.find((p) => p.id === member.projetoId)
+                    : undefined;
+                  const linkedProject = linkedProjectObj?.nome ?? null;
+                  const linkedObraCode = linkedProjectObj?.codigoObra ?? null;
                   const passRevealed = Boolean(revealedMemberPass[member.id]);
-                  const loginDisplay = member.username || member.emailOrUsername;
+                  const loginDisplay = member.role === 'gestor'
+                    ? (member.username || member.emailOrUsername)
+                    : (member.cpf || member.username || member.emailOrUsername);
                   return (
                     <div
                       key={member.id}
@@ -3091,18 +3345,20 @@ export const ConfiguracoesView: React.FC<ConfiguracoesViewProps> = ({
                           {linkedProject && (
                             <span className="text-[11px] text-slate-500 truncate">
                               · Obra: {linkedProject}
+                              {linkedObraCode ? ` (Cód. ${linkedObraCode})` : ''}
                             </span>
                           )}
                         </div>
                         <div className="flex flex-wrap items-center gap-x-3 gap-y-0.5 text-[11px] text-slate-600">
                           <span>
-                            Login: <strong className="font-mono text-slate-800">{loginDisplay}</strong>
+                            {member.role === 'gestor' ? 'Login:' : 'CPF/CNPJ:'}{' '}
+                            <strong className="font-mono text-slate-800">{loginDisplay}</strong>
                           </span>
                           {member.role === 'gestor' && member.emailOrUsername !== loginDisplay && (
                             <span>E-mail: {member.emailOrUsername}</span>
                           )}
                           {member.telefone && <span>Tel: {member.telefone}</span>}
-                          {member.cpf && <span>CPF: {member.cpf}</span>}
+                          {member.role === 'gestor' && member.cpf && <span>CPF: {member.cpf}</span>}
                           {member.password && (
                             <span className="inline-flex items-center gap-1">
                               Senha:{' '}
@@ -3136,7 +3392,10 @@ export const ConfiguracoesView: React.FC<ConfiguracoesViewProps> = ({
                           <button
                             type="button"
                             onClick={() => {
-                              const shareText = `Acesso MaisObra — ${roleLabel}\nNome: ${member.nome}\nLogin: ${loginDisplay}\nSenha: ${member.password}${linkedProject ? `\nObra: ${linkedProject}` : ''}`;
+                              const shareText =
+                                member.role === 'gestor'
+                                  ? `Acesso MaisObra — ${roleLabel}\nNome: ${member.nome}\nLogin: ${loginDisplay}\nSenha: ${member.password}`
+                                  : `Acesso MaisObra — ${roleLabel}\nNome: ${member.nome}\nObra: ${linkedProject || ''}\nCódigo da Obra: ${linkedObraCode || ''}\nCPF / CNPJ: ${loginDisplay}\nSenha: ${member.password}`;
                               void copyTextWithFallback(shareText).then((ok) => {
                                 if (ok) {
                                   setCopiedMemberId(member.id);
@@ -3190,7 +3449,7 @@ export const ConfiguracoesView: React.FC<ConfiguracoesViewProps> = ({
         </section>
       )}
 
-      {/* Credenciais & Login do Visitante e Equipe da Obra (Configurável pelo Gestor) */}
+      {/* Acesso Unificado da Obra: Construtor, Cliente e Visitante (Configurável pelo Gestor) */}
       {isGestor && (
         <section id="sec-cfg-visitante" className="rounded-xl border border-slate-200 bg-white p-6 space-y-6 scroll-mt-20">
           <div className="flex flex-col gap-3 border-b border-slate-100 pb-4 sm:flex-row sm:items-center sm:justify-between">
@@ -3198,82 +3457,208 @@ export const ConfiguracoesView: React.FC<ConfiguracoesViewProps> = ({
               <UserCheck className="mt-0.5 h-5 w-5 text-blue-700 shrink-0" />
               <div>
                 <h2 className="text-sm font-semibold text-slate-900">
-                  {copy.visitorAccessTitle} · Obra: {project.nome}
+                  Acesso da Obra (Construtor, Cliente e Visitante) · {project.nome}
                 </h2>
                 <p className="text-xs text-slate-500">
-                  Habilite e defina login e senha do Visitante exclusivamente para esta obra. O visitante vê a metragem e o andamento panorâmico e pode cadastrar CNPJ e enviar propostas, orçamentos e fotos.
+                  Selecione o perfil abaixo para configurar CPF / CNPJ, senha e validade desta obra respeitando as cotas e recursos do seu plano.
                 </p>
               </div>
             </div>
 
-            {visitorPortalLocked ? (
+            {selectedRoleLocked ? (
               <button
                 type="button"
                 onClick={() => onRequestVisitorUpgrade?.()}
                 className="inline-flex items-center gap-1.5 rounded-lg border border-amber-300 bg-amber-50 px-3 py-1.5 text-xs font-semibold text-amber-900 hover:bg-amber-100 whitespace-nowrap shrink-0"
               >
                 <Lock className="h-3.5 w-3.5 text-amber-600" />
-                Liberar no Plano Prata
+                Liberar no Plano Prata ({PLAN_CONFIGS.prata.priceFormatted}/mês)
               </button>
             ) : (
               <label className="inline-flex items-center gap-2 rounded-lg border border-slate-200 bg-slate-50 px-3 py-1.5 text-xs font-semibold text-slate-800 cursor-pointer shrink-0">
                 <input
                   type="checkbox"
-                  checked={vAtivo}
+                  checked={currentDraft.ativo}
                   onChange={(e) => {
                     const next = e.target.checked;
-                    const res = onUpdateProjectAuthAccount('visitante', { ativo: next });
+                    const res = onUpdateProjectAuthAccount(selectedAccessRole, { ativo: next });
                     if (res && res.ok === false) return;
-                    setVAtivo(next);
+                    updateCurrentDraft({ ativo: next });
                   }}
                   className="h-4 w-4 rounded border-slate-300 text-blue-700 focus:ring-blue-600"
                 />
-                {vAtivo ? 'Portal Visitante Habilitado' : 'Portal Visitante Desabilitado'}
+                {currentDraft.ativo
+                  ? `Acesso ${currentRoleLabel} Habilitado`
+                  : `Acesso ${currentRoleLabel} Desabilitado`}
               </label>
             )}
           </div>
 
-          <form onSubmit={handleSaveVisitorConfig} className="space-y-4">
+          {/* Highlighted 5-digit Obra Code generated by the app */}
+          <div className="flex flex-col gap-3 rounded-xl border border-blue-200 bg-blue-50/60 p-4 sm:flex-row sm:items-center sm:justify-between">
+            <div>
+              <span className="block text-[11px] font-semibold uppercase tracking-wide text-blue-800">
+                Código Único da Obra (gerado automaticamente pelo app)
+              </span>
+              <p className="mt-0.5 text-xs text-slate-600">
+                Construtor, Cliente e Visitante devem informar este código de 5 dígitos junto ao CPF/CNPJ cadastrado e à senha criada por você.
+              </p>
+            </div>
+            <div className="flex items-center gap-2 shrink-0">
+              <span className="rounded-lg border border-blue-200 bg-white px-4 py-2 font-mono text-lg font-bold tracking-[0.25em] text-blue-900 tabular-nums">
+                {activeObraCode}
+              </span>
+              <button
+                type="button"
+                onClick={handleCopyObraCode}
+                className="inline-flex items-center gap-1.5 rounded-lg bg-blue-700 px-3 py-2 text-xs font-semibold text-white hover:bg-blue-800 whitespace-nowrap"
+              >
+                {copiedObraCode ? <Check className="h-3.5 w-3.5" /> : <Copy className="h-3.5 w-3.5" />}
+                {copiedObraCode ? 'Copiado' : 'Copiar'}
+              </button>
+            </div>
+          </div>
+
+          {/* Quick Role Status & Plan Quota Overview */}
+          <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-3">
+            {(['construtor', 'cliente', 'visitante'] as const).map((role) => {
+              const meta = getRolePlanMeta(role);
+              const draft = accessDrafts[role];
+              const isSelected = selectedAccessRole === role;
+              return (
+                <button
+                  key={role}
+                  type="button"
+                  onClick={() => {
+                    setSelectedAccessRole(role);
+                    setAccessError('');
+                    setAccessSaved(false);
+                  }}
+                  className={`rounded-lg border p-3 text-left transition-colors ${
+                    isSelected
+                      ? 'border-blue-600 bg-blue-50/50'
+                      : 'border-slate-200 bg-slate-50/60 hover:bg-slate-50'
+                  }`}
+                >
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="text-xs font-semibold text-slate-900">
+                      {ROLE_LABELS_I18N[lang][role]}
+                    </span>
+                    <span
+                      className={`font-mono text-[11px] font-bold tabular-nums ${
+                        meta.featureLocked
+                          ? 'text-amber-700'
+                          : meta.limitReachedForEnable
+                            ? 'text-red-600'
+                            : 'text-emerald-700'
+                      }`}
+                    >
+                      {meta.used}/{isUnlimitedPlan ? '∞' : meta.max}
+                    </span>
+                  </div>
+                  <p className="mt-1 text-[11px] text-slate-600 truncate">
+                    {meta.featureLocked
+                      ? `Bloqueado · Plano Prata (${PLAN_CONFIGS.prata.priceFormatted}/mês)`
+                      : meta.isCurrentlyActive
+                        ? draft.cpfCnpj
+                          ? `Ativo · ${draft.cpfCnpj}`
+                          : 'Ativo nesta obra'
+                        : meta.limitReachedForEnable
+                          ? `Limite atingido (${meta.used}/${meta.max})`
+                          : 'Inativo nesta obra'}
+                  </p>
+                </button>
+              );
+            })}
+          </div>
+
+          {selectedRoleMeta.limitReachedForEnable && (
+            <div className="flex flex-col gap-2 rounded-lg border border-amber-200 bg-amber-50 px-3.5 py-2.5 text-xs text-amber-900 sm:flex-row sm:items-center sm:justify-between">
+              <span>
+                Limite de <strong>{currentRoleLabel}s</strong> do{' '}
+                <strong>{getPlanDisplayName(effectivePlanTier)}</strong> atingido ({selectedRoleMeta.used}/{selectedRoleMeta.max}). Desative outro acesso ou faça upgrade para o{' '}
+                <strong>{selectedRoleMeta.recommendedCfg.name}</strong> ({selectedRoleMeta.recommendedCfg.priceFormatted}/mês).
+              </span>
+              {onOpenPricing && (
+                <button
+                  type="button"
+                  onClick={onOpenPricing}
+                  className="inline-flex items-center gap-1 rounded-md border border-amber-300 bg-white px-2.5 py-1 text-[11px] font-semibold text-amber-900 hover:bg-amber-100 whitespace-nowrap shrink-0"
+                >
+                  Ver Planos
+                </button>
+              )}
+            </div>
+          )}
+
+          {/* Single Unified Form */}
+          <form onSubmit={handleSaveUnifiedAccess} className="space-y-4">
             <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-4">
               <div>
                 <label className="mb-1 block text-xs font-medium text-slate-700">
-                  Login / Usuário do Visitante *
+                  Tipo de Usuário *
+                </label>
+                <select
+                  value={selectedAccessRole}
+                  onChange={(e) => {
+                    setSelectedAccessRole(e.target.value as ProjectAccessRole);
+                    setAccessError('');
+                    setAccessSaved(false);
+                  }}
+                  className="w-full rounded-lg border border-slate-200 bg-white px-3 py-2 text-sm font-medium text-slate-900 focus:border-blue-600 focus:outline-none"
+                >
+                  <option value="construtor">
+                    Construtor ({usageCounts?.builders ?? 0}/{isUnlimitedPlan ? '∞' : (subscription?.maxBuilders ?? effectivePlanCfg.maxBuilders)})
+                  </option>
+                  <option value="cliente">
+                    Cliente ({usageCounts?.clients ?? 0}/{isUnlimitedPlan ? '∞' : (subscription?.maxClients ?? effectivePlanCfg.maxClients)})
+                  </option>
+                  <option value="visitante">
+                    Visitante{visitorPortalLocked ? ' (Plano Prata)' : ` (${usageCounts?.visitors ?? 0}/${isUnlimitedPlan ? '∞' : (subscription?.maxVisitors ?? effectivePlanCfg.maxVisitors)})`}
+                  </option>
+                </select>
+              </div>
+
+              <div>
+                <label className="mb-1 block text-xs font-medium text-slate-700">
+                  CPF / CNPJ do {currentRoleLabel} *
                 </label>
                 <input
                   type="text"
+                  inputMode="numeric"
                   required
-                  value={vUsername}
-                  onChange={(e) => setVUsername(e.target.value)}
-                  placeholder="Ex: visita.obra1"
-                  className="w-full rounded-lg border border-slate-200 px-3 py-2 text-sm focus:border-blue-600 focus:outline-none"
+                  value={currentDraft.cpfCnpj}
+                  onChange={(e) => updateCurrentDraft({ cpfCnpj: formatCpfCnpjBR(e.target.value) })}
+                  placeholder="000.000.000-00 ou CNPJ"
+                  className="w-full rounded-lg border border-slate-200 px-3 py-2 text-sm tabular-nums focus:border-blue-600 focus:outline-none"
                 />
               </div>
 
               <div>
                 <label className="mb-1 block text-xs font-medium text-slate-700">
-                  Senha do Visitante *
+                  Senha do {currentRoleLabel} *
                 </label>
                 <div className="relative">
                   <input
-                    type={showVisitorPass ? 'text' : 'password'}
-                    required
-                    value={vPassword}
-                    onChange={(e) => setVPassword(e.target.value)}
-                    placeholder="Defina a senha"
+                    type={showAccessPass ? 'text' : 'password'}
+                    required={!supabaseStatus.multiUserReady}
+                    value={currentDraft.password}
+                    onChange={(e) => updateCurrentDraft({ password: e.target.value })}
+                    placeholder={supabaseStatus.multiUserReady ? 'Deixe vazio para manter' : 'Defina a senha'}
                     className="w-full rounded-lg border border-slate-200 pl-3 pr-16 py-2 text-sm tabular-nums focus:border-blue-600 focus:outline-none"
                   />
                   <div className="absolute right-1.5 top-1/2 -translate-y-1/2 flex items-center gap-0.5">
                     <button
                       type="button"
-                      onClick={() => setShowVisitorPass((s) => !s)}
+                      onClick={() => setShowAccessPass((s) => !s)}
                       className="rounded p-1 text-slate-400 hover:text-slate-700"
                       title="Mostrar ou ocultar senha"
                     >
-                      {showVisitorPass ? <EyeOff className="h-3.5 w-3.5" /> : <Eye className="h-3.5 w-3.5" />}
+                      {showAccessPass ? <EyeOff className="h-3.5 w-3.5" /> : <Eye className="h-3.5 w-3.5" />}
                     </button>
                     <button
                       type="button"
-                      onClick={handleGenerateVisitorPassword}
+                      onClick={handleGenerateAccessPassword}
                       className="rounded p-1 text-blue-700 hover:bg-blue-50"
                       title="Gerar senha aleatória"
                     >
@@ -3289,230 +3674,122 @@ export const ConfiguracoesView: React.FC<ConfiguracoesViewProps> = ({
                 </label>
                 <input
                   type="text"
-                  value={vDisplayName}
-                  onChange={(e) => setVDisplayName(e.target.value)}
-                  placeholder="Ex: Fornecedor / Parceiro"
+                  value={currentDraft.displayName}
+                  onChange={(e) => updateCurrentDraft({ displayName: e.target.value })}
+                  placeholder={
+                    selectedAccessRole === 'construtor'
+                      ? 'Ex: Eng. / Mestre da Obra'
+                      : selectedAccessRole === 'cliente'
+                        ? 'Ex: Proprietário da Obra'
+                        : 'Ex: Fornecedor / Parceiro'
+                  }
                   className="w-full rounded-lg border border-slate-200 px-3 py-2 text-sm focus:border-blue-600 focus:outline-none"
                 />
               </div>
+            </div>
 
+            <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
               <div>
                 <label className="mb-1 block text-xs font-medium text-slate-700">
                   Validade do Acesso (opcional)
                 </label>
                 <input
                   type="date"
-                  value={vExpiraEm}
-                  onChange={(e) => setVExpiraEm(e.target.value)}
+                  value={currentDraft.expiraEm}
+                  onChange={(e) => updateCurrentDraft({ expiraEm: e.target.value })}
                   className="w-full rounded-lg border border-slate-200 px-3 py-2 text-sm tabular-nums focus:border-blue-600 focus:outline-none"
                 />
               </div>
-            </div>
-
-            <div>
-              <label className="mb-1 block text-xs font-medium text-slate-700">
-                Observações do Acesso Visitante
-              </label>
-              <input
-                type="text"
-                value={vObs}
-                onChange={(e) => setVObs(e.target.value)}
-                placeholder="Ex: Acesso liberado para envio de propostas de esquadrias e marmoraria"
-                className="w-full rounded-lg border border-slate-200 px-3 py-2 text-sm focus:border-blue-600 focus:outline-none"
-              />
+              <div className="sm:col-span-2">
+                <label className="mb-1 block text-xs font-medium text-slate-700">
+                  Observações do Acesso ({currentRoleLabel})
+                </label>
+                <input
+                  type="text"
+                  value={currentDraft.obs}
+                  onChange={(e) => updateCurrentDraft({ obs: e.target.value })}
+                  placeholder={
+                    selectedAccessRole === 'visitante'
+                      ? 'Ex: Acesso liberado para envio de propostas de esquadrias e marmoraria'
+                      : selectedAccessRole === 'construtor'
+                        ? 'Ex: Acesso operacional para acompanhamento da execução da obra'
+                        : 'Ex: Acesso do proprietário para acompanhamento da obra'
+                  }
+                  className="w-full rounded-lg border border-slate-200 px-3 py-2 text-sm focus:border-blue-600 focus:outline-none"
+                />
+              </div>
             </div>
 
             <div className="flex flex-wrap items-center justify-between gap-3 pt-1">
               <div className="flex flex-wrap items-center gap-2">
                 <button
                   type="button"
-                  onClick={handleCopyVisitorInvite}
+                  onClick={handleCopyUnifiedInvite}
                   className="inline-flex items-center gap-1.5 rounded-lg border border-slate-200 bg-white px-3 py-1.5 text-xs font-medium text-slate-700 hover:bg-slate-50"
                 >
                   {copiedInvite ? <Check className="h-3.5 w-3.5 text-emerald-600" /> : <Copy className="h-3.5 w-3.5" />}
-                  {copiedInvite ? 'Convite Copiado' : 'Copiar Login e Senha'}
+                  {copiedInvite ? 'Convite Copiado' : `Copiar Acesso (${currentRoleLabel})`}
                 </button>
                 <button
                   type="button"
-                  onClick={() => onOpenWhatsApp(visitorInviteText, '', vDisplayName || 'Visitante')}
+                  onClick={() => onOpenWhatsApp(unifiedInviteText, '', currentDraft.displayName || currentRoleLabel)}
                   className="inline-flex items-center gap-1.5 rounded-lg border border-emerald-200 bg-emerald-50 px-3 py-1.5 text-xs font-semibold text-emerald-800 hover:bg-emerald-100"
                 >
                   <MessageCircle className="h-3.5 w-3.5" />
                   Enviar Convite via WhatsApp
                 </button>
-                {visitorSaved && (
+                {accessSaved && (
                   <span className="inline-flex items-center gap-1 text-xs font-medium text-emerald-700">
                     <Check className="h-3.5 w-3.5" /> {copy.savedFeedback}
                   </span>
                 )}
-                {visitorError && (
-                  <span className="text-xs font-medium text-red-600">{visitorError}</span>
+                {accessError && (
+                  <span className="text-xs font-medium text-red-600">{accessError}</span>
                 )}
               </div>
 
               <button
-                type={visitorPortalLocked ? 'button' : 'submit'}
-                onClick={visitorPortalLocked ? () => onRequestVisitorUpgrade?.() : undefined}
+                type={selectedRoleLocked ? 'button' : 'submit'}
+                onClick={selectedRoleLocked ? () => onRequestVisitorUpgrade?.() : undefined}
                 className={`inline-flex items-center gap-1.5 rounded-lg px-4 py-2 text-xs font-semibold whitespace-nowrap ${
-                  visitorPortalLocked
+                  selectedRoleLocked
                     ? 'border border-amber-300 bg-amber-50 text-amber-900 hover:bg-amber-100'
                     : 'bg-blue-700 text-white hover:bg-blue-800'
                 }`}
               >
-                {visitorPortalLocked && <Lock className="h-3.5 w-3.5 text-amber-600" />}
-                {visitorPortalLocked ? 'Liberar no Plano Prata' : 'Salvar Login do Visitante'}
+                {selectedRoleLocked && <Lock className="h-3.5 w-3.5 text-amber-600" />}
+                {selectedRoleLocked
+                  ? `Liberar no Plano Prata (${PLAN_CONFIGS.prata.priceFormatted}/mês)`
+                  : `Salvar Acesso do ${currentRoleLabel}`}
               </button>
             </div>
           </form>
 
-          {/* Logins Interligados a esta Obra (Construtor & Cliente) + Conta Gestor */}
-          <form onSubmit={handleSavePortalAccesses} className="border-t border-slate-100 pt-5 space-y-3">
-            <div>
-              <div className="flex items-center gap-2">
-                <KeyRound className="h-4 w-4 text-slate-600" />
-                <h3 className="text-xs font-semibold text-slate-900">
-                  Acessos Interligados a Esta Obra ({project.nome}) & Conta do Gestor
-                </h3>
-              </div>
-              <p className="mt-0.5 text-[11px] text-slate-500">
-                Somente o Gestor acessa com e-mail, celular, CPF ou usuário. Construtor, Cliente e Visitante acessam exclusivamente com o login e a senha definidos pelo Gestor abaixo.
-              </p>
-            </div>
-
-            <div className="grid grid-cols-1 gap-3 md:grid-cols-3">
-              {/* Gestor Root Account */}
-              <div className="rounded-lg border border-slate-200 bg-slate-50 p-3.5 space-y-2.5">
-                <div className="flex items-center justify-between">
-                  <span className="text-xs font-semibold text-slate-900">
-                    {ROLE_LABELS_I18N[lang].gestor} (Todas as obras)
-                  </span>
-                </div>
-                <div>
-                  <label className="mb-0.5 block text-[11px] text-slate-500">Usuário</label>
-                  <input
-                    type="text"
-                    value={gUsernameDraft}
-                    onChange={(e) => setGUsernameDraft(e.target.value)}
-                    className="w-full rounded-md border border-slate-200 bg-white px-2.5 py-1.5 text-xs focus:border-blue-600 focus:outline-none"
-                  />
-                </div>
-                <div>
-                  <label className="mb-0.5 block text-[11px] text-slate-500">Senha</label>
-                  <div className="relative">
-                    <input
-                      type={showRolePasswords.gestor ? 'text' : 'password'}
-                      value={gPasswordDraft}
-                      onChange={(e) => setGPasswordDraft(e.target.value)}
-                      placeholder={supabaseStatus.multiUserReady ? 'Deixe vazio para manter atual' : 'Senha'}
-                      className="w-full rounded-md border border-slate-200 bg-white pl-2.5 pr-8 py-1.5 text-xs tabular-nums focus:border-blue-600 focus:outline-none"
-                    />
-                    <button
-                      type="button"
-                      onClick={() =>
-                        setShowRolePasswords((prev) => ({ ...prev, gestor: !prev.gestor }))
-                      }
-                      className="absolute right-1.5 top-1/2 -translate-y-1/2 rounded p-1 text-slate-400 hover:text-slate-700"
-                    >
-                      {showRolePasswords.gestor ? (
-                        <EyeOff className="h-3 w-3" />
-                      ) : (
-                        <Eye className="h-3 w-3" />
-                      )}
-                    </button>
-                  </div>
-                </div>
-              </div>
-
-              {/* Project-linked Construtor & Cliente */}
-              {(['construtor', 'cliente'] as const).map((role) => {
-                const isConstrutor = role === 'construtor';
-                const uVal = isConstrutor ? cUsernameDraft : clUsernameDraft;
-                const pVal = isConstrutor ? cPasswordDraft : clPasswordDraft;
-                const aVal = isConstrutor ? cAtivoDraft : clAtivoDraft;
-                const setU = isConstrutor ? setCUsernameDraft : setClUsernameDraft;
-                const setP = isConstrutor ? setCPasswordDraft : setClPasswordDraft;
-                const setA = isConstrutor ? setCAtivoDraft : setClAtivoDraft;
-                const isPassVisible = showRolePasswords[role];
-                return (
-                  <div
-                    key={role}
-                    className="rounded-lg border border-slate-200 bg-slate-50 p-3.5 space-y-2.5"
-                  >
-                    <div className="flex items-center justify-between">
-                      <span className="text-xs font-semibold text-slate-900">
-                        {ROLE_LABELS_I18N[lang][role]} desta obra
-                      </span>
-                      <label className="inline-flex items-center gap-1.5 text-[11px] text-slate-600 cursor-pointer">
-                        <input
-                          type="checkbox"
-                          checked={aVal}
-                          onChange={(e) => setA(e.target.checked)}
-                          className="h-3.5 w-3.5 rounded border-slate-300 text-blue-700"
-                        />
-                        Ativo
-                      </label>
-                    </div>
-                    <div>
-                      <label className="mb-0.5 block text-[11px] text-slate-500">Usuário</label>
-                      <input
-                        type="text"
-                        value={uVal}
-                        onChange={(e) => setU(e.target.value)}
-                        className="w-full rounded-md border border-slate-200 bg-white px-2.5 py-1.5 text-xs focus:border-blue-600 focus:outline-none"
-                      />
-                    </div>
-                    <div>
-                      <label className="mb-0.5 block text-[11px] text-slate-500">Senha</label>
-                      <div className="relative">
-                        <input
-                          type={isPassVisible ? 'text' : 'password'}
-                          value={pVal}
-                          onChange={(e) => setP(e.target.value)}
-                          placeholder={supabaseStatus.multiUserReady ? 'Deixe vazio para manter atual' : 'Senha'}
-                          className="w-full rounded-md border border-slate-200 bg-white pl-2.5 pr-8 py-1.5 text-xs tabular-nums focus:border-blue-600 focus:outline-none"
-                        />
-                        <button
-                          type="button"
-                          onClick={() =>
-                            setShowRolePasswords((prev) => ({
-                              ...prev,
-                              [role]: !prev[role],
-                            }))
-                          }
-                          className="absolute right-1.5 top-1/2 -translate-y-1/2 rounded p-1 text-slate-400 hover:text-slate-700"
-                        >
-                          {isPassVisible ? (
-                            <EyeOff className="h-3 w-3" />
-                          ) : (
-                            <Eye className="h-3 w-3" />
-                          )}
-                        </button>
-                      </div>
-                    </div>
-                  </div>
-                );
-              })}
-            </div>
-
-            <div className="flex flex-wrap items-center justify-between gap-2 pt-1">
-              <div>
-                {accessesSaved && (
-                  <span className="inline-flex items-center gap-1 text-xs font-medium text-emerald-700">
-                    <Check className="h-3.5 w-3.5" /> {copy.savedFeedback}
-                  </span>
-                )}
-                {accessesError && (
-                  <span className="text-xs font-medium text-red-600">{accessesError}</span>
-                )}
-              </div>
-              <button
-                type="submit"
-                className="rounded-lg bg-blue-700 px-4 py-2 text-xs font-semibold text-white hover:bg-blue-800 whitespace-nowrap"
-              >
-                Salvar Acessos da Obra e Gestor
-              </button>
-            </div>
-          </form>
+          <div className="flex flex-wrap items-center justify-between gap-2 border-t border-slate-100 pt-3 text-[11px] text-slate-500">
+            <span>
+              Plano atual:{' '}
+              <strong className="text-slate-700">
+                {subscription?.developerFullAccess
+                  ? 'Acesso Total (sem limites)'
+                  : `${getPlanDisplayName(effectivePlanTier)} (${effectivePlanCfg.priceFormatted}/mês)`}
+              </strong>
+              {!isUnlimitedPlan && (
+                <>
+                  {' · '}Cotas: {subscription?.maxBuilders ?? effectivePlanCfg.maxBuilders} Construtor(es),{' '}
+                  {subscription?.maxClients ?? effectivePlanCfg.maxClients} Cliente(s),{' '}
+                  {subscription?.maxVisitors ?? effectivePlanCfg.maxVisitors} Visitante(s)
+                </>
+              )}
+            </span>
+            <button
+              type="button"
+              onClick={() => document.getElementById('sec-cfg-senha')?.scrollIntoView({ behavior: 'smooth', block: 'start' })}
+              className="inline-flex items-center gap-1 font-medium text-blue-700 hover:underline"
+            >
+              <KeyRound className="h-3 w-3" />
+              Alterar minha senha de Gestor
+            </button>
+          </div>
         </section>
       )}
 

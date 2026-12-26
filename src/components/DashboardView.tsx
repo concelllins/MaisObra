@@ -169,18 +169,25 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
     setImgError(false);
   }, [project.capaUrl]);
 
+  const canSeeViability = canSeeFinance && activeRole !== 'cliente';
+
   useEffect(() => {
-    if (!canSeeFinance && (hubMode === 'financeiro' || hubMode === 'viabilidade')) {
+    if (
+      (!canSeeFinance && (hubMode === 'financeiro' || hubMode === 'viabilidade')) ||
+      (!canSeeViability && hubMode === 'viabilidade')
+    ) {
       setHubMode('geral');
     }
-  }, [canSeeFinance, hubMode]);
+  }, [canSeeFinance, canSeeViability, hubMode]);
 
   useEffect(() => {
     if (!navSignal) return;
     if (navSignal.type === 'hub') {
       const target = navSignal.value;
-      if (target === 'financeiro' || target === 'viabilidade') {
+      if (target === 'financeiro') {
         if (canSeeFinance) setHubMode(target);
+      } else if (target === 'viabilidade') {
+        if (canSeeViability) setHubMode(target);
       } else if (target === 'resumo' || target === 'geral') {
         setHubMode(target);
       }
@@ -195,10 +202,11 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
         }, 60);
       }
     }
-  }, [navSignal?.seq, canSeeFinance]);
+  }, [navSignal?.seq, canSeeFinance, canSeeViability]);
 
   const switchHubMode = (nextMode: DashboardHubMode) => {
-    if ((nextMode === 'financeiro' || nextMode === 'viabilidade') && !canSeeFinance) return;
+    if (nextMode === 'financeiro' && !canSeeFinance) return;
+    if (nextMode === 'viabilidade' && !canSeeViability) return;
     setHubMode(nextMode);
     onTopicSync?.(`hub:${nextMode}`);
     window.scrollTo({ top: 0, behavior: 'smooth' });
@@ -213,7 +221,7 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
       switchHubMode('financeiro');
       return;
     }
-    if (targetTab === 'viabilidade' && canSeeFinance) {
+    if (targetTab === 'viabilidade' && canSeeViability) {
       switchHubMode('viabilidade');
       return;
     }
@@ -774,7 +782,7 @@ Atualizado em ${formatDateBR(new Date().toISOString())}`;
         />
       )}
 
-      {hubMode === 'viabilidade' && canSeeFinance && (
+      {hubMode === 'viabilidade' && canSeeViability && (
         <ViabilidadeView
           project={project}
           canEdit={canEditViabilidade}
@@ -1401,21 +1409,25 @@ Atualizado em ${formatDateBR(new Date().toISOString())}`;
                       Outros custos ({formatCurrency(finSummary.outrosCustosObra)}) inclusos no Previsto
                     </p>
                   )}
-                  <div className="mt-1.5 border-t border-slate-100 pt-1.5 flex items-center justify-between gap-2">
-                    <span>Lucro Previsto M.O. (Viab.):</span>
-                    <button
-                      type="button"
-                      onClick={() => handleEmbeddedNavigate('viabilidade')}
-                      className={`font-semibold hover:underline ${
-                        previewValues.lucroPrevistoMo >= 0 ? 'text-emerald-700' : 'text-red-600'
-                      }`}
-                    >
-                      {formatCurrency(previewValues.lucroPrevistoMo)} ({formatNumber(previewValues.margemLucroMoPct, 1)}%)
-                    </button>
-                  </div>
-                  <p className="text-[10px] text-slate-400">
-                    M.O. Orçada {formatCompactBRL(previewValues.moTotal)} − Efetivo Gestor {formatCompactBRL(viability.custoEfetivoMaoDeObra)}
-                  </p>
+                  {activeRole !== 'cliente' && (
+                    <>
+                      <div className="mt-1.5 border-t border-slate-100 pt-1.5 flex items-center justify-between gap-2">
+                        <span>Lucro Previsto M.O. (Viab.):</span>
+                        <button
+                          type="button"
+                          onClick={() => handleEmbeddedNavigate('viabilidade')}
+                          className={`font-semibold hover:underline ${
+                            previewValues.lucroPrevistoMo >= 0 ? 'text-emerald-700' : 'text-red-600'
+                          }`}
+                        >
+                          {formatCurrency(previewValues.lucroPrevistoMo)} ({formatNumber(previewValues.margemLucroMoPct, 1)}%)
+                        </button>
+                      </div>
+                      <p className="text-[10px] text-slate-400">
+                        M.O. Orçada {formatCompactBRL(previewValues.moTotal)} − Efetivo Gestor {formatCompactBRL(viability.custoEfetivoMaoDeObra)}
+                      </p>
+                    </>
+                  )}
                 </div>
               </div>
             </div>
@@ -1519,7 +1531,11 @@ Atualizado em ${formatDateBR(new Date().toISOString())}`;
         id="sec-dash-central"
         aria-label="Módulos integrados de Financeiro, Viabilidade e Resumo"
         className={`grid grid-cols-1 gap-4 scroll-mt-20 ${
-          canSeeFinance ? 'lg:grid-cols-3' : 'lg:grid-cols-1'
+          canSeeViability
+            ? 'lg:grid-cols-3'
+            : canSeeFinance
+              ? 'lg:grid-cols-2'
+              : 'lg:grid-cols-1'
         }`}
       >
         {canSeeFinance && (
@@ -1582,7 +1598,7 @@ Atualizado em ${formatDateBR(new Date().toISOString())}`;
           </div>
         )}
 
-        {canSeeFinance && (
+        {canSeeViability && (
           <div className="overflow-hidden rounded-2xl border border-slate-200 bg-white flex flex-col justify-between">
             <div>
               <div className="maisobra-rail border-b-accent flex items-center justify-between gap-2 px-5 py-3.5">

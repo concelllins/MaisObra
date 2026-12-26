@@ -2,7 +2,9 @@ import React, { useMemo, useRef, useState } from 'react';
 import {
   AlertTriangle,
   Calculator,
+  CheckCircle2,
   ChevronRight,
+  Clock,
   Download,
   Edit3,
   Filter,
@@ -106,6 +108,9 @@ export const FinanceiroView: React.FC<FinanceiroViewProps> = ({
   const [editingAportes, setEditingAportes] = useState(false);
   const [aportesDraft, setAportesDraft] = useState('');
   const cancelAportesRef = useRef(false);
+  const [editingPrevisto, setEditingPrevisto] = useState(false);
+  const [previstoDraft, setPrevistoDraft] = useState('');
+  const cancelPrevistoRef = useRef(false);
 
   const handleSelectCategory = React.useCallback((cat: FinanceCategory | null) => {
     setSelectedCategory(cat);
@@ -186,6 +191,73 @@ export const FinanceiroView: React.FC<FinanceiroViewProps> = ({
     if (!onUpdateProjectDetails) return;
     onUpdateProjectDetails({ aportesRecebidosManual: parsed });
   };
+
+  const startEditingPrevisto = () => {
+    if (!canEditCalc && activeRole !== 'gestor') return;
+    cancelPrevistoRef.current = false;
+    setEditingPrevisto(true);
+    setPrevistoDraft(
+      finSummary.custoTotalPrevisto > 0
+        ? String(finSummary.custoTotalPrevisto).replace('.', ',')
+        : ''
+    );
+  };
+
+  const commitEditingPrevisto = () => {
+    if (cancelPrevistoRef.current) {
+      cancelPrevistoRef.current = false;
+      setEditingPrevisto(false);
+      return;
+    }
+    const parsed = roundTwo(Math.max(0, parseFlexibleDecimal(previstoDraft)));
+    setEditingPrevisto(false);
+    if (!onUpdateProjectDetails) return;
+    onUpdateProjectDetails({ orcamentoTotalPrevisto: parsed });
+  };
+
+  const recebimentosResumo = useMemo(() => {
+    const allAportes = project.financeiro
+      .filter((f) => f.tipo === 'aporte')
+      .slice()
+      .sort((a, b) => b.data.localeCompare(a.data));
+    let totalAReceberPrevisto = 0;
+    let totalAReceberAtrasado = 0;
+    allAportes.forEach((ap) => {
+      if (ap.status === 'previsto') totalAReceberPrevisto += Number(ap.valor) || 0;
+      else if (ap.status === 'atrasado') totalAReceberAtrasado += Number(ap.valor) || 0;
+    });
+    const totalPrevistoReceber = roundTwo(
+      finSummary.aportesRecebidos + finSummary.aportesEmAberto
+    );
+
+    const totalFolhaEquipe = roundTwo(
+      (project.colaboradores || []).reduce((acc, col) => {
+        const net = (col.pagamentos || []).reduce((sum, pg) => {
+          const val = Number(pg.valor) || 0;
+          return sum + ((pg.tipo || 'pagamento') === 'desconto' ? -val : val);
+        }, 0);
+        return acc + net;
+      }, 0)
+    );
+
+    const diferencaPrevistoEfetivo = roundTwo(
+      finSummary.custoTotalPrevisto - finSummary.custoTotalEfetivo
+    );
+    const pctEfetivoSobrePrevisto =
+      finSummary.custoTotalPrevisto > 0
+        ? roundTwo((finSummary.custoTotalEfetivo / finSummary.custoTotalPrevisto) * 100)
+        : 0;
+
+    return {
+      allAportes,
+      totalAReceberPrevisto: roundTwo(totalAReceberPrevisto),
+      totalAReceberAtrasado: roundTwo(totalAReceberAtrasado),
+      totalPrevistoReceber,
+      totalFolhaEquipe,
+      diferencaPrevistoEfetivo,
+      pctEfetivoSobrePrevisto,
+    };
+  }, [project.financeiro, project.colaboradores, finSummary]);
 
   const calcPreview = useMemo(
     () =>
@@ -303,6 +375,18 @@ export const FinanceiroView: React.FC<FinanceiroViewProps> = ({
     setModalOpen(true);
   };
 
+  const handleOpenNewRecebimento = (nextStatus: 'pago' | 'previsto') => {
+    handleSelectCategory(null);
+    setTipo('aporte');
+    setCategoria('Outros');
+    setStatus(nextStatus);
+    setData(todayISO());
+    setEtapaId('');
+    setDescricao('');
+    setValor('');
+    setModalOpen(true);
+  };
+
   const handleSubmit = (e: React.FormEvent) => {
     e.preventDefault();
     onAddLancamento({
@@ -375,6 +459,354 @@ export const FinanceiroView: React.FC<FinanceiroViewProps> = ({
           )}
         </div>
       </div>
+
+      {/* Painel de Recebidos & A Receber + Comparativo Automático Previsto × Efetivo */}
+      <section
+        id="sec-fin-recebimentos"
+        className="grid grid-cols-1 gap-4 xl:grid-cols-12 scroll-mt-20"
+      >
+        {/* Left: Valores Recebidos & A Receber */}
+        <div className="rounded-xl border border-slate-200 bg-white p-5 xl:col-span-6 space-y-4">
+          <div className="flex flex-wrap items-start justify-between gap-2 border-b border-slate-100 pb-3">
+            <div>
+              <h2 className="inline-flex items-center gap-1.5 text-sm font-bold text-slate-900">
+                <Wallet className="h-4 w-4 text-emerald-700" />
+                Valores Recebidos & A Receber
+              </h2>
+              <p className="text-[11px] text-slate-500">
+                Aponte entradas do cliente e acompanhe o que ainda está em aberto
+              </p>
+            </div>
+            {canLaunch && (
+              <div className="flex flex-wrap items-center gap-1.5">
+                <button
+                  type="button"
+                  onClick={() => handleOpenNewRecebimento('pago')}
+                  className="inline-flex items-center gap-1 rounded-lg bg-emerald-700 px-2.5 py-1.5 text-[11px] font-semibold text-white hover:bg-emerald-800 whitespace-nowrap"
+                >
+                  <Plus className="h-3 w-3" />
+                  Recebido
+                </button>
+                <button
+                  type="button"
+                  onClick={() => handleOpenNewRecebimento('previsto')}
+                  className="inline-flex items-center gap-1 rounded-lg border border-amber-300 bg-amber-50 px-2.5 py-1.5 text-[11px] font-semibold text-amber-900 hover:bg-amber-100 whitespace-nowrap"
+                >
+                  <Clock className="h-3 w-3" />
+                  A Receber
+                </button>
+              </div>
+            )}
+          </div>
+
+          <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-3">
+            <div className="rounded-lg border border-emerald-200 bg-emerald-50/60 p-3">
+              <span className="block text-[11px] font-medium text-emerald-800">Recebido</span>
+              <p className="mt-1 font-mono text-base font-bold text-emerald-900 tabular-nums">
+                {formatCurrency(finSummary.aportesRecebidos)}
+              </p>
+              <span className="block text-[10px] text-emerald-700">
+                Caixa real: {formatCurrency(liveCaixaLiquido)}
+              </span>
+            </div>
+            <div className="rounded-lg border border-amber-200 bg-amber-50/60 p-3">
+              <span className="block text-[11px] font-medium text-amber-800">A Receber</span>
+              <p className="mt-1 font-mono text-base font-bold text-amber-900 tabular-nums">
+                {formatCurrency(finSummary.aportesEmAberto)}
+              </p>
+              <span className="block text-[10px] text-amber-700 tabular-nums">
+                {recebimentosResumo.totalAReceberAtrasado > 0
+                  ? `${formatCurrency(recebimentosResumo.totalAReceberAtrasado)} atrasado`
+                  : 'Previsto em aberto'}
+              </span>
+            </div>
+            <div className="rounded-lg border border-slate-200 bg-slate-50 p-3">
+              <span className="block text-[11px] font-medium text-slate-600">
+                Total (Rec. + A Rec.)
+              </span>
+              <p className="mt-1 font-mono text-base font-bold text-slate-900 tabular-nums">
+                {formatCurrency(recebimentosResumo.totalPrevistoReceber)}
+              </p>
+              <span className="block text-[10px] text-slate-500">
+                {recebimentosResumo.allAportes.length}{' '}
+                {recebimentosResumo.allAportes.length === 1 ? 'registro' : 'registros'}
+              </span>
+            </div>
+          </div>
+
+          {recebimentosResumo.allAportes.length === 0 ? (
+            <p className="rounded-lg border border-dashed border-slate-200 bg-slate-50/70 px-3 py-4 text-center text-xs text-slate-600">
+              Nenhum recebimento ou valor a receber lançado ainda. Use os botões acima para apontar.
+            </p>
+          ) : (
+            <div className="max-h-48 overflow-y-auto rounded-lg border border-slate-200 divide-y divide-slate-100">
+              {recebimentosResumo.allAportes.map((ap) => {
+                const isRecebido = ap.status === 'pago';
+                const isAtrasado = ap.status === 'atrasado';
+                return (
+                  <div
+                    key={ap.id}
+                    className="flex items-center justify-between gap-2 px-3 py-2 text-xs hover:bg-slate-50"
+                  >
+                    <div className="min-w-0 space-y-0.5">
+                      <div className="flex flex-wrap items-center gap-1.5">
+                        <span
+                          className={`rounded px-1.5 py-0.5 text-[10px] font-bold ${
+                            isRecebido
+                              ? 'bg-emerald-100 text-emerald-800'
+                              : isAtrasado
+                                ? 'bg-rose-100 text-rose-800'
+                                : 'bg-amber-100 text-amber-800'
+                          }`}
+                        >
+                          {isRecebido ? 'Recebido' : isAtrasado ? 'Atrasado' : 'A Receber'}
+                        </span>
+                        <span className="font-mono font-semibold text-slate-900 tabular-nums">
+                          {formatDateBR(ap.data)}
+                        </span>
+                        <span className="truncate font-medium text-slate-700">
+                          {ap.descricao || 'Aporte do cliente'}
+                        </span>
+                      </div>
+                    </div>
+
+                    <div className="flex items-center gap-1.5 shrink-0">
+                      <span
+                        className={`font-mono font-bold tabular-nums ${
+                          isRecebido ? 'text-emerald-700' : 'text-amber-800'
+                        }`}
+                      >
+                        {formatCurrency(ap.valor)}
+                      </span>
+                      {canLaunch && !isRecebido && (
+                        <button
+                          type="button"
+                          onClick={() => onUpdateLancamento(ap.id, { status: 'pago' })}
+                          className="inline-flex items-center gap-1 rounded-md border border-emerald-200 bg-emerald-50 px-2 py-1 text-[10px] font-semibold text-emerald-800 hover:bg-emerald-100"
+                          title="Marcar como recebido"
+                        >
+                          <CheckCircle2 className="h-3 w-3" />
+                          Receber
+                        </button>
+                      )}
+                      {canLaunch && (
+                        <button
+                          type="button"
+                          onClick={() => onDeleteLancamento(ap.id)}
+                          className="rounded p-1 text-slate-400 hover:bg-rose-50 hover:text-rose-600"
+                          title="Excluir registro"
+                        >
+                          <Trash2 className="h-3.5 w-3.5" />
+                        </button>
+                      )}
+                    </div>
+                  </div>
+                );
+              })}
+            </div>
+          )}
+        </div>
+
+        {/* Right: Calculadora Automática Interligada — Custo Previsto × Efetivo */}
+        <div className="rounded-xl border border-slate-200 bg-white p-5 xl:col-span-6 space-y-4">
+          <div className="flex flex-wrap items-start justify-between gap-2 border-b border-slate-100 pb-3">
+            <div>
+              <h2 className="inline-flex items-center gap-1.5 text-sm font-bold text-slate-900">
+                <Calculator className="h-4 w-4 text-blue-700" />
+                Custo Previsto × Custo Efetivo (Automático)
+              </h2>
+              <p className="text-[11px] text-slate-500">
+                Sincronizado com todo o app — alterando o previsto aqui, recalcula em todas as abas
+              </p>
+            </div>
+          </div>
+
+          <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-3">
+            <div className="rounded-lg border border-blue-200 bg-blue-50/50 p-3">
+              <span className="block text-[11px] font-medium text-blue-800">
+                Custo Previsto da Obra
+              </span>
+              {(canEditCalc || activeRole === 'gestor') && onUpdateProjectDetails ? (
+                <div className="mt-1 flex items-center rounded-md border border-blue-200 bg-white px-2 py-1 focus-within:border-blue-600">
+                  <span className="mr-1 font-mono text-xs text-slate-500">R$</span>
+                  <input
+                    type="text"
+                    inputMode="decimal"
+                    aria-label="Custo previsto da obra (editável)"
+                    value={
+                      editingPrevisto
+                        ? previstoDraft
+                        : formatNumber(finSummary.custoTotalPrevisto, 2)
+                    }
+                    onFocus={(e) => {
+                      startEditingPrevisto();
+                      requestAnimationFrame(() => e.target.select());
+                    }}
+                    onChange={(e) => setPrevistoDraft(e.target.value)}
+                    onBlur={commitEditingPrevisto}
+                    onKeyDown={(e) => {
+                      if (e.key === 'Enter') e.currentTarget.blur();
+                      else if (e.key === 'Escape') {
+                        cancelPrevistoRef.current = true;
+                        e.currentTarget.blur();
+                      }
+                    }}
+                    className="w-full min-w-0 bg-transparent font-mono text-sm font-bold text-blue-900 tabular-nums focus:outline-none"
+                  />
+                </div>
+              ) : (
+                <p className="mt-1 font-mono text-base font-bold text-blue-900 tabular-nums">
+                  {formatCurrency(finSummary.custoTotalPrevisto)}
+                </p>
+              )}
+              <span className="mt-0.5 block text-[10px] text-blue-700">Orçamento base global</span>
+            </div>
+
+            <div className="rounded-lg border border-slate-200 bg-slate-50 p-3">
+              <span className="block text-[11px] font-medium text-slate-600">
+                Custo Efetivo Atual
+              </span>
+              <p className="mt-1 font-mono text-base font-bold text-slate-900 tabular-nums">
+                {formatCurrency(finSummary.custoTotalEfetivo)}
+              </p>
+              <span className="mt-0.5 block text-[10px] text-slate-500 tabular-nums">
+                {formatNumber(recebimentosResumo.pctEfetivoSobrePrevisto, 1)}% do previsto
+              </span>
+            </div>
+
+            <div
+              className={`rounded-lg border p-3 ${
+                recebimentosResumo.diferencaPrevistoEfetivo >= 0
+                  ? 'border-emerald-200 bg-emerald-50/60'
+                  : 'border-rose-200 bg-rose-50/60'
+              }`}
+            >
+              <span
+                className={`block text-[11px] font-medium ${
+                  recebimentosResumo.diferencaPrevistoEfetivo >= 0
+                    ? 'text-emerald-800'
+                    : 'text-rose-800'
+                }`}
+              >
+                Diferença (Prev. − Efet.)
+              </span>
+              <p
+                className={`mt-1 font-mono text-base font-bold tabular-nums ${
+                  recebimentosResumo.diferencaPrevistoEfetivo >= 0
+                    ? 'text-emerald-900'
+                    : 'text-rose-700'
+                }`}
+              >
+                {formatCurrency(recebimentosResumo.diferencaPrevistoEfetivo)}
+              </p>
+              <span
+                className={`mt-0.5 block text-[10px] ${
+                  recebimentosResumo.diferencaPrevistoEfetivo >= 0
+                    ? 'text-emerald-700'
+                    : 'text-rose-700'
+                }`}
+              >
+                {recebimentosResumo.diferencaPrevistoEfetivo >= 0
+                  ? 'Abaixo do previsto'
+                  : 'Acima do previsto'}
+              </span>
+            </div>
+          </div>
+
+          {finSummary.custoTotalPrevisto > 0 && (
+            <div className="space-y-1">
+              <div className="flex items-center justify-between text-[11px] text-slate-600">
+                <span>Consumo do custo previsto pelo efetivo</span>
+                <span className="font-mono font-bold text-slate-900 tabular-nums">
+                  {formatNumber(recebimentosResumo.pctEfetivoSobrePrevisto, 1)}%
+                </span>
+              </div>
+              <div className="h-2.5 w-full overflow-hidden rounded-full bg-slate-100">
+                <div
+                  className={`h-full rounded-full transition-all ${
+                    recebimentosResumo.pctEfetivoSobrePrevisto > 100
+                      ? 'bg-rose-600'
+                      : recebimentosResumo.pctEfetivoSobrePrevisto > 80
+                        ? 'bg-amber-500'
+                        : 'bg-blue-600'
+                  }`}
+                  style={{
+                    width: `${Math.min(100, Math.max(0, recebimentosResumo.pctEfetivoSobrePrevisto))}%`,
+                  }}
+                />
+              </div>
+            </div>
+          )}
+
+          {/* Origem dos Dados Interligados */}
+          <div className="grid grid-cols-2 gap-2 pt-1 text-[11px] sm:grid-cols-3">
+            <div className="rounded-lg border border-slate-200 bg-slate-50/70 px-2.5 py-2">
+              <span className="block text-slate-500">Mão de Obra</span>
+              <span className="font-mono font-bold text-blue-700 tabular-nums">
+                {formatCurrency(finSummary.custoTotalMaoDeObra)}
+              </span>
+            </div>
+            <button
+              type="button"
+              onClick={() => onNavigate?.('colaboradores')}
+              className="rounded-lg border border-slate-200 bg-slate-50/70 px-2.5 py-2 text-left hover:border-blue-300 hover:bg-blue-50/40 transition-colors"
+            >
+              <span className="flex items-center justify-between text-slate-500">
+                <span>Folha (Equipe)</span>
+                <ChevronRight className="h-3 w-3 text-slate-400" />
+              </span>
+              <span className="font-mono font-bold text-slate-900 tabular-nums">
+                {formatCurrency(recebimentosResumo.totalFolhaEquipe)}
+              </span>
+            </button>
+            <button
+              type="button"
+              onClick={() => onNavigate?.('compras')}
+              className="rounded-lg border border-slate-200 bg-slate-50/70 px-2.5 py-2 text-left hover:border-blue-300 hover:bg-blue-50/40 transition-colors"
+            >
+              <span className="flex items-center justify-between text-slate-500">
+                <span>Materiais</span>
+                <ChevronRight className="h-3 w-3 text-slate-400" />
+              </span>
+              <span className="font-mono font-bold text-slate-900 tabular-nums">
+                {formatCurrency(finSummary.custoTotalMateriais)}
+              </span>
+            </button>
+            <button
+              type="button"
+              onClick={() => onNavigate?.('orcamentos')}
+              className="rounded-lg border border-slate-200 bg-slate-50/70 px-2.5 py-2 text-left hover:border-blue-300 hover:bg-blue-50/40 transition-colors"
+            >
+              <span className="flex items-center justify-between text-slate-500">
+                <span>Orç. Aprovados</span>
+                <ChevronRight className="h-3 w-3 text-slate-400" />
+              </span>
+              <span className="font-mono font-bold text-slate-900 tabular-nums">
+                {formatCurrency(finSummary.orcamentosAprovadosTotal)}
+              </span>
+            </button>
+            <button
+              type="button"
+              onClick={() => onNavigate?.('perdas')}
+              className="rounded-lg border border-slate-200 bg-slate-50/70 px-2.5 py-2 text-left hover:border-blue-300 hover:bg-blue-50/40 transition-colors"
+            >
+              <span className="flex items-center justify-between text-slate-500">
+                <span>Perdas/Retrab.</span>
+                <ChevronRight className="h-3 w-3 text-slate-400" />
+              </span>
+              <span className="font-mono font-bold text-rose-700 tabular-nums">
+                {formatCurrency(finSummary.totalPrejuizo)}
+              </span>
+            </button>
+            <div className="rounded-lg border border-slate-200 bg-slate-50/70 px-2.5 py-2">
+              <span className="block text-slate-500">Outros Custos</span>
+              <span className="font-mono font-bold text-slate-900 tabular-nums">
+                {formatCurrency(finSummary.outrosCustosObra)}
+              </span>
+            </div>
+          </div>
+        </div>
+      </section>
 
       {/* 4 Financial KPIs — Synchronized with Painel Geral & Resumo */}
       <section id="sec-fin-resumo" className="grid grid-cols-1 gap-4 sm:grid-cols-2 xl:grid-cols-4 scroll-mt-20">
@@ -1047,25 +1479,27 @@ export const FinanceiroView: React.FC<FinanceiroViewProps> = ({
                 {calcPreview.area > 0 ? `${formatCurrency(calcPreview.matPrevistoPorM2)}/m²` : '—'}
               </strong>
             </span>
-            <span className="inline-flex flex-wrap items-center gap-1.5">
-              <span>Viabilidade M.O. (Efetivo Gestor {formatCurrency(viability.custoEfetivoMaoDeObra)}):</span>
-              <strong
-                className={
-                  calcPreview.lucroPrevistoMo >= 0 ? 'text-emerald-700' : 'text-red-600'
-                }
-              >
-                Lucro {formatCurrency(calcPreview.lucroPrevistoMo)} ({formatNumber(calcPreview.margemLucroMoPct, 1)}%)
-              </strong>
-              {onNavigate && (
-                <button
-                  type="button"
-                  onClick={() => onNavigate('viabilidade')}
-                  className="ml-1 font-semibold text-blue-700 hover:underline"
+            {activeRole !== 'cliente' && (
+              <span className="inline-flex flex-wrap items-center gap-1.5">
+                <span>Viabilidade M.O. (Efetivo Gestor {formatCurrency(viability.custoEfetivoMaoDeObra)}):</span>
+                <strong
+                  className={
+                    calcPreview.lucroPrevistoMo >= 0 ? 'text-emerald-700' : 'text-red-600'
+                  }
                 >
-                  Abrir Viabilidade
-                </button>
-              )}
-            </span>
+                  Lucro {formatCurrency(calcPreview.lucroPrevistoMo)} ({formatNumber(calcPreview.margemLucroMoPct, 1)}%)
+                </strong>
+                {onNavigate && (
+                  <button
+                    type="button"
+                    onClick={() => onNavigate('viabilidade')}
+                    className="ml-1 font-semibold text-blue-700 hover:underline"
+                  >
+                    Abrir Viabilidade
+                  </button>
+                )}
+              </span>
+            )}
           </div>
         </div>
       </section>

@@ -732,12 +732,21 @@ export const ProjectModal: React.FC<ProjectModalProps> = ({
       <div className="flex max-h-[92vh] w-full max-w-4xl flex-col overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-2xl">
         {/* Modal Header */}
         <div className="flex items-center justify-between border-b border-slate-200 px-5 py-4 sm:px-6">
-          <div>
-            <h3 id="project-modal-title" className="text-base font-bold text-slate-900">
-              {mode === 'create' ? 'Cadastrar Nova Obra' : 'Editar Obra — Parâmetros, Custos e Etapas (%)'}
-            </h3>
+          <div className="min-w-0">
+            <div className="flex flex-wrap items-center gap-2">
+              <h3 id="project-modal-title" className="text-base font-bold text-slate-900">
+                {mode === 'create' ? 'Cadastrar Nova Obra' : 'Editar Obra — Parâmetros, Custos e Etapas (%)'}
+              </h3>
+              {mode === 'edit' && initialProject?.codigoObra && (
+                <span className="rounded-md border border-blue-200 bg-blue-50 px-2 py-0.5 font-mono text-xs font-bold tracking-wider text-blue-800">
+                  Cód. {initialProject.codigoObra}
+                </span>
+              )}
+            </div>
             <p className="text-xs text-slate-500">
-              Configure o custo total da obra, custo total de mão de obra e percentual de cada etapa da obra
+              {mode === 'create'
+                ? 'Configure custo total, mão de obra e etapas. Um código único de 5 dígitos será gerado automaticamente ao salvar.'
+                : 'Configure o custo total da obra, custo total de mão de obra e percentual de cada etapa da obra'}
             </p>
           </div>
           <button

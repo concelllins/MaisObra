@@ -15,6 +15,7 @@ export type PermissionKey =
   | 'enviarRelatorios'
   | 'assinarDocumentos'
   | 'gerenciarEquipe'
+  | 'editarOrcamentos'
   | 'gerenciarPermissoes';
 
 export type RolePermissions = Record<UserRole, Record<PermissionKey, boolean>>;
@@ -61,6 +62,7 @@ export interface UserProfile {
 export interface AuthAccount {
   role: UserRole;
   username: string;
+  cpfCnpj?: string;
   password: string;
   ativo: boolean;
   expiraEm?: string;
@@ -382,6 +384,7 @@ export interface DiarioEntry {
   id: string;
   data: string;
   etapaId: string;
+  etapaIds?: string[];
   climaManha: 'Ensolarado' | 'Nublado' | 'Chuvoso';
   climaTarde: 'Ensolarado' | 'Nublado' | 'Chuvoso';
   efetivoProprio: number;
@@ -400,6 +403,21 @@ export interface DiarioEntry {
 export type ColaboradorModalidade = 'contratado' | 'diarista' | 'empreita';
 
 export type ColaboradorStatus = 'ativo' | 'inativo';
+
+export type ColaboradorPeriodicidade = 'mensal' | 'quinzenal' | 'semanal' | 'por_etapa';
+
+export type ColaboradorLancamentoTipo = 'pagamento' | 'bonus' | 'desconto';
+
+export interface ColaboradorPagamento {
+  id: string;
+  data: string;
+  tipo?: ColaboradorLancamentoTipo;
+  valor: number;
+  periodicidade: ColaboradorPeriodicidade;
+  referencia?: string;
+  observacao?: string;
+  criadoEm: string;
+}
 
 export interface ColaboradorFalta {
   id: string;
@@ -433,6 +451,8 @@ export interface ColaboradorItem {
   telefone?: string;
   documento?: string;
   valorReferencia?: number;
+  periodicidadePagamento?: ColaboradorPeriodicidade;
+  pagamentos?: ColaboradorPagamento[];
   observacoes?: string;
   status: ColaboradorStatus;
   faltas: ColaboradorFalta[];
@@ -677,6 +697,7 @@ export interface GoogleDriveProjectConfig {
 
 export interface ObraProject {
   id: string;
+  codigoObra?: string;
   nome: string;
   endereco: string;
   clienteNome: string;

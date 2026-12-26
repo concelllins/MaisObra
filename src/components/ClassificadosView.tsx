@@ -596,12 +596,14 @@ export const ClassificadosView: React.FC<ClassificadosViewProps> = ({
 
   const buildInviteText = () => {
     const passText = visitanteAcc.password.trim() || '(defina a senha em Configurações)';
+    const docText = visitanteAcc.cpfCnpj?.trim() || '(informe o CPF/CNPJ em Configurações)';
+    const obraCode = project.codigoObra || '-----';
     return (
-      `Convite para publicar nos *Classificados MaisObra* (Obra: ${project.nome})\n` +
+      `Convite para acessar os *Classificados MaisObra* (Obra: ${project.nome})\n` +
       `• Perfil de login: *Visitante*\n` +
-      `• Usuário: *${visitanteAcc.username}*\n` +
-      `• Senha: *${passText}*\n\n` +
-      `Ao entrar, acesse a aba *Classificados* para publicar Terrenos, Casas para Reforma ou Casas em Construção.`
+      `• Código da Obra: *${obraCode}*\n` +
+      `• CPF / CNPJ: *${docText}*\n` +
+      `• Senha: *${passText}*`
     );
   };
 
@@ -616,6 +618,7 @@ export const ClassificadosView: React.FC<ClassificadosViewProps> = ({
   };
 
   const openCreateModal = (initialCat?: ClassificadoCategoria) => {
+    if (!canPublish) return;
     const fallbackCat =
       initialCat ??
       (categoriaFilter !== 'todos' ? categoriaFilter : 'terreno');
@@ -625,6 +628,7 @@ export const ClassificadosView: React.FC<ClassificadosViewProps> = ({
   };
 
   const openEditModal = (item: ClassificadoItem) => {
+    if (!canPublish) return;
     setEditingItem(item);
     setForm({
       categoria: item.categoria,
@@ -954,13 +958,17 @@ export const ClassificadosView: React.FC<ClassificadosViewProps> = ({
           </div>
 
           <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 border-t border-slate-100 pt-3 text-xs">
-            <div className="rounded-lg border border-slate-100 bg-slate-50/70 px-3 py-2">
-              <span className="text-[11px] font-medium text-slate-500 block">Perfil na tela inicial</span>
-              <span className="font-semibold text-slate-900">Visitante</span>
+            <div className="rounded-lg border border-blue-100 bg-blue-50/60 px-3 py-2">
+              <span className="text-[11px] font-medium text-blue-700 block">Código da Obra (5 dígitos)</span>
+              <span className="font-mono font-bold tracking-[0.2em] text-blue-900">
+                {project.codigoObra || '-----'}
+              </span>
             </div>
             <div className="rounded-lg border border-slate-100 bg-slate-50/70 px-3 py-2">
-              <span className="text-[11px] font-medium text-slate-500 block">Usuário de Acesso</span>
-              <span className="font-mono font-semibold text-slate-900">{visitanteAcc.username}</span>
+              <span className="text-[11px] font-medium text-slate-500 block">CPF / CNPJ do Visitante</span>
+              <span className="font-mono font-semibold text-slate-900">
+                {visitanteAcc.cpfCnpj?.trim() || 'Não informado'}
+              </span>
             </div>
             <div className="rounded-lg border border-slate-100 bg-slate-50/70 px-3 py-2 flex items-center justify-between gap-2">
               <div className="min-w-0">
@@ -1010,23 +1018,13 @@ export const ClassificadosView: React.FC<ClassificadosViewProps> = ({
         </div>
       )}
 
-      {/* Visitante Notice Banner (restored to pre-update free access) */}
-      {isVisitante && (
-        <div className="rounded-xl border border-blue-200 bg-blue-50/70 px-4 py-3 flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between">
-          <div className="flex items-start gap-2.5 text-xs text-blue-950">
-            <UserCheck className="h-4 w-4 text-blue-700 mt-0.5 shrink-0" />
-            <div>
-              <span className="font-bold">Acesso de Visitante autorizado:</span> você pode publicar terrenos, casas para reforma, casas em construção ou serviços e gerenciar seus próprios anúncios.
-            </div>
-          </div>
-          <button
-            type="button"
-            onClick={() => openCreateModal()}
-            className="inline-flex items-center gap-1.5 rounded-lg bg-blue-700 px-3 py-1.5 text-xs font-semibold text-white hover:bg-blue-800 whitespace-nowrap shrink-0 self-start sm:self-auto"
-          >
-            <Plus className="h-3.5 w-3.5" />
-            Novo Anúncio
-          </button>
+      {/* View-only notice for Construtor, Cliente and Visitante */}
+      {!isAnunciantePortal && !canPublish && !isGestor && (
+        <div className="rounded-xl border border-slate-200 bg-slate-50 px-4 py-3 flex items-center gap-2.5 text-xs text-slate-700">
+          <Eye className="h-4 w-4 text-slate-500 shrink-0" />
+          <span>
+            <strong className="text-slate-900">Modo visualização:</strong> seu perfil pode consultar os anúncios publicados na rede, sem permissão para criar, editar ou excluir anúncios.
+          </span>
         </div>
       )}
 
@@ -1145,13 +1143,15 @@ export const ClassificadosView: React.FC<ClassificadosViewProps> = ({
       )}
 
       {/* Independent Google Drive for Classificados */}
-      <ClassificadosDriveCard
-        activeRole={activeRole}
-        advertiserLabel={defaultAdvertiserName || activeRole}
-        driveConfig={classificadosDriveConfig}
-        canEdit={canPublish}
-        onUpdateDriveConfig={onUpdateClassificadosDriveConfig || (() => {})}
-      />
+      {(canPublish || isGestor || isAnunciantePortal) && (
+        <ClassificadosDriveCard
+          activeRole={activeRole}
+          advertiserLabel={defaultAdvertiserName || activeRole}
+          driveConfig={classificadosDriveConfig}
+          canEdit={canPublish}
+          onUpdateDriveConfig={onUpdateClassificadosDriveConfig || (() => {})}
+        />
+      )}
 
       {/* 6-Card KPI Strip */}
       <div className="grid grid-cols-2 md:grid-cols-3 lg:grid-cols-6 gap-3 sm:gap-4">

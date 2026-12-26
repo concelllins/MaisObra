@@ -89,3 +89,47 @@ export function downloadCSV(filename: string, headers: string[], rows: (string |
   document.body.removeChild(link);
   URL.revokeObjectURL(url);
 }
+
+export function onlyDigits(raw: string): string {
+  return String(raw || '').replace(/\D/g, '');
+}
+
+export function formatCpfCnpjBR(raw: string): string {
+  const digits = onlyDigits(raw).slice(0, 14);
+  if (digits.length <= 11) {
+    if (digits.length <= 3) return digits;
+    if (digits.length <= 6) return `${digits.slice(0, 3)}.${digits.slice(3)}`;
+    if (digits.length <= 9) return `${digits.slice(0, 3)}.${digits.slice(3, 6)}.${digits.slice(6)}`;
+    return `${digits.slice(0, 3)}.${digits.slice(3, 6)}.${digits.slice(6, 9)}-${digits.slice(9)}`;
+  }
+  if (digits.length <= 12) {
+    return `${digits.slice(0, 2)}.${digits.slice(2, 5)}.${digits.slice(5, 8)}/${digits.slice(8)}`;
+  }
+  return `${digits.slice(0, 2)}.${digits.slice(2, 5)}.${digits.slice(5, 8)}/${digits.slice(8, 12)}-${digits.slice(12, 14)}`;
+}
+
+export function isValidCpfCnpjLength(raw: string): boolean {
+  const digits = onlyDigits(raw);
+  return digits.length === 11 || digits.length === 14;
+}
+
+export function normalizeObraCode(raw: string): string {
+  return onlyDigits(raw).slice(0, 5);
+}
+
+export function generateObraCode(existingCodes?: Iterable<string>): string {
+  const used = new Set<string>();
+  if (existingCodes) {
+    for (const c of existingCodes) {
+      const norm = normalizeObraCode(c);
+      if (norm.length === 5) used.add(norm);
+    }
+  }
+  for (let attempt = 0; attempt < 500; attempt++) {
+    const num = 10000 + Math.floor(Math.random() * 90000);
+    const code = String(num);
+    if (!used.has(code)) return code;
+  }
+  return String(10000 + (Date.now() % 90000));
+}
+

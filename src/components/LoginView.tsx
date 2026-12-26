@@ -26,6 +26,7 @@ import { AppLanguage, AuthAccount, DeviceType, ObraProject, ThemeMode, UserRole 
 import { COVER_IMAGE_URL } from '../store/useObraStore';
 import { ROLE_LABELS_I18N, UI_COPY } from '../utils/i18n';
 import { BrandMark } from './BrandMark';
+import { formatCpfCnpjBR, isValidCpfCnpjLength, normalizeObraCode } from '../utils/format';
 
 const HERO_ARCHITECTURE_IMAGE = './src/assets/images/hero_login_architecture_1796146627711.jpg';
 
@@ -99,9 +100,9 @@ const LOGIN_HERO_COPY: Record<
     footerLine: 'MaisObra · Controle Isolado por Empreendimento',
     gestorUserLabel: 'E-mail, Celular, CPF ou Usuário',
     gestorUserPlaceholder: 'seu@email.com, (11) 99999-9999 ou CPF',
-    portalUserLabel: 'Login fornecido pelo Gestor',
-    portalUserPlaceholder: 'Digite o login informado pelo gestor',
-    portalNotice: 'Acesso exclusivo com o login e a senha escolhidos pelo Gestor desta obra.',
+    portalUserLabel: 'CPF / CNPJ cadastrado',
+    portalUserPlaceholder: '000.000.000-00 ou 00.000.000/0000-00',
+    portalNotice: 'Informe o código de 5 dígitos da obra, seu CPF ou CNPJ cadastrado e a senha criada pelo Gestor.',
   },
   en: {
     eyebrow: 'Executive Site Management · Isolated Portals',
@@ -172,9 +173,9 @@ const ROLE_SELECTOR_COPY: Record<
     enterAsPrefix: 'Entrar como',
     descriptions: {
       gestor: 'Acesso completo com e-mail, celular, CPF ou usuário e senha.',
-      construtor: 'Use apenas o login e a senha fornecidos pelo Gestor da obra.',
-      cliente: 'Use apenas o login e a senha fornecidos pelo Gestor da obra.',
-      visitante: 'Use apenas o login e a senha temporários fornecidos pelo Gestor da obra.',
+      construtor: 'Entre com o código de 5 dígitos da obra, CPF/CNPJ e senha criados pelo Gestor.',
+      cliente: 'Entre com o código de 5 dígitos da obra, CPF/CNPJ e senha criados pelo Gestor.',
+      visitante: 'Entre com o código de 5 dígitos da obra, CPF/CNPJ e senha criados pelo Gestor.',
     },
   },
   en: {
@@ -212,7 +213,8 @@ interface LoginViewProps {
   onLogin: (
     identifier: string,
     password: string,
-    expectedRole?: UserRole
+    expectedRole?: UserRole,
+    obraCode?: string
   ) => Promise<{ ok: boolean; error?: string; role?: UserRole; projectId?: string }>;
   onRegister?: (
     fullName: string,
@@ -259,6 +261,7 @@ export const LoginView: React.FC<LoginViewProps> = ({
   const [fullName, setFullName] = useState('');
   const [empresa, setEmpresa] = useState('');
   const [identifier, setIdentifier] = useState('');
+  const [obraCode, setObraCode] = useState('');
   const [telefone, setTelefone] = useState('');
   const [cpf, setCpf] = useState('');
   const [password, setPassword] = useState('');
@@ -272,8 +275,9 @@ export const LoginView: React.FC<LoginViewProps> = ({
     setSelectedRole(role);
     setErrorMsg('');
     setSuccessMsg('');
-    if (role !== 'gestor' && mode === 'register') {
-      setMode('login');
+    if (role !== 'gestor') {
+      if (mode === 'register') setMode('login');
+      setIdentifier((prev) => (prev ? formatCpfCnpjBR(prev) : ''));
     }
   };
 
@@ -320,6 +324,17 @@ export const LoginView: React.FC<LoginViewProps> = ({
       }
     }
 
+    if (mode === 'login' && selectedRole !== 'gestor') {
+      if (normalizeObraCode(obraCode).length !== 5) {
+        setErrorMsg('Informe o código da obra com 5 dígitos.');
+        return;
+      }
+      if (!isValidCpfCnpjLength(identifier)) {
+        setErrorMsg('Informe um CPF (11 dígitos) ou CNPJ (14 dígitos) válido.');
+        return;
+      }
+    }
+
     setLoading(true);
     try {
       if (mode === 'register' && onRegister && selectedRole === 'gestor') {
@@ -336,7 +351,12 @@ export const LoginView: React.FC<LoginViewProps> = ({
           setMode('login');
         }
       } else {
-        const res = await onLogin(identifier, password, selectedRole);
+        const res = await onLogin(
+          identifier,
+          password,
+          selectedRole,
+          selectedRole !== 'gestor' ? normalizeObraCode(obraCode) : undefined
+        );
         if (!res.ok) {
           setErrorMsg(res.error || 'Falha ao entrar.');
         }
@@ -802,6 +822,34 @@ export const LoginView: React.FC<LoginViewProps> = ({
                   </div>
                 )}
 
+                {mode === 'login' && selectedRole !== 'gestor' && (
+                  <div>
+                    <label
+                      htmlFor="login-obra-code"
+                      className="mb-1.5 block text-xs font-semibold text-slate-700"
+                    >
+                      Código da Obra (5 dígitos) *
+                    </label>
+                    <div className="relative">
+                      <Building2 className="pointer-events-none absolute left-3.5 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-400" />
+                      <input
+                        id="login-obra-code"
+                        type="text"
+                        inputMode="numeric"
+                        maxLength={5}
+                        required
+                        value={obraCode}
+                        onChange={(e) => {
+                          setObraCode(normalizeObraCode(e.target.value));
+                          if (errorMsg) setErrorMsg('');
+                        }}
+                        placeholder="Ex: 48291"
+                        className="w-full rounded-xl border border-slate-200 bg-slate-50/70 pl-10 pr-4 py-3 font-mono text-sm font-semibold tracking-[0.25em] text-slate-900 placeholder:font-sans placeholder:font-normal placeholder:tracking-normal placeholder:text-slate-400 transition-colors focus:bg-white focus:border-blue-700 focus:outline-none"
+                      />
+                    </div>
+                  </div>
+                )}
+
                 <div>
                   <label
                     htmlFor="login-user"
@@ -811,18 +859,28 @@ export const LoginView: React.FC<LoginViewProps> = ({
                       ? 'E-mail'
                       : selectedRole === 'gestor'
                         ? heroCopy.gestorUserLabel
-                        : heroCopy.portalUserLabel}
+                        : `${heroCopy.portalUserLabel} *`}
                   </label>
                   <div className="relative">
-                    <User className="pointer-events-none absolute left-3.5 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-400" />
+                    {selectedRole !== 'gestor' && mode === 'login' ? (
+                      <IdCard className="pointer-events-none absolute left-3.5 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-400" />
+                    ) : (
+                      <User className="pointer-events-none absolute left-3.5 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-400" />
+                    )}
                     <input
                       id="login-user"
                       type={mode === 'register' ? 'email' : 'text'}
+                      inputMode={mode === 'login' && selectedRole !== 'gestor' ? 'numeric' : undefined}
                       required
                       autoComplete="username"
                       value={identifier}
                       onChange={(e) => {
-                        setIdentifier(e.target.value);
+                        const raw = e.target.value;
+                        setIdentifier(
+                          mode === 'login' && selectedRole !== 'gestor'
+                            ? formatCpfCnpjBR(raw)
+                            : raw
+                        );
                         if (errorMsg) setErrorMsg('');
                       }}
                       placeholder={
@@ -832,7 +890,9 @@ export const LoginView: React.FC<LoginViewProps> = ({
                             ? heroCopy.gestorUserPlaceholder
                             : heroCopy.portalUserPlaceholder
                       }
-                      className="w-full rounded-xl border border-slate-200 bg-slate-50/70 pl-10 pr-4 py-3 text-sm text-slate-900 placeholder:text-slate-400 transition-colors focus:bg-white focus:border-blue-700 focus:outline-none"
+                      className={`w-full rounded-xl border border-slate-200 bg-slate-50/70 pl-10 pr-4 py-3 text-sm text-slate-900 placeholder:text-slate-400 transition-colors focus:bg-white focus:border-blue-700 focus:outline-none ${
+                        mode === 'login' && selectedRole !== 'gestor' ? 'tabular-nums' : ''
+                      }`}
                     />
                   </div>
                 </div>

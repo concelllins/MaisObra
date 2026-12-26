@@ -11,6 +11,7 @@ import {
   ClipboardCheck,
   ClipboardList,
   CreditCard,
+  DollarSign,
   FileSpreadsheet,
   Headphones,
   LayoutDashboard,
@@ -37,6 +38,7 @@ import { useObraStore } from './store/useObraStore';
 import { useDeviceProfile } from './hooks/useDeviceProfile';
 import { PermissionKey, TabId } from './types';
 import { DashboardView } from './components/DashboardView';
+import { FinanceiroView } from './components/FinanceiroView';
 import { CronogramaView } from './components/CronogramaView';
 import { DiarioView } from './components/DiarioView';
 import { ColaboradoresView } from './components/ColaboradoresView';
@@ -76,6 +78,7 @@ interface NavItemDef {
 
 const NAV_ITEM_DEFS: NavItemDef[] = [
   { id: 'dashboard', icon: LayoutDashboard, permission: 'verDashboard' },
+  { id: 'financeiro', icon: DollarSign, permission: 'verFinanceiro' },
   { id: 'visitante_portal', icon: Send, permission: 'verDashboard' },
   { id: 'cronograma', icon: Calendar, permission: 'verCronograma' },
   { id: 'diario', icon: ClipboardList, permission: 'registrarDiario' },
@@ -172,6 +175,21 @@ export function App() {
         );
     }
 
+    if (store.activeRole === 'construtor') {
+      const construtorAllowed: TabId[] = [
+        'cronograma',
+        'diario',
+        'colaboradores',
+        'compras',
+        'orcamentos',
+        'requisicoes',
+        'estoque',
+        'classificados',
+        'configuracoes',
+      ];
+      return navItems.filter((item) => construtorAllowed.includes(item.id));
+    }
+
     return navItems.filter((item) => {
       if (item.id === 'visitante_portal' || item.id === 'planos') {
         return false;
@@ -254,7 +272,7 @@ export function App() {
       return;
     }
 
-    const isHubModule = tab === 'financeiro' || tab === 'viabilidade' || tab === 'resumo';
+    const isHubModule = tab === 'viabilidade' || tab === 'resumo';
     const targetTab: TabId = isHubModule
       ? 'dashboard'
       : tab === 'permissoes'
@@ -270,7 +288,8 @@ export function App() {
 
     if (isHubModule) {
       const targetHub =
-        (tab === 'financeiro' || tab === 'viabilidade') && !store.hasPermission('verFinanceiro')
+        tab === 'viabilidade' &&
+        (!store.hasPermission('verFinanceiro') || store.activeRole === 'cliente')
           ? 'geral'
           : tab;
       setActiveTopicByTab((prev) => ({ ...prev, dashboard: `hub:${targetHub}` }));
@@ -417,6 +436,23 @@ export function App() {
             onRequestSignatureUpgrade={() => store.openFeatureUpgradeModal('assinatura_digital')}
           />
         );
+      case 'financeiro':
+        return (
+          <FinanceiroView
+            project={store.activeProject}
+            fornecedores={store.fornecedores}
+            activeRole={store.activeRole}
+            canLaunch={store.hasPermission('lancarFinanceiro')}
+            canEditParams={store.hasPermission('editarEtapas')}
+            navSignal={activeNavSignal}
+            onTopicSync={topicSyncHandlers.financeiro}
+            onNavigate={handleNavigate}
+            onAddLancamento={store.addLancamento}
+            onUpdateLancamento={store.updateLancamento}
+            onDeleteLancamento={store.deleteLancamento}
+            onUpdateProjectDetails={store.updateProjectDetails}
+          />
+        );
       case 'cronograma':
         return (
           <CronogramaView
@@ -440,7 +476,9 @@ export function App() {
             canRegister={store.hasPermission('registrarDiario')}
             canManageEquipe={store.hasPermission('gerenciarEquipe')}
             canConsumeEstoque={
-              store.hasPermission('gerenciarEstoque') || store.hasPermission('registrarDiario')
+              store.activeRole === 'construtor'
+                ? store.hasPermission('registrarDiario')
+                : store.hasPermission('gerenciarEstoque') || store.hasPermission('registrarDiario')
             }
             navSignal={activeNavSignal}
             onTopicSync={topicSyncHandlers.diario}
@@ -476,6 +514,7 @@ export function App() {
           <ColaboradoresView
             project={store.activeProject}
             canManage={store.hasPermission('gerenciarEquipe')}
+            isGestor={store.activeRole === 'gestor'}
             navSignal={activeNavSignal}
             onTopicSync={topicSyncHandlers.colaboradores}
             onAddColaborador={store.addColaborador}
@@ -483,6 +522,8 @@ export function App() {
             onDeleteColaborador={store.deleteColaborador}
             onAddFalta={store.addColaboradorFalta}
             onDeleteFalta={store.deleteColaboradorFalta}
+            onAddPagamento={store.addColaboradorPagamento}
+            onDeletePagamento={store.deleteColaboradorPagamento}
             onOpenWhatsApp={(msg, phone, label) => openWhatsApp(msg, phone, label)}
           />
         );
@@ -513,7 +554,9 @@ export function App() {
             project={store.activeProject}
             fornecedores={store.fornecedores}
             activeRole={store.activeRole}
-            canManage={store.activeRole === 'gestor' || store.activeRole === 'construtor'}
+            canManage={
+              store.activeRole === 'gestor' || store.hasPermission('editarOrcamentos')
+            }
             canManageSuppliers={store.hasPermission('gerenciarFornecedores')}
             canSign={store.hasPermission('assinarDocumentos')}
             navSignal={activeNavSignal}
@@ -676,6 +719,7 @@ export function App() {
             onUpdateGoogleDrive={store.updateProjectGoogleDrive}
             onOpenFullProjectEdit={() => setProjectModal({ open: true, mode: 'edit' })}
             onOpenWhatsApp={(msg, phone, label) => openWhatsApp(msg, phone, label)}
+            onOpenSuporte={() => setSuporteOpen(true)}
             permissions={store.permissions}
             canManagePermissions={store.hasPermission('gerenciarPermissoes')}
             onTogglePermission={store.togglePermission}

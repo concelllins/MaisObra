@@ -9,6 +9,7 @@ import {
   ClassificadoItem,
   ColaboradorFalta,
   ColaboradorItem,
+  ColaboradorPagamento,
   CompraItem,
   CriticalAlert,
   DiaParadoItem,
@@ -69,7 +70,7 @@ import {
   FEATURE_META,
   UpgradeModalPayload,
 } from '../config/plans';
-import { todayISO } from '../utils/format';
+import { generateObraCode, normalizeObraCode, todayISO } from '../utils/format';
 import { computeProjectFinancialSummary, roundTwo } from '../utils/viability';
 import { configuredSupabaseUrl, isSupabaseConfigured, supabase } from '../lib/supabase';
 import { rejectEmbeddedPhotoDataUri } from '../lib/googleDrive';
@@ -149,23 +150,25 @@ export const DEFAULT_PERMISSIONS: RolePermissions = {
     enviarRelatorios: true,
     assinarDocumentos: true,
     gerenciarEquipe: true,
+    editarOrcamentos: true,
     gerenciarPermissoes: true,
   },
   construtor: {
-    verDashboard: true,
+    verDashboard: false,
     verCronograma: true,
-    editarEtapas: true,
+    editarEtapas: false,
     verFinanceiro: false,
     lancarFinanceiro: false,
     verCompras: true,
     gerenciarFornecedores: true,
     gerenciarEstoque: true,
-    registrarDiario: true,
-    registrarPerdas: true,
+    registrarDiario: false,
+    registrarPerdas: false,
     verFotos: true,
     enviarRelatorios: true,
     assinarDocumentos: true,
     gerenciarEquipe: true,
+    editarOrcamentos: false,
     gerenciarPermissoes: false,
   },
   cliente: {
@@ -183,6 +186,7 @@ export const DEFAULT_PERMISSIONS: RolePermissions = {
     enviarRelatorios: false,
     assinarDocumentos: true,
     gerenciarEquipe: false,
+    editarOrcamentos: false,
     gerenciarPermissoes: false,
   },
   visitante: {
@@ -200,6 +204,7 @@ export const DEFAULT_PERMISSIONS: RolePermissions = {
     enviarRelatorios: false,
     assinarDocumentos: false,
     gerenciarEquipe: false,
+    editarOrcamentos: false,
     gerenciarPermissoes: false,
   },
 };
@@ -525,14 +530,23 @@ function syncProjectTotalsFromStages(
   };
 }
 
-export function createEmptyProject(overrides?: Partial<ObraProject>, suffix = ''): ObraProject {
+export function createEmptyProject(
+  overrides?: Partial<ObraProject>,
+  suffix = '',
+  existingCodes?: Iterable<string>
+): ObraProject {
   const start = todayISO();
   const endDate = new Date();
   endDate.setMonth(endDate.getMonth() + 6);
   const end = endDate.toISOString().split('T')[0];
+  const resolvedCode =
+    overrides?.codigoObra && normalizeObraCode(overrides.codigoObra).length === 5
+      ? normalizeObraCode(overrides.codigoObra)
+      : generateObraCode(existingCodes);
 
   return {
     id: `obra_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
+    codigoObra: resolvedCode,
     nome: 'Obra Principal',
     endereco: '',
     clienteNome: '',
@@ -653,6 +667,7 @@ interface PersistedState {
   offlineChatMessages: OfflineChatMensagemItem[];
   readAlertIds: string[];
   comprasClienteEnabledV2?: boolean;
+  construtorRbacV2?: boolean;
   gestorProfile?: UserProfile;
   gestorAccount?: AuthAccount;
   // Legacy fields kept optional for clean localStorage migration
@@ -693,13 +708,23 @@ function loadInitialState(): PersistedState {
             loggedInRole: parsed.loggedInRole ?? null,
             loggedInProjectId: parsed.loggedInProjectId ?? null,
             comprasClienteEnabledV2: true,
-            projects: parsed.projects.map((proj, idx) => {
-              const suffix = idx === 0 ? '' : String(idx + 1);
-              const defAcc = createDefaultProjectAccounts(suffix);
-              const defProf = createDefaultProjectProfiles();
-              return {
-                ...proj,
-                documentosCompra: Array.isArray(proj.documentosCompra) ? proj.documentosCompra : [],
+            construtorRbacV2: true,
+            projects: (() => {
+              const usedCodes = new Set<string>();
+              return parsed.projects.map((proj, idx) => {
+                const existingCode = normalizeObraCode(proj.codigoObra || '');
+                const codigoObra =
+                  existingCode.length === 5 && !usedCodes.has(existingCode)
+                    ? existingCode
+                    : generateObraCode(usedCodes);
+                usedCodes.add(codigoObra);
+                const suffix = idx === 0 ? '' : String(idx + 1);
+                const defAcc = createDefaultProjectAccounts(suffix);
+                const defProf = createDefaultProjectProfiles();
+                return {
+                  ...proj,
+                  codigoObra,
+                  documentosCompra: Array.isArray(proj.documentosCompra) ? proj.documentosCompra : [],
                 requisicoes: Array.isArray(proj.requisicoes) ? proj.requisicoes : [],
                 galeriaFotos: Array.isArray(proj.galeriaFotos) ? proj.galeriaFotos : [],
                 colaboradores: Array.isArray(proj.colaboradores) ? proj.colaboradores : [],
@@ -763,10 +788,24 @@ function loadInitialState(): PersistedState {
                   },
                 },
               };
-            }),
+              });
+            })(),
             permissions: {
               gestor: { ...DEFAULT_PERMISSIONS.gestor, ...parsed.permissions?.gestor, gerenciarPermissoes: true },
-              construtor: { ...DEFAULT_PERMISSIONS.construtor, ...parsed.permissions?.construtor },
+              construtor: parsed.construtorRbacV2
+                ? { ...DEFAULT_PERMISSIONS.construtor, ...parsed.permissions?.construtor }
+                : {
+                    ...DEFAULT_PERMISSIONS.construtor,
+                    ...parsed.permissions?.construtor,
+                    verDashboard: false,
+                    verFinanceiro: false,
+                    lancarFinanceiro: false,
+                    editarEtapas: false,
+                    registrarDiario: false,
+                    registrarPerdas: false,
+                    editarOrcamentos: false,
+                    gerenciarPermissoes: false,
+                  },
               cliente: {
                 ...DEFAULT_PERMISSIONS.cliente,
                 ...parsed.permissions?.cliente,
@@ -834,6 +873,7 @@ function loadInitialState(): PersistedState {
     offlineChatMessages: [],
     readAlertIds: [],
     comprasClienteEnabledV2: true,
+    construtorRbacV2: true,
     gestorProfile: DEFAULT_GESTOR_PROFILE,
     gestorAccount: DEFAULT_GESTOR_ACCOUNT,
     appSettings: DEFAULT_APP_SETTINGS,
@@ -857,8 +897,11 @@ function mergeRemoteSnapshot(
     const suffix = idx === 0 ? '' : String(idx + 1);
     const defAcc = createDefaultProjectAccounts(suffix);
     const defProf = createDefaultProjectProfiles();
+    const localMatch = prev.projects.find((p) => p.id === proj.id);
+    const candidateCode = normalizeObraCode(proj.codigoObra || localMatch?.codigoObra || '');
     const normalizedRemote: ObraProject = {
       ...proj,
+      codigoObra: candidateCode.length === 5 ? candidateCode : generateObraCode(prev.projects.map((p) => p.codigoObra || '')),
       documentosCompra: Array.isArray(proj.documentosCompra) ? proj.documentosCompra : [],
       requisicoes: Array.isArray(proj.requisicoes) ? proj.requisicoes : [],
       galeriaFotos: Array.isArray(proj.galeriaFotos) ? proj.galeriaFotos : [],
@@ -2008,7 +2051,8 @@ export function useObraStore() {
           ? { capaUrl: rejectEmbeddedPhotoDataUri(data.capaUrl) || COVER_IMAGE_URL }
           : {}),
       };
-      const newProj = createEmptyProject(safeData, suffix);
+      const existingCodes = curr.projects.map((p) => p.codigoObra || '');
+      const newProj = createEmptyProject(safeData, suffix, existingCodes);
       commitLocalState(
         (prev) => ({
           ...prev,
@@ -2416,16 +2460,33 @@ export function useObraStore() {
     async (
       identifier: string,
       password: string,
-      expectedRole?: UserRole
+      expectedRole?: UserRole,
+      obraCode?: string
     ): Promise<{ ok: boolean; error?: string; role?: UserRole; projectId?: string }> => {
       const normalized = identifier.trim().toLowerCase();
+      const identDigits = onlyDigits(identifier);
+      const cleanObraCode = normalizeObraCode(obraCode || '');
+      const isProjectRole = Boolean(expectedRole && expectedRole !== 'gestor');
+
+      if (isProjectRole && cleanObraCode.length !== 5) {
+        return {
+          ok: false,
+          error: 'Informe o código da obra com 5 dígitos fornecido pelo gestor.',
+        };
+      }
       if (!normalized || !password) {
         return {
           ok: false,
           error:
             expectedRole === 'gestor'
               ? 'Informe e-mail, celular, CPF ou usuário e sua senha.'
-              : 'Informe o login e a senha fornecidos pelo gestor.',
+              : 'Informe o CPF/CNPJ cadastrado e a senha criada pelo gestor.',
+        };
+      }
+      if (isProjectRole && identDigits.length !== 11 && identDigits.length !== 14) {
+        return {
+          ok: false,
+          error: 'Informe um CPF (11 dígitos) ou CNPJ (14 dígitos) válido.',
         };
       }
 
@@ -2788,17 +2849,37 @@ export function useObraStore() {
 
       let mismatchedRole: ('construtor' | 'cliente' | 'visitante') | null = null;
 
+      // If non-gestor portal requested, restrict strictly to the project matching the 5-digit codigoObra
+      const candidateProjects =
+        cleanObraCode.length === 5
+          ? curr.projects.filter((p) => normalizeObraCode(p.codigoObra || '') === cleanObraCode)
+          : curr.projects;
+
+      if (isProjectRole && candidateProjects.length === 0) {
+        return {
+          ok: false,
+          error: 'Código da obra não encontrado. Confira os 5 dígitos informados pelo gestor.',
+        };
+      }
+
       for (const role of orderedRoles) {
-        for (const proj of curr.projects) {
+        for (const proj of candidateProjects) {
           const pAccounts = proj.projectAccounts ?? createDefaultProjectAccounts();
           const acc = pAccounts[role];
-          // Construtor, Cliente e Visitante acessam exclusivamente com login e senha definidos pelo Gestor
+          // Construtor, Cliente e Visitante acessam com CPF/CNPJ cadastrado, senha do Gestor e código de 5 dígitos da obra
+          const accCpfCnpjDigits = onlyDigits(acc.cpfCnpj || '');
           const configuredUser = (acc.username || '').trim().toLowerCase();
           const expectedProjPass = (acc.password || '').trim();
-          if (!configuredUser || !expectedProjPass) {
+          if (!expectedProjPass || (!accCpfCnpjDigits && !configuredUser)) {
             continue;
           }
-          const matchUser = configuredUser === normalized;
+          const matchCpfCnpj =
+            accCpfCnpjDigits.length > 0 &&
+            (identDigits.length === 11 || identDigits.length === 14) &&
+            accCpfCnpjDigits === identDigits;
+          const matchLegacyUser =
+            accCpfCnpjDigits.length === 0 && configuredUser.length > 0 && configuredUser === normalized;
+          const matchUser = matchCpfCnpj || matchLegacyUser;
 
           if (
             matchUser &&
@@ -2878,10 +2959,24 @@ export function useObraStore() {
       // Check extra Construtores, Clientes e Visitantes added by Gestor within plan quota
       for (const m of extraMembers) {
         if (m.role === 'gestor') continue;
+        const memberProj =
+          m.projetoId ? curr.projects.find((p) => p.id === m.projetoId) : undefined;
+        if (cleanObraCode.length === 5) {
+          if (!memberProj || normalizeObraCode(memberProj.codigoObra || '') !== cleanObraCode) {
+            continue;
+          }
+        }
+        const memberDocDigits = onlyDigits(m.cpf || '');
         const configuredUser = (m.username || m.emailOrUsername || '').trim().toLowerCase();
         const memberPass = (m.password || '').trim();
-        if (!configuredUser || !memberPass) continue;
-        if (configuredUser === normalized && (m.password === password || memberPass === password.trim())) {
+        if (!memberPass || (!memberDocDigits && !configuredUser)) continue;
+        const matchDoc =
+          memberDocDigits.length > 0 &&
+          (identDigits.length === 11 || identDigits.length === 14) &&
+          memberDocDigits === identDigits;
+        const matchLegacy =
+          memberDocDigits.length === 0 && configuredUser === normalized;
+        if ((matchDoc || matchLegacy) && (m.password === password || memberPass === password.trim())) {
           if (expectedRole && expectedRole !== m.role) {
             mismatchedRole = m.role;
             continue;
@@ -2895,10 +2990,7 @@ export function useObraStore() {
                   : 'Este acesso está desativado pelo gestor da obra.',
             };
           }
-          const targetProjId =
-            m.projetoId && curr.projects.some((p) => p.id === m.projetoId)
-              ? m.projetoId
-              : curr.activeProjectId;
+          const targetProjId = memberProj ? memberProj.id : curr.activeProjectId;
           setState((prev) => ({
             ...prev,
             loggedInRole: m.role,
@@ -2922,7 +3014,12 @@ export function useObraStore() {
         };
       }
 
-      return { ok: false, error: 'Usuário ou senha inválidos.' };
+      return {
+        ok: false,
+        error: isProjectRole
+          ? 'CPF/CNPJ, senha ou código da obra inválidos.'
+          : 'Usuário ou senha inválidos.',
+      };
     },
     [refreshSupabaseHealth]
   );
@@ -3189,26 +3286,28 @@ export function useObraStore() {
             openFeatureUpgradeModal('visitante_portal');
             return { ok: false };
           }
-          const candidateUsername = patch.username ?? existingAcc?.username;
+          const candidateIdent =
+            patch.cpfCnpj || existingAcc?.cpfCnpj || patch.username || existingAcc?.username;
           const vGate = checkCanAddUserRole(
             currSub,
             curr.projects,
             curr.teamMembers ?? [],
             'visitante',
-            candidateUsername
+            candidateIdent
           );
           if (!vGate.allowed) {
             setUpgradePrompt(vGate.upgrade);
             return { ok: false };
           }
         } else {
-          const candidateUsername = patch.username ?? existingAcc?.username;
+          const candidateIdent =
+            patch.cpfCnpj || existingAcc?.cpfCnpj || patch.username || existingAcc?.username;
           const gate = checkCanAddUserRole(
             currSub,
             curr.projects,
             curr.teamMembers ?? [],
             role,
-            candidateUsername
+            candidateIdent
           );
           if (!gate.allowed) {
             setUpgradePrompt(gate.upgrade);
@@ -3252,17 +3351,20 @@ export function useObraStore() {
       const cleanPhone = (input.telefone ?? '').trim();
       const cleanCpf = (input.cpf ?? '').trim();
 
-      if (!cleanName || !cleanIdent) {
+      if (!cleanName) {
         return {
           ok: false,
           error:
             input.role === 'gestor'
               ? 'Informe o nome completo e o e-mail do Gestor.'
-              : 'Informe o nome completo e o login de acesso.',
+              : 'Informe o nome completo do usuário.',
         };
       }
 
       if (input.role === 'gestor') {
+        if (!cleanIdent) {
+          return { ok: false, error: 'Informe o nome completo e o e-mail do Gestor.' };
+        }
         if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(cleanIdent)) {
           return { ok: false, error: 'Informe um e-mail válido para o Gestor.' };
         }
@@ -3276,6 +3378,10 @@ export function useObraStore() {
           return { ok: false, error: 'A senha do Gestor deve ter pelo menos 6 caracteres.' };
         }
       } else {
+        const docDigits = onlyDigits(cleanCpf || cleanIdent);
+        if (docDigits.length !== 11 && docDigits.length !== 14) {
+          return { ok: false, error: 'Informe um CPF (11 dígitos) ou CNPJ (14 dígitos) válido.' };
+        }
         if (!cleanPass || cleanPass.length < 3) {
           return { ok: false, error: 'Defina uma senha com pelo menos 3 caracteres.' };
         }
@@ -3794,12 +3900,16 @@ export function useObraStore() {
   }, [isAnunciantePortal, subscription.developerFullAccess, visitantePremium]);
 
   const canPublishClassificados = useMemo(() => {
+    if (
+      !isAnunciantePortal &&
+      (currentRole === 'construtor' || currentRole === 'cliente' || currentRole === 'visitante')
+    ) {
+      return false;
+    }
     if (!PAYMENT_ENFORCEMENT_ENABLED) return true;
     // Separate Anunciante portal requires the R$ 39,90/mês Classificados subscription
     if (isAnunciantePortal) return isVisitantePremiumActive;
     if (subscription.developerFullAccess) return true;
-    // Visitante restored to pre-update free access via Gestor
-    if (currentRole === 'visitante') return true;
     if (currentRole === 'gestor') return hasPlanFeature(subscription, 'classificados');
     return false;
   }, [isAnunciantePortal, currentRole, isVisitantePremiumActive, subscription]);
@@ -4664,7 +4774,7 @@ export function useObraStore() {
 
   const updateDiario = useCallback(
     (id: string, patch: Partial<DiarioEntry>): boolean => {
-      if (activeProject.apenasGestorEditaDiario !== false && currentRole !== 'gestor') {
+      if (currentRole !== 'gestor') {
         return false;
       }
       updateActiveProject(
@@ -4686,12 +4796,12 @@ export function useObraStore() {
       );
       return true;
     },
-    [updateActiveProject, activeProject.apenasGestorEditaDiario, currentRole]
+    [updateActiveProject, currentRole]
   );
 
   const deleteDiario = useCallback(
     (id: string) => {
-      if (activeProject.apenasGestorEditaDiario !== false && currentRole !== 'gestor') {
+      if (currentRole !== 'gestor') {
         return;
       }
       updateActiveProject(
@@ -4702,7 +4812,7 @@ export function useObraStore() {
         ['diarios']
       );
     },
-    [updateActiveProject, activeProject.apenasGestorEditaDiario, currentRole]
+    [updateActiveProject, currentRole]
   );
 
   // Fotos
@@ -5535,6 +5645,55 @@ export function useObraStore() {
     [updateActiveProject]
   );
 
+  const addColaboradorPagamento = useCallback(
+    (colaboradorId: string, pagamento: Omit<ColaboradorPagamento, 'id' | 'criadoEm'>) => {
+      const createdPagamento: ColaboradorPagamento = {
+        ...pagamento,
+        valor: roundTwo(Math.max(0, Number(pagamento.valor) || 0)),
+        id: `pag_${Date.now()}_${Math.random().toString(36).slice(2, 5)}`,
+        criadoEm: new Date().toISOString(),
+      };
+      updateActiveProject(
+        (p) => ({
+          ...p,
+          colaboradores: (p.colaboradores || []).map((c) =>
+            c.id === colaboradorId
+              ? {
+                  ...c,
+                  pagamentos: [createdPagamento, ...(c.pagamentos || [])].sort((a, b) =>
+                    b.data.localeCompare(a.data)
+                  ),
+                }
+              : c
+          ),
+        }),
+        ['colaboradores']
+      );
+      return createdPagamento;
+    },
+    [updateActiveProject]
+  );
+
+  const deleteColaboradorPagamento = useCallback(
+    (colaboradorId: string, pagamentoId: string) => {
+      updateActiveProject(
+        (p) => ({
+          ...p,
+          colaboradores: (p.colaboradores || []).map((c) =>
+            c.id === colaboradorId
+              ? {
+                  ...c,
+                  pagamentos: (c.pagamentos || []).filter((pg) => pg.id !== pagamentoId),
+                }
+              : c
+          ),
+        }),
+        ['colaboradores']
+      );
+    },
+    [updateActiveProject]
+  );
+
   const addDiarioFaltaManual = useCallback(
     (item: Omit<DiarioFaltaManual, 'id' | 'criadoEm' | 'criadoPor'>) => {
       const created: DiarioFaltaManual = {
@@ -6109,6 +6268,8 @@ export function useObraStore() {
     deleteColaborador,
     addColaboradorFalta,
     deleteColaboradorFalta,
+    addColaboradorPagamento,
+    deleteColaboradorPagamento,
     addDiarioFaltaManual,
     deleteDiarioFaltaManual,
     addDiaParado,

@@ -104,7 +104,7 @@ export function getTabTopics(params: {
               },
             ]
           : []),
-        ...(canSeeFinance && viability
+        ...(canSeeFinance && activeRole !== 'cliente' && viability
           ? [
               {
                 id: 'hub:viabilidade',
@@ -385,6 +385,14 @@ export function getTabTopics(params: {
         {
           heading: 'Painel Financeiro',
           items: [
+            {
+              id: 'sec:sec-fin-recebimentos',
+              label: 'Recebidos & A Receber',
+              shortLabel: 'Recebimentos',
+              actionType: 'section',
+              actionValue: 'recebimentos',
+              sectionId: 'sec-fin-recebimentos',
+            },
             {
               id: 'overview:resumo',
               label: 'Resumo & Curva Mensal',
@@ -1027,6 +1035,47 @@ export function getTabTopics(params: {
     }
 
     case 'configuracoes': {
+      if (activeRole === 'construtor') {
+        return [
+          {
+            heading: 'Configurações',
+            items: [
+              {
+                id: 'sec:sec-cfg-aparencia',
+                label: 'Idioma & Tema',
+                shortLabel: 'Idioma/Tema',
+                actionType: 'section',
+                actionValue: 'aparencia',
+                sectionId: 'sec-cfg-aparencia',
+              },
+              {
+                id: 'sec:sec-cfg-cores',
+                label: 'Cores do App',
+                shortLabel: 'Cores',
+                actionType: 'section',
+                actionValue: 'cores',
+                sectionId: 'sec-cfg-cores',
+              },
+              {
+                id: 'sec:sec-cfg-fontes',
+                label: 'Fontes do App',
+                shortLabel: 'Fontes',
+                actionType: 'section',
+                actionValue: 'fontes',
+                sectionId: 'sec-cfg-fontes',
+              },
+              {
+                id: 'sec:sec-cfg-suporte',
+                label: 'Chat / Suporte',
+                shortLabel: 'Suporte',
+                actionType: 'section',
+                actionValue: 'suporte',
+                sectionId: 'sec-cfg-suporte',
+              },
+            ],
+          },
+        ];
+      }
       const items: TopicItem[] = [
         {
           id: 'sec:sec-cfg-drive',
@@ -1075,8 +1124,8 @@ export function getTabTopics(params: {
           },
           {
             id: 'sec:sec-cfg-visitante',
-            label: 'Login do Visitante',
-            shortLabel: 'Visitante',
+            label: 'Acesso da Obra (Perfis)',
+            shortLabel: 'Acessos',
             actionType: 'section',
             actionValue: 'visitante',
             sectionId: 'sec-cfg-visitante',

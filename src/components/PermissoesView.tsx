@@ -28,11 +28,15 @@ const PERMISSION_LABELS: { key: PermissionKey; label: string; desc: string }[] =
   { key: 'lancarFinanceiro', label: 'Lançar Despesas & Medições', desc: 'Inserir e alterar lançamentos financeiros' },
   { key: 'verCompras', label: 'Ver Relatórios de Compras', desc: 'Pedidos, notas fiscais e cotações' },
   { key: 'gerenciarFornecedores', label: 'Gerenciar Fornecedores', desc: 'Cadastrar e contatar fornecedores' },
-  { key: 'gerenciarEstoque', label: 'Movimentar Estoque', desc: 'Cadastrar materiais e registrar entradas/saídas' },
+  {
+    key: 'gerenciarEstoque',
+    label: 'Movimentar Estoque',
+    desc: 'Cadastrar materiais e registrar entradas (Construtor consome apenas pelo Diário se autorizado)',
+  },
   {
     key: 'registrarDiario',
     label: 'Registrar Diário de Obra',
-    desc: 'Lançar novos RDOs (alteração e exclusão sujeitas à trava do Gestor)',
+    desc: 'Lançar novos RDOs e dar baixa de estoque pelo diário (alteração e exclusão exclusivas do Gestor)',
   },
   { key: 'registrarPerdas', label: 'Registrar Perdas & Retrabalhos', desc: 'Apontar desperdícios e ações corretivas' },
   { key: 'verFotos', label: 'Ver Relatórios Fotográficos', desc: 'Acessar galeria e imprimir relatórios' },
@@ -42,6 +46,11 @@ const PERMISSION_LABELS: { key: PermissionKey; label: string; desc: string }[] =
     key: 'gerenciarEquipe',
     label: 'Funcionários & Prestadores',
     desc: 'Cadastrar equipe, modalidades (contratado/diarista/empreita), horários e faltas',
+  },
+  {
+    key: 'editarOrcamentos',
+    label: 'Editar Orçamentos & Propostas',
+    desc: 'Autoriza o Construtor a editar, incluir ou excluir orçamentos e propostas',
   },
   { key: 'gerenciarPermissoes', label: 'Gerenciar Portais & Permissões', desc: 'Alterar matriz de acesso por perfil' },
 ];

@@ -38,6 +38,7 @@ interface ReceberRequisicaoModalProps {
   requisicao: RequisicaoItem | null;
   actorName: string;
   isGestor: boolean;
+  hidePrices?: boolean;
   onClose: () => void;
   onConfirm: (id: string, payload: ReceiveRequisicaoPayload) => void;
 }
@@ -59,6 +60,7 @@ export const ReceberRequisicaoModal: React.FC<ReceberRequisicaoModalProps> = ({
   requisicao,
   actorName,
   isGestor,
+  hidePrices = false,
   onClose,
   onConfirm,
 }) => {
@@ -192,7 +194,7 @@ export const ReceberRequisicaoModal: React.FC<ReceberRequisicaoModalProps> = ({
       materialNome: materialNome.trim() || requisicao.material,
       unidade,
       quantidadeRecebida: qtyNum,
-      custoUnitarioPago: custoUnitarioPago === '' ? undefined : unitPaidNum,
+      custoUnitarioPago: hidePrices || custoUnitarioPago === '' ? undefined : unitPaidNum,
       etapaId,
       observacao: observacao.trim(),
       dataRecebimento,
@@ -312,7 +314,7 @@ export const ReceberRequisicaoModal: React.FC<ReceberRequisicaoModalProps> = ({
             </div>
 
             {/* Qty, Price, Date */}
-            <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
+            <div className={`grid grid-cols-1 gap-3 ${hidePrices ? 'sm:grid-cols-2' : 'sm:grid-cols-3'}`}>
               <div>
                 <label className="mb-1 block text-xs font-medium text-slate-700">
                   Qtd. Recebida ({unidade}) *
@@ -327,21 +329,23 @@ export const ReceberRequisicaoModal: React.FC<ReceberRequisicaoModalProps> = ({
                   className="w-full rounded-lg border border-slate-200 px-3 py-2 text-sm tabular-nums focus:border-blue-600 focus:outline-none"
                 />
               </div>
-              <div>
-                <label className="mb-1 block text-xs font-medium text-slate-700">
-                  Preço Unit. Pago (R$)
-                </label>
-                <input
-                  type="number"
-                  step="0.01"
-                  min="0"
-                  disabled={!isGestor && typeof requisicao.precoUnitarioPago === 'number'}
-                  value={custoUnitarioPago}
-                  onChange={(e) => setCustoUnitarioPago(e.target.value)}
-                  placeholder="0,00"
-                  className="w-full rounded-lg border border-slate-200 px-3 py-2 text-sm tabular-nums focus:border-blue-600 focus:outline-none disabled:bg-slate-50 disabled:text-slate-500"
-                />
-              </div>
+              {!hidePrices && (
+                <div>
+                  <label className="mb-1 block text-xs font-medium text-slate-700">
+                    Preço Unit. Pago (R$)
+                  </label>
+                  <input
+                    type="number"
+                    step="0.01"
+                    min="0"
+                    disabled={!isGestor && typeof requisicao.precoUnitarioPago === 'number'}
+                    value={custoUnitarioPago}
+                    onChange={(e) => setCustoUnitarioPago(e.target.value)}
+                    placeholder="0,00"
+                    className="w-full rounded-lg border border-slate-200 px-3 py-2 text-sm tabular-nums focus:border-blue-600 focus:outline-none disabled:bg-slate-50 disabled:text-slate-500"
+                  />
+                </div>
+              )}
               <div>
                 <label className="mb-1 block text-xs font-medium text-slate-700">
                   Data do Recebimento
@@ -355,7 +359,7 @@ export const ReceberRequisicaoModal: React.FC<ReceberRequisicaoModalProps> = ({
               </div>
             </div>
 
-            {totalPaid > 0 && (
+            {!hidePrices && totalPaid > 0 && (
               <div className="flex items-center justify-between rounded-lg border border-emerald-200 bg-emerald-50 px-3.5 py-2 text-xs">
                 <span className="font-medium text-emerald-800">Valor total da entrada:</span>
                 <span className="font-mono font-bold text-emerald-900 tabular-nums">

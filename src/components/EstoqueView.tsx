@@ -66,6 +66,7 @@ export const EstoqueView: React.FC<EstoqueViewProps> = ({
   onMoveItem,
   onDeleteItem,
 }) => {
+  const isConstrutor = activeRole === 'construtor';
   const [newModalOpen, setNewModalOpen] = useState(false);
   const [stockFilter, setStockFilter] = useState<'todos' | 'critico' | 'pendentes'>('todos');
   const [receivingReq, setReceivingReq] = useState<RequisicaoItem | null>(null);
@@ -122,7 +123,7 @@ export const EstoqueView: React.FC<EstoqueViewProps> = ({
       unidade,
       quantidadeAtual: Math.max(0, Number(quantidadeAtual) || 0),
       estoqueMinimo: Math.max(0, Number(estoqueMinimo) || 0),
-      custoUnitario: Math.max(0, Number(custoUnitario) || 0),
+      custoUnitario: isConstrutor ? 0 : Math.max(0, Number(custoUnitario) || 0),
     });
     setMaterial('');
     setQuantidadeAtual('');
@@ -134,6 +135,7 @@ export const EstoqueView: React.FC<EstoqueViewProps> = ({
   const handleMoveSubmit = (e: React.FormEvent) => {
     e.preventDefault();
     if (!moveModal) return;
+    if (isConstrutor && moveModal.tipo === 'saida') return;
     const qty = Math.max(0, Number(moveQtd) || 0);
     if (qty <= 0) return;
     onMoveItem(moveModal.item.id, moveModal.tipo, qty, moveEtapaId, moveObs.trim());
@@ -181,20 +183,28 @@ export const EstoqueView: React.FC<EstoqueViewProps> = ({
         )}
       </div>
 
+      {isConstrutor && (
+        <div className="rounded-xl border border-blue-200 bg-blue-50/70 px-4 py-2.5 text-xs text-blue-900">
+          Você pode dar entrada de materiais que chegarem na obra e consultar saldos sem valores. O consumo (baixa) de estoque é feito exclusivamente pelo <strong>Diário de Obra</strong> quando autorizado pelo Gestor.
+        </div>
+      )}
+
       {/* Summary Strip */}
-      <section className="grid grid-cols-2 gap-4 lg:grid-cols-4">
+      <section className={`grid grid-cols-2 gap-4 ${isConstrutor ? 'lg:grid-cols-3' : 'lg:grid-cols-4'}`}>
         <div className="rounded-xl border border-slate-200 bg-white p-5">
           <span className="text-xs text-slate-500">Itens Cadastrados</span>
           <p className="mt-2 font-mono text-2xl font-semibold text-slate-900 tabular-nums">
             {summary.totalItens}
           </p>
         </div>
-        <div className="rounded-xl border border-slate-200 bg-white p-5">
-          <span className="text-xs text-slate-500">Valor Imobilizado</span>
-          <p className="mt-2 font-mono text-2xl font-semibold text-slate-900 tabular-nums">
-            {formatCurrency(summary.totalValor)}
-          </p>
-        </div>
+        {!isConstrutor && (
+          <div className="rounded-xl border border-slate-200 bg-white p-5">
+            <span className="text-xs text-slate-500">Valor Imobilizado</span>
+            <p className="mt-2 font-mono text-2xl font-semibold text-slate-900 tabular-nums">
+              {formatCurrency(summary.totalValor)}
+            </p>
+          </div>
+        )}
         <div className="rounded-xl border border-slate-200 bg-white p-5">
           <span className="text-xs text-slate-500">Abaixo do Mínimo</span>
           <p
@@ -260,7 +270,7 @@ export const EstoqueView: React.FC<EstoqueViewProps> = ({
                     {(req.fornecedorAprovado || req.fornecedorSugerido) && (
                       <> · Fornecedor: {req.fornecedorAprovado || req.fornecedorSugerido}</>
                     )}
-                    {typeof req.precoTotalPago === 'number' && (
+                    {!isConstrutor && typeof req.precoTotalPago === 'number' && (
                       <> · Preço pago: {formatCurrency(req.precoTotalPago)}</>
                     )}
                     {req.aprovadoEm && <> · Aprovada em {formatDateBR(req.aprovadoEm)}</>}
@@ -316,8 +326,12 @@ export const EstoqueView: React.FC<EstoqueViewProps> = ({
                   <th className="px-4 py-3 font-semibold">Material</th>
                   <th className="px-4 py-3 font-semibold text-right">Saldo Atual</th>
                   <th className="px-4 py-3 font-semibold text-right">Mínimo</th>
-                  <th className="px-4 py-3 font-semibold text-right">Custo Unit.</th>
-                  <th className="px-4 py-3 font-semibold text-right">Valor em Estoque</th>
+                  {!isConstrutor && (
+                    <>
+                      <th className="px-4 py-3 font-semibold text-right">Custo Unit.</th>
+                      <th className="px-4 py-3 font-semibold text-right">Valor em Estoque</th>
+                    </>
+                  )}
                   <th className="px-4 py-3 font-semibold">Situação</th>
                   {canManage && <th className="px-4 py-3 font-semibold text-right">Movimentar</th>}
                 </tr>
@@ -383,12 +397,16 @@ export const EstoqueView: React.FC<EstoqueViewProps> = ({
                       <td className="px-4 py-3 text-right font-mono text-slate-500 tabular-nums whitespace-nowrap">
                         {formatNumber(item.estoqueMinimo)} {item.unidade}
                       </td>
-                      <td className="px-4 py-3 text-right font-mono text-slate-700 tabular-nums whitespace-nowrap">
-                        {formatCurrency(item.custoUnitario)}
-                      </td>
-                      <td className="px-4 py-3 text-right font-mono font-semibold text-slate-900 tabular-nums whitespace-nowrap">
-                        {formatCurrency(item.quantidadeAtual * item.custoUnitario)}
-                      </td>
+                      {!isConstrutor && (
+                        <>
+                          <td className="px-4 py-3 text-right font-mono text-slate-700 tabular-nums whitespace-nowrap">
+                            {formatCurrency(item.custoUnitario)}
+                          </td>
+                          <td className="px-4 py-3 text-right font-mono font-semibold text-slate-900 tabular-nums whitespace-nowrap">
+                            {formatCurrency(item.quantidadeAtual * item.custoUnitario)}
+                          </td>
+                        </>
+                      )}
                       <td className="px-4 py-3 whitespace-nowrap">
                         {isLow ? (
                           <span className="inline-flex items-center gap-1 font-semibold text-red-600">
@@ -410,14 +428,16 @@ export const EstoqueView: React.FC<EstoqueViewProps> = ({
                               <ArrowUpCircle className="h-3.5 w-3.5" />
                               Entrada
                             </button>
-                            <button
-                              type="button"
-                              onClick={() => setMoveModal({ item, tipo: 'saida' })}
-                              className="inline-flex items-center gap-1 rounded border border-amber-200 bg-amber-50 px-2.5 py-1 text-[11px] font-semibold text-amber-800 hover:bg-amber-100"
-                            >
-                              <ArrowDownCircle className="h-3.5 w-3.5" />
-                              Saída
-                            </button>
+                            {!isConstrutor && (
+                              <button
+                                type="button"
+                                onClick={() => setMoveModal({ item, tipo: 'saida' })}
+                                className="inline-flex items-center gap-1 rounded border border-amber-200 bg-amber-50 px-2.5 py-1 text-[11px] font-semibold text-amber-800 hover:bg-amber-100"
+                              >
+                                <ArrowDownCircle className="h-3.5 w-3.5" />
+                                Saída
+                              </button>
+                            )}
                             <button
                               type="button"
                               onClick={() => onDeleteItem(item.id)}
@@ -469,7 +489,7 @@ export const EstoqueView: React.FC<EstoqueViewProps> = ({
                 />
               </div>
 
-              <div className="grid grid-cols-2 gap-3">
+              <div className={`grid gap-3 ${isConstrutor ? 'grid-cols-1' : 'grid-cols-2'}`}>
                 <div>
                   <label className="mb-1 block text-xs font-medium text-slate-700">Unidade</label>
                   <select
@@ -484,20 +504,22 @@ export const EstoqueView: React.FC<EstoqueViewProps> = ({
                     ))}
                   </select>
                 </div>
-                <div>
-                  <label className="mb-1 block text-xs font-medium text-slate-700">
-                    Custo Unit. (R$)
-                  </label>
-                  <input
-                    type="number"
-                    step="0.01"
-                    min="0"
-                    value={custoUnitario}
-                    onChange={(e) => setCustoUnitario(e.target.value)}
-                    placeholder="0,00"
-                    className="w-full rounded-lg border border-slate-200 px-3 py-2 text-sm tabular-nums focus:border-blue-600 focus:outline-none"
-                  />
-                </div>
+                {!isConstrutor && (
+                  <div>
+                    <label className="mb-1 block text-xs font-medium text-slate-700">
+                      Custo Unit. (R$)
+                    </label>
+                    <input
+                      type="number"
+                      step="0.01"
+                      min="0"
+                      value={custoUnitario}
+                      onChange={(e) => setCustoUnitario(e.target.value)}
+                      placeholder="0,00"
+                      className="w-full rounded-lg border border-slate-200 px-3 py-2 text-sm tabular-nums focus:border-blue-600 focus:outline-none"
+                    />
+                  </div>
+                )}
               </div>
 
               <div className="grid grid-cols-2 gap-3">
@@ -646,6 +668,7 @@ export const EstoqueView: React.FC<EstoqueViewProps> = ({
           requisicao={receivingReq}
           actorName={actorName}
           isGestor={activeRole === 'gestor'}
+          hidePrices={isConstrutor}
           onClose={() => setReceivingReq(null)}
           onConfirm={onReceiveRequisicao}
         />

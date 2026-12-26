@@ -173,7 +173,7 @@ export const DiarioView: React.FC<DiarioViewProps> = ({
   const [viewMode, setViewMode] = useState<'calendario' | 'lista'>('calendario');
   const [currentYear, setCurrentYear] = useState(initialDate.getFullYear());
   const [currentMonth, setCurrentMonth] = useState(initialDate.getMonth());
-  const [selectedDate, setSelectedDate] = useState(today);
+  const [selectedDate, setSelectedDate] = useState<string | null>(null);
   const [modalOpen, setModalOpen] = useState(false);
   const [editingEntryId, setEditingEntryId] = useState<string | null>(null);
 
@@ -232,6 +232,7 @@ export const DiarioView: React.FC<DiarioViewProps> = ({
       }
     } else if (navSignal.type === 'section' && navSignal.sectionId) {
       setViewMode('calendario');
+      setSelectedDate((prev) => prev || today);
       window.setTimeout(() => {
         document.getElementById(navSignal.sectionId!)?.scrollIntoView({
           behavior: 'smooth',
@@ -242,16 +243,33 @@ export const DiarioView: React.FC<DiarioViewProps> = ({
   }, [navSignal?.seq]);
 
   React.useEffect(() => {
+    if (!selectedDate || modalOpen || stockModalDate) return;
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') {
+        setSelectedDate(null);
+      }
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [selectedDate, modalOpen, stockModalDate]);
+
+  React.useEffect(() => {
     onTopicSync?.(`view:${viewMode}`);
   }, [viewMode, onTopicSync]);
 
-  const gestorOnlyEdit = project.apenasGestorEditaDiario !== false;
   const isGestor = activeRole === 'gestor';
-  const canEditOrDeleteEntries = isGestor || (!gestorOnlyEdit && canRegister);
+  const canEditEntry = isGestor;
+  const canDeleteEntries = isGestor;
 
   // Form state
   const [data, setData] = useState(today);
-  const [etapaId, setEtapaId] = useState('');
+  const [selectedEtapaIds, setSelectedEtapaIds] = useState<string[]>([]);
+  const primaryEtapaId = selectedEtapaIds[0] || '';
+  const toggleEtapaSelection = (id: string) => {
+    setSelectedEtapaIds((prev) =>
+      prev.includes(id) ? prev.filter((item) => item !== id) : [...prev, id]
+    );
+  };
   const [climaManha, setClimaManha] = useState<'Ensolarado' | 'Nublado' | 'Chuvoso'>('Ensolarado');
   const [climaTarde, setClimaTarde] = useState<'Ensolarado' | 'Nublado' | 'Chuvoso'>('Ensolarado');
   const [efetivoProprio, setEfetivoProprio] = useState('0');
@@ -351,17 +369,17 @@ export const DiarioView: React.FC<DiarioViewProps> = ({
   }, [currentYear, currentMonth]);
 
   const selectedDayEntries = useMemo(
-    () => entriesByDate.get(selectedDate) || [],
+    () => (selectedDate ? entriesByDate.get(selectedDate) || [] : []),
     [entriesByDate, selectedDate]
   );
 
   const selectedDayAbsences = useMemo(
-    () => absencesByDate.get(selectedDate) || [],
+    () => (selectedDate ? absencesByDate.get(selectedDate) || [] : []),
     [absencesByDate, selectedDate]
   );
 
   const selectedDayStockOutputs = useMemo(
-    () => stockOutputsByDate.get(selectedDate) || [],
+    () => (selectedDate ? stockOutputsByDate.get(selectedDate) || [] : []),
     [stockOutputsByDate, selectedDate]
   );
 
@@ -493,7 +511,7 @@ export const DiarioView: React.FC<DiarioViewProps> = ({
         material: targetItem.material,
         unidade: targetItem.unidade,
         quantidade: qty,
-        etapaId,
+        etapaId: primaryEtapaId,
         observacao: modalStockObs.trim() || 'Consumo apontado no Diário de Obra',
       },
     ]);
@@ -537,7 +555,7 @@ export const DiarioView: React.FC<DiarioViewProps> = ({
     setEditingEntryId(null);
     setSelectedDate(targetDate);
     setData(targetDate);
-    setEtapaId('');
+    setSelectedEtapaIds([]);
     setClimaManha('Ensolarado');
     setClimaTarde('Ensolarado');
     setEfetivoProprio('0');
@@ -551,11 +569,18 @@ export const DiarioView: React.FC<DiarioViewProps> = ({
     setModalOpen(true);
   };
 
+  const getEntryStageIds = (entry: DiarioEntry): string[] => {
+    if (Array.isArray(entry.etapaIds) && entry.etapaIds.length > 0) {
+      return Array.from(new Set(entry.etapaIds.filter(Boolean)));
+    }
+    return entry.etapaId ? [entry.etapaId] : [];
+  };
+
   const openEditModal = (entry: DiarioEntry) => {
-    if (!canEditOrDeleteEntries) return;
+    if (!canEditEntry) return;
     setEditingEntryId(entry.id);
     setData(entry.data);
-    setEtapaId(entry.etapaId);
+    setSelectedEtapaIds(getEntryStageIds(entry));
     setClimaManha(entry.climaManha);
     setClimaTarde(entry.climaTarde);
     setEfetivoProprio(String(entry.efetivoProprio));
@@ -600,7 +625,7 @@ export const DiarioView: React.FC<DiarioViewProps> = ({
   };
 
   const handleAddRegisteredFaltasForSelectedDay = () => {
-    if (!canRegister || selectedColabIds.length === 0) return;
+    if (!canRegister || !selectedDate || selectedColabIds.length === 0) return;
     const motivoText = faltaMotivo.trim() || 'Falta apontada no Diário de Obra';
     selectedColabIds.forEach((colabId) => {
       if (!alreadyAbsentColabIdsForSelected.has(colabId)) {
@@ -617,7 +642,7 @@ export const DiarioView: React.FC<DiarioViewProps> = ({
 
   const handleAddManualFaltaForSelectedDay = (e: React.FormEvent) => {
     e.preventDefault();
-    if (!canRegister) return;
+    if (!canRegister || !selectedDate) return;
     const trimmedName = manualNome.trim();
     if (!trimmedName) return;
     const motivoText = faltaMotivo.trim() || 'Falta apontada no Diário de Obra';
@@ -700,7 +725,7 @@ export const DiarioView: React.FC<DiarioViewProps> = ({
   };
 
   const handleRemoveDayAbsence = (item: DayAbsenceItem) => {
-    if (!canEditOrDeleteEntries) return;
+    if (!canDeleteEntries) return;
     if (item.source === 'cadastrado') {
       onDeleteColaboradorFalta(item.colaboradorId, item.faltaId);
     } else {
@@ -713,7 +738,8 @@ export const DiarioView: React.FC<DiarioViewProps> = ({
     const targetDateISO = data.slice(0, 10);
     const payload = {
       data,
-      etapaId,
+      etapaId: primaryEtapaId,
+      etapaIds: selectedEtapaIds,
       climaManha,
       climaTarde,
       efetivoProprio: Math.max(0, Number(efetivoProprio) || 0),
@@ -726,6 +752,11 @@ export const DiarioView: React.FC<DiarioViewProps> = ({
     };
 
     if (editingEntryId) {
+      if (!canEditEntry) {
+        setEditingEntryId(null);
+        setModalOpen(false);
+        return;
+      }
       onUpdateDiario(editingEntryId, payload);
     } else {
       onAddDiario({
@@ -781,7 +812,7 @@ export const DiarioView: React.FC<DiarioViewProps> = ({
           material: typedItem.material,
           unidade: typedItem.unidade,
           quantidade: typedQty,
-          etapaId,
+          etapaId: primaryEtapaId,
           observacao: modalStockObs.trim() || `Consumo no Diário (${formatDateBR(targetDateISO)})`,
         });
       }
@@ -790,7 +821,7 @@ export const DiarioView: React.FC<DiarioViewProps> = ({
           s.itemId,
           'saida',
           s.quantidade,
-          s.etapaId || etapaId,
+          s.etapaId || primaryEtapaId,
           s.observacao,
           targetDateISO
         );
@@ -815,8 +846,15 @@ export const DiarioView: React.FC<DiarioViewProps> = ({
     return <Sun className="h-3.5 w-3.5 text-amber-500 shrink-0" />;
   };
 
+  const getEntryStageNames = (entry: DiarioEntry): string[] => {
+    const ids = getEntryStageIds(entry);
+    if (ids.length === 0) return ['Geral da Obra'];
+    return ids.map((id) => getStageName(id));
+  };
+
   const renderEntryCard = (entry: DiarioEntry) => {
-    const stageName = getStageName(entry.etapaId);
+    const stageNames = getEntryStageNames(entry);
+    const stageName = stageNames.join(', ');
     const totalEfetivo = entry.efetivoProprio + entry.efetivoTerceiro;
     const entryDateISO = entry.data.slice(0, 10);
     const entryAbsences = absencesByDate.get(entryDateISO) || [];
@@ -841,7 +879,7 @@ export const DiarioView: React.FC<DiarioViewProps> = ({
 
     const waText = `*Diário de Obra — ${project.nome}*
 Data: ${formatDateBR(entry.data)}
-Etapa: ${stageName}
+${stageNames.length > 1 ? 'Etapas' : 'Etapa'}: ${stageName}
 Clima: Manhã ${entry.climaManha} / Tarde ${entry.climaTarde}
 Efetivo: ${totalEfetivo} colaboradores (${entry.efetivoProprio} próprios, ${entry.efetivoTerceiro} terceiros)
 Metragem apontada: ${formatNumber(entry.metragemDia)} ${entry.unidadeDia}
@@ -856,12 +894,17 @@ Atividades: ${entry.atividades}${
       >
         <div className="flex flex-wrap items-start justify-between gap-3 border-b border-slate-100 pb-3">
           <div className="space-y-0.5">
-            <div className="flex flex-wrap items-center gap-2 text-xs text-slate-500">
+            <div className="flex flex-wrap items-center gap-1.5 text-xs text-slate-500">
               <span className="font-mono font-semibold text-slate-900 tabular-nums">
                 {formatDateBR(entry.data)}
               </span>
               <span aria-hidden="true">·</span>
-              <span className="font-medium text-blue-700">{stageName}</span>
+              {stageNames.map((name, idx) => (
+                <React.Fragment key={`${entry.id}-etp-${idx}`}>
+                  {idx > 0 && <span className="text-slate-300" aria-hidden="true">·</span>}
+                  <span className="font-medium text-blue-700">{name}</span>
+                </React.Fragment>
+              ))}
             </div>
             <p className="text-[11px] text-slate-500">
               Responsável: {entry.responsavel}
@@ -927,7 +970,7 @@ Atividades: ${entry.atividades}${
               {signatureLocked ? <Lock className="h-3.5 w-3.5" /> : <FileSignature className="h-3.5 w-3.5" />}
               Assinar
             </button>
-            {canEditOrDeleteEntries ? (
+            {isGestor ? (
               <>
                 <button
                   type="button"
@@ -938,21 +981,22 @@ Atividades: ${entry.atividades}${
                   <Pencil className="h-3.5 w-3.5" />
                   Alterar
                 </button>
-                <button
-                  type="button"
-                  onClick={() => onDeleteDiario(entry.id)}
-                  className="rounded-lg p-1.5 text-slate-400 hover:bg-red-50 hover:text-red-600"
-                  title="Excluir RDO"
-                >
-                  <Trash2 className="h-3.5 w-3.5" />
-                </button>
+                {canDeleteEntries && (
+                  <button
+                    type="button"
+                    onClick={() => onDeleteDiario(entry.id)}
+                    className="rounded-lg p-1.5 text-slate-400 hover:bg-red-50 hover:text-red-600"
+                    title="Excluir RDO"
+                  >
+                    <Trash2 className="h-3.5 w-3.5" />
+                  </button>
+                )}
               </>
             ) : (
-              canRegister &&
-              gestorOnlyEdit && (
+              canRegister && (
                 <span
                   className="inline-flex items-center gap-1 rounded-lg border border-slate-200 bg-slate-50 px-2 py-1 text-[11px] font-medium text-slate-500 whitespace-nowrap shrink-0"
-                  title="Somente o Gestor pode alterar ou excluir apontamentos lançados"
+                  title="Somente o Gestor pode alterar ou excluir apontamentos já lançados"
                 >
                   <Lock className="h-3 w-3" />
                   Somente Gestor altera
@@ -991,24 +1035,28 @@ Atividades: ${entry.atividades}${
               <p className="text-[11px] font-semibold text-rose-900">
                 Faltas apontadas neste dia ({entryAbsences.length})
               </p>
-              <div className="mt-1.5 flex flex-wrap gap-1.5">
+              <div className="mt-1.5 flex max-h-44 flex-col gap-1.5 overflow-y-auto pr-1">
                 {entryAbsences.map((ab) => (
-                  <span
+                  <div
                     key={ab.key}
-                    className="inline-flex items-center gap-1 rounded-md border border-rose-200 bg-white px-2 py-0.5 text-[11px] font-medium text-rose-900"
+                    className="flex items-center justify-between gap-2 rounded-md border border-rose-200 bg-white px-2.5 py-1.5 text-[11px] font-medium text-rose-900"
                   >
-                    <UserX className="h-3 w-3 text-rose-600 shrink-0" />
-                    <span className="font-semibold">{ab.nome}</span>
-                    {ab.funcao && <span className="text-slate-500">({ab.funcao})</span>}
-                    <span className="text-rose-700">
-                      · {ab.periodo === 'meio_periodo' ? 'Meio período' : 'Dia inteiro'}
+                    <div className="flex min-w-0 items-center gap-1.5">
+                      <UserX className="h-3 w-3 text-rose-600 shrink-0" />
+                      <span className="truncate font-semibold">{ab.nome}</span>
+                      {ab.funcao && (
+                        <span className="truncate text-slate-500">({ab.funcao})</span>
+                      )}
+                      {ab.source === 'manual' && (
+                        <span className="shrink-0 rounded bg-amber-100 px-1 text-[10px] font-semibold text-amber-800">
+                          Manual
+                        </span>
+                      )}
+                    </div>
+                    <span className="shrink-0 font-semibold text-rose-700">
+                      {ab.periodo === 'meio_periodo' ? 'Meio período' : 'Dia inteiro'}
                     </span>
-                    {ab.source === 'manual' && (
-                      <span className="rounded bg-amber-100 px-1 text-[10px] font-semibold text-amber-800">
-                        Manual
-                      </span>
-                    )}
-                  </span>
+                  </div>
                 ))}
               </div>
             </div>
@@ -1029,21 +1077,23 @@ Atividades: ${entry.atividades}${
                   </button>
                 )}
               </div>
-              <div className="mt-1.5 flex flex-wrap gap-1.5">
+              <div className="mt-1.5 flex max-h-44 flex-col gap-1.5 overflow-y-auto pr-1">
                 {entryStockConsumptions.map((stk) => (
-                  <span
+                  <div
                     key={`${stk.itemId}_${stk.movimentoId}`}
-                    className="inline-flex items-center gap-1 rounded-md border border-emerald-200 bg-white px-2 py-0.5 text-[11px] font-medium text-emerald-950"
+                    className="flex items-center justify-between gap-2 rounded-md border border-emerald-200 bg-white px-2.5 py-1.5 text-[11px] font-medium text-emerald-950"
                   >
-                    <PackageMinus className="h-3 w-3 text-emerald-700 shrink-0" />
-                    <span className="font-semibold">{stk.material}</span>
-                    <span className="font-mono font-bold text-emerald-800 tabular-nums">
+                    <div className="flex min-w-0 items-center gap-1.5">
+                      <PackageMinus className="h-3 w-3 text-emerald-700 shrink-0" />
+                      <span className="truncate font-semibold">{stk.material}</span>
+                      {stk.etapaId && (
+                        <span className="truncate text-slate-500">· {getStageName(stk.etapaId)}</span>
+                      )}
+                    </div>
+                    <span className="shrink-0 font-mono font-bold text-emerald-800 tabular-nums">
                       -{formatNumber(stk.quantidade)} {stk.unidade}
                     </span>
-                    {stk.etapaId && (
-                      <span className="text-slate-500">· {getStageName(stk.etapaId)}</span>
-                    )}
-                  </span>
+                  </div>
                 ))}
               </div>
             </div>
@@ -1095,69 +1145,47 @@ Atividades: ${entry.atividades}${
           {canRegister && (
             <button
               type="button"
-              onClick={() => openModalForDate(selectedDate)}
+              onClick={() => openModalForDate(selectedDate || today)}
               className="inline-flex items-center gap-1.5 rounded-lg bg-blue-700 px-4 py-2 text-xs font-semibold text-white hover:bg-blue-800 whitespace-nowrap shrink-0"
             >
               <Plus className="h-3.5 w-3.5" />
-              Registrar em {formatDateBR(selectedDate)}
+              {selectedDate ? `Registrar em ${formatDateBR(selectedDate)}` : 'Novo Apontamento'}
             </button>
           )}
         </div>
       </div>
 
-      {/* Gestor Control Option: Restrict RDO Alteration Exclusively to Gestor */}
+      {/* Fixed Audit Rule Banner: Only Gestor can edit entries */}
       {isGestor ? (
-        <div className="flex flex-col gap-3 rounded-xl border border-slate-200 bg-white px-4 py-3.5 sm:flex-row sm:items-center sm:justify-between">
-          <div className="flex items-start gap-2.5">
-            {gestorOnlyEdit ? (
-              <Lock className="mt-0.5 h-4 w-4 text-blue-700 shrink-0" />
-            ) : (
-              <Unlock className="mt-0.5 h-4 w-4 text-slate-500 shrink-0" />
-            )}
-            <div>
-              <p className="text-xs font-semibold text-slate-900">
-                Bloqueio de alteração nos apontamentos do Diário de Obra
-              </p>
-              <p className="text-[11px] text-slate-500">
-                {gestorOnlyEdit
-                  ? 'Ativado: apenas o Gestor consegue alterar ou excluir informações dos apontamentos já lançados.'
-                  : 'Desativado: outros perfis com permissão de Diário também podem alterar apontamentos.'}
-              </p>
-            </div>
-          </div>
-
-          <label className="inline-flex cursor-pointer items-center gap-2 rounded-lg border border-slate-200 bg-slate-50 px-3 py-2 text-xs font-semibold text-slate-800 hover:bg-slate-100 shrink-0 self-start sm:self-auto">
-            <input
-              type="checkbox"
-              checked={gestorOnlyEdit}
-              onChange={(e) => onToggleGestorOnlyEdit(e.target.checked)}
-              className="h-4 w-4 rounded border-slate-300 text-blue-700 focus:ring-blue-600"
-            />
-            <ShieldCheck className="h-3.5 w-3.5 text-blue-700 shrink-0" />
-            <span className="whitespace-nowrap">Apenas Gestor altera apontamentos</span>
-          </label>
+        <div className="flex items-center gap-2.5 rounded-xl border border-slate-200 bg-white px-4 py-3 text-xs text-slate-700">
+          <ShieldCheck className="h-4 w-4 text-blue-700 shrink-0" />
+          <span>
+            <strong>Regra de alteração:</strong> apenas o Gestor pode alterar ou excluir as informações de um apontamento do Diário de Obra, quando quiser. O Construtor pode fazer novos apontamentos, mas não pode alterar.
+          </span>
         </div>
       ) : (
-        canRegister &&
-        gestorOnlyEdit && (
+        canRegister && (
           <div className="flex items-center gap-2.5 rounded-xl border border-slate-200 bg-slate-50 px-4 py-3 text-xs text-slate-700">
             <Lock className="h-4 w-4 text-blue-700 shrink-0" />
             <span>
-              Você pode lançar novos apontamentos, mas a alteração ou exclusão das informações já registradas é exclusiva do Gestor.
+              Você pode lançar novos apontamentos no Diário de Obra, mas não pode alterar informações já registradas. Apenas o Gestor pode alterar.
             </span>
           </div>
         )
       )}
 
       {viewMode === 'calendario' ? (
-        <div className="grid grid-cols-1 gap-6 xl:grid-cols-12">
-          {/* Interactive Monthly Calendar */}
-          <section className="rounded-xl border border-slate-200 bg-white overflow-hidden xl:col-span-7">
-            <div className="flex items-center justify-between border-b border-slate-200 px-5 py-4">
-              <div className="flex items-center gap-2">
+        <>
+          {/* Interactive Monthly Calendar (full width) */}
+          <section className="rounded-xl border border-slate-200 bg-white overflow-hidden">
+            <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-200 px-5 py-4">
+              <div className="flex flex-wrap items-center gap-x-3 gap-y-0.5">
                 <h2 className="text-base font-semibold text-slate-900">
                   {MONTH_NAMES[currentMonth]} {currentYear}
                 </h2>
+                <span className="text-xs text-slate-500">
+                  Clique em um dia para abrir as informações
+                </span>
               </div>
 
               <div className="flex items-center gap-1.5">
@@ -1283,38 +1311,66 @@ Atividades: ${entry.atividades}${
             </div>
           </section>
 
-          {/* Selected Day Details Panel */}
-          <section className="space-y-4 xl:col-span-5">
-            <div className="flex flex-wrap items-center justify-between gap-2.5 rounded-xl border border-slate-200 bg-white px-5 py-4">
-              <div>
-                <p className="text-xs text-slate-500">Dia selecionado</p>
-                <h2 className="font-mono text-base font-bold text-slate-900 tabular-nums">
-                  {formatDateBR(selectedDate)}
-                </h2>
-              </div>
-              <div className="flex flex-wrap items-center gap-2">
-                {canConsumeEstoque && (
+          {/* Centered Modal with Selected Day Information floating above Calendar */}
+          {selectedDate && !modalOpen && (
+            <div
+              className="fixed inset-0 z-40 flex items-center justify-center bg-slate-900/55 p-3 sm:p-5 backdrop-blur-[2px]"
+              role="dialog"
+              aria-modal="true"
+              aria-label={`Informações do dia ${formatDateBR(selectedDate)}`}
+              onClick={(e) => {
+                if (e.target === e.currentTarget) setSelectedDate(null);
+              }}
+            >
+              <div className="flex max-h-[90vh] w-full max-w-3xl flex-col overflow-hidden rounded-2xl border border-slate-200 bg-slate-50 shadow-2xl">
+                {/* Modal Header */}
+                <div className="flex items-center justify-between gap-3 border-b border-slate-200 px-5 py-4 shrink-0">
+                  <div className="min-w-0">
+                    <p className="text-[11px] font-medium uppercase tracking-wide text-slate-500">
+                      Diário de Obra · Dia selecionado
+                    </p>
+                    <h2 className="font-mono text-lg font-bold text-slate-900 tabular-nums">
+                      {formatDateBR(selectedDate)}
+                    </h2>
+                  </div>
                   <button
                     type="button"
-                    onClick={() => openStockModalForDate(selectedDate)}
-                    className="inline-flex items-center gap-1.5 rounded-lg border border-emerald-300 bg-emerald-50 px-3 py-2 text-xs font-semibold text-emerald-900 hover:bg-emerald-100 whitespace-nowrap shrink-0"
+                    onClick={() => setSelectedDate(null)}
+                    className="rounded-lg p-1.5 text-slate-400 hover:bg-slate-100 hover:text-slate-700 shrink-0"
+                    aria-label="Fechar janela do dia"
+                    title="Fechar"
                   >
-                    <PackageMinus className="h-3.5 w-3.5 text-emerald-700" />
-                    Consumo de Estoque
+                    <X className="h-5 w-5" />
                   </button>
-                )}
-                {canRegister && (
-                  <button
-                    type="button"
-                    onClick={() => openModalForDate(selectedDate)}
-                    className="inline-flex items-center gap-1.5 rounded-lg bg-blue-700 px-3.5 py-2 text-xs font-semibold text-white hover:bg-blue-800 whitespace-nowrap shrink-0"
-                  >
-                    <Plus className="h-3.5 w-3.5" />
-                    Adicionar neste dia
-                  </button>
-                )}
-              </div>
-            </div>
+                </div>
+
+                {/* Modal Scrollable Body */}
+                <div className="flex-1 overflow-y-auto p-4 sm:p-5 space-y-4">
+                  {/* Action Strip */}
+                  {(canConsumeEstoque || canRegister) && (
+                    <div className="flex flex-wrap items-center justify-end gap-2">
+                      {canConsumeEstoque && (
+                        <button
+                          type="button"
+                          onClick={() => openStockModalForDate(selectedDate)}
+                          className="inline-flex items-center gap-1.5 rounded-lg border border-emerald-300 bg-emerald-50 px-3 py-2 text-xs font-semibold text-emerald-900 hover:bg-emerald-100 whitespace-nowrap shrink-0"
+                        >
+                          <PackageMinus className="h-3.5 w-3.5 text-emerald-700" />
+                          Consumo de Estoque
+                        </button>
+                      )}
+                      {canRegister && (
+                        <button
+                          type="button"
+                          onClick={() => openModalForDate(selectedDate)}
+                          className="inline-flex items-center gap-1.5 rounded-lg bg-blue-700 px-3.5 py-2 text-xs font-semibold text-white hover:bg-blue-800 whitespace-nowrap shrink-0"
+                        >
+                          <Plus className="h-3.5 w-3.5" />
+                          Adicionar neste dia
+                        </button>
+                      )}
+                    </div>
+                  )}
 
             {/* Daily Stock Consumption Card for Selected Day */}
             <div
@@ -1350,7 +1406,7 @@ Atividades: ${entry.atividades}${
                         </span>
                       )}
                     </div>
-                    <div className="space-y-2">
+                    <div className="max-h-56 space-y-2 overflow-y-auto pr-1">
                       {selectedDayStockOutputs.map((stk) => (
                         <div
                           key={`${stk.itemId}_${stk.movimentoId}`}
@@ -1380,7 +1436,7 @@ Atividades: ${entry.atividades}${
                             </div>
                           </div>
 
-                          {canEditOrDeleteEntries && onDeleteEstoqueMovimento && (
+                          {canDeleteEntries && onDeleteEstoqueMovimento && (
                             <button
                               type="button"
                               onClick={() =>
@@ -1444,7 +1500,7 @@ Atividades: ${entry.atividades}${
                     <p className="text-[11px] font-bold uppercase tracking-wider text-slate-500">
                       Faltas registradas neste dia
                     </p>
-                    <div className="space-y-2">
+                    <div className="max-h-56 space-y-2 overflow-y-auto pr-1">
                       {selectedDayAbsences.map((ab) => (
                         <div
                           key={ab.key}
@@ -1486,7 +1542,7 @@ Atividades: ${entry.atividades}${
                                 + Equipe
                               </button>
                             )}
-                            {canEditOrDeleteEntries && (
+                            {canDeleteEntries && (
                               <button
                                 type="button"
                                 onClick={() => handleRemoveDayAbsence(ab)}
@@ -1791,8 +1847,11 @@ Atividades: ${entry.atividades}${
                 {selectedDayEntries.map(renderEntryCard)}
               </div>
             )}
-          </section>
-        </div>
+                </div>
+              </div>
+            </div>
+          )}
+        </>
       ) : project.diarios.length === 0 ? (
         <div className="flex flex-col items-center justify-center rounded-xl border border-slate-200 bg-white py-16 px-6 text-center">
           <CalendarIcon className="h-10 w-10 text-slate-300 mb-3" />
@@ -1851,7 +1910,7 @@ Atividades: ${entry.atividades}${
             </div>
 
             <form onSubmit={handleSubmit} className="space-y-4 p-6">
-              <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+              <div className="space-y-3">
                 <div>
                   <label className="mb-1 block text-xs font-medium text-slate-700">Data</label>
                   <input
@@ -1859,25 +1918,64 @@ Atividades: ${entry.atividades}${
                     required
                     value={data}
                     onChange={(e) => setData(e.target.value)}
-                    className="w-full rounded-lg border border-slate-200 px-3 py-2 text-sm tabular-nums focus:border-blue-600 focus:outline-none"
+                    className="w-full sm:max-w-[220px] rounded-lg border border-slate-200 px-3 py-2 text-sm tabular-nums focus:border-blue-600 focus:outline-none"
                   />
                 </div>
-                <div>
-                  <label className="mb-1 block text-xs font-medium text-slate-700">
-                    Etapa Vinculada
-                  </label>
-                  <select
-                    value={etapaId}
-                    onChange={(e) => setEtapaId(e.target.value)}
-                    className="w-full rounded-lg border border-slate-200 bg-white px-3 py-2 text-sm focus:border-blue-600 focus:outline-none"
-                  >
-                    <option value="">Geral da Obra</option>
-                    {project.etapas.map((etp) => (
-                      <option key={etp.id} value={etp.id}>
-                        {etp.nome}
-                      </option>
-                    ))}
-                  </select>
+                <div className="space-y-2">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <label className="block text-xs font-medium text-slate-700">
+                      Etapa(s) Vinculada(s)
+                      <span className="ml-1.5 font-normal text-slate-500">
+                        {selectedEtapaIds.length === 0
+                          ? '(Geral da Obra — toque para selecionar uma ou mais)'
+                          : `(${selectedEtapaIds.length} ${
+                              selectedEtapaIds.length === 1 ? 'selecionada' : 'selecionadas'
+                            })`}
+                      </span>
+                    </label>
+                    {selectedEtapaIds.length > 0 && (
+                      <button
+                        type="button"
+                        onClick={() => setSelectedEtapaIds([])}
+                        className="text-[11px] font-medium text-blue-700 hover:underline"
+                      >
+                        Limpar seleção
+                      </button>
+                    )}
+                  </div>
+                  <div className="flex flex-wrap gap-1.5 rounded-xl border border-slate-200 bg-slate-50/70 p-2.5 max-h-40 overflow-y-auto">
+                    <button
+                      type="button"
+                      onClick={() => setSelectedEtapaIds([])}
+                      className={`inline-flex items-center gap-1.5 rounded-lg border px-2.5 py-1.5 text-xs font-medium transition-colors ${
+                        selectedEtapaIds.length === 0
+                          ? 'border-blue-700 bg-blue-700 text-white'
+                          : 'border-slate-200 bg-white text-slate-700 hover:bg-slate-100'
+                      }`}
+                    >
+                      {selectedEtapaIds.length === 0 && <Check className="h-3.5 w-3.5 shrink-0" />}
+                      Geral da Obra
+                    </button>
+                    {project.etapas.map((etp) => {
+                      const active = selectedEtapaIds.includes(etp.id);
+                      return (
+                        <button
+                          key={etp.id}
+                          type="button"
+                          onClick={() => toggleEtapaSelection(etp.id)}
+                          aria-pressed={active}
+                          className={`inline-flex items-center gap-1.5 rounded-lg border px-2.5 py-1.5 text-xs font-medium transition-colors text-left ${
+                            active
+                              ? 'border-blue-700 bg-blue-50 text-blue-900 ring-1 ring-blue-700'
+                              : 'border-slate-200 bg-white text-slate-700 hover:bg-slate-100'
+                          }`}
+                        >
+                          {active && <Check className="h-3.5 w-3.5 shrink-0 text-blue-700" />}
+                          <span>{etp.nome}</span>
+                        </button>
+                      );
+                    })}
+                  </div>
                 </div>
               </div>
 
@@ -2026,15 +2124,25 @@ Atividades: ${entry.atividades}${
                   </div>
 
                   {modalDateAbsences.length > 0 && (
-                    <div className="flex flex-wrap gap-1.5">
+                    <div className="flex max-h-40 flex-col gap-1.5 overflow-y-auto pr-1">
                       {modalDateAbsences.map((ab) => (
-                        <span
+                        <div
                           key={ab.key}
-                          className="inline-flex items-center gap-1 rounded-md border border-rose-200 bg-white px-2 py-0.5 text-[11px] font-medium text-rose-900"
+                          className="flex items-center justify-between gap-2 rounded-md border border-rose-200 bg-white px-2.5 py-1.5 text-[11px] font-medium text-rose-900"
                         >
-                          {ab.nome}
-                          {ab.source === 'manual' ? ' (Manual)' : ''}
-                        </span>
+                          <div className="flex min-w-0 items-center gap-1.5">
+                            <UserX className="h-3 w-3 text-rose-600 shrink-0" />
+                            <span className="truncate font-semibold">{ab.nome}</span>
+                            {ab.source === 'manual' && (
+                              <span className="shrink-0 rounded bg-amber-100 px-1 text-[10px] font-semibold text-amber-800">
+                                Manual
+                              </span>
+                            )}
+                          </div>
+                          <span className="shrink-0 text-rose-700">
+                            {ab.periodo === 'meio_periodo' ? 'Meio período' : 'Dia inteiro'}
+                          </span>
+                        </div>
                       ))}
                     </div>
                   )}
@@ -2132,14 +2240,16 @@ Atividades: ${entry.atividades}${
                         </button>
                       </div>
                       {modalManualDrafts.length > 0 && (
-                        <div className="flex flex-wrap gap-1.5">
+                        <div className="flex max-h-40 flex-col gap-1.5 overflow-y-auto pr-1">
                           {modalManualDrafts.map((d) => (
-                            <span
+                            <div
                               key={d.tempId}
-                              className="inline-flex items-center gap-1 rounded-md border border-amber-300 bg-amber-50 px-2 py-0.5 text-[11px] font-medium text-amber-900"
+                              className="flex items-center justify-between gap-2 rounded-md border border-amber-300 bg-amber-50 px-2.5 py-1.5 text-[11px] font-medium text-amber-900"
                             >
-                              {d.nome}
-                              {d.funcao ? ` (${d.funcao})` : ''}
+                              <span className="truncate font-semibold">
+                                {d.nome}
+                                {d.funcao ? ` (${d.funcao})` : ''}
+                              </span>
                               <button
                                 type="button"
                                 onClick={() =>
@@ -2147,11 +2257,12 @@ Atividades: ${entry.atividades}${
                                     prev.filter((x) => x.tempId !== d.tempId)
                                   )
                                 }
-                                className="text-amber-700 hover:text-rose-700"
+                                className="shrink-0 text-amber-700 hover:text-rose-700"
+                                title="Remover falta"
                               >
-                                <X className="h-3 w-3" />
+                                <X className="h-3.5 w-3.5" />
                               </button>
-                            </span>
+                            </div>
                           ))}
                         </div>
                       )}
@@ -2212,14 +2323,17 @@ Atividades: ${entry.atividades}${
                   </div>
 
                   {modalDateStockOutputs.length > 0 && (
-                    <div className="flex flex-wrap gap-1.5">
+                    <div className="flex max-h-40 flex-col gap-1.5 overflow-y-auto pr-1">
                       {modalDateStockOutputs.map((stk) => (
-                        <span
+                        <div
                           key={`${stk.itemId}_${stk.movimentoId}`}
-                          className="inline-flex items-center gap-1 rounded-md border border-emerald-200 bg-white px-2 py-0.5 text-[11px] font-medium text-emerald-950"
+                          className="flex items-center justify-between gap-2 rounded-md border border-emerald-200 bg-white px-2.5 py-1.5 text-[11px] font-medium text-emerald-950"
                         >
-                          {stk.material}: -{formatNumber(stk.quantidade)} {stk.unidade}
-                        </span>
+                          <span className="truncate font-semibold">{stk.material}</span>
+                          <span className="shrink-0 font-mono font-bold text-emerald-800 tabular-nums">
+                            -{formatNumber(stk.quantidade)} {stk.unidade}
+                          </span>
+                        </div>
                       ))}
                     </div>
                   )}
@@ -2292,25 +2406,31 @@ Atividades: ${entry.atividades}${
                         />
 
                         {modalStockDrafts.length > 0 && (
-                          <div className="flex flex-wrap gap-1.5">
+                          <div className="flex max-h-40 flex-col gap-1.5 overflow-y-auto pr-1">
                             {modalStockDrafts.map((d) => (
-                              <span
+                              <div
                                 key={d.tempId}
-                                className="inline-flex items-center gap-1 rounded-md border border-emerald-300 bg-white px-2 py-0.5 text-[11px] font-medium text-emerald-950"
+                                className="flex items-center justify-between gap-2 rounded-md border border-emerald-300 bg-white px-2.5 py-1.5 text-[11px] font-medium text-emerald-950"
                               >
-                                {d.material}: -{formatNumber(d.quantidade)} {d.unidade}
-                                <button
-                                  type="button"
-                                  onClick={() =>
-                                    setModalStockDrafts((prev) =>
-                                      prev.filter((x) => x.tempId !== d.tempId)
-                                    )
-                                  }
-                                  className="text-emerald-700 hover:text-rose-700"
-                                >
-                                  <X className="h-3 w-3" />
-                                </button>
-                              </span>
+                                <span className="truncate font-semibold">{d.material}</span>
+                                <div className="flex shrink-0 items-center gap-2">
+                                  <span className="font-mono font-bold text-emerald-800 tabular-nums">
+                                    -{formatNumber(d.quantidade)} {d.unidade}
+                                  </span>
+                                  <button
+                                    type="button"
+                                    onClick={() =>
+                                      setModalStockDrafts((prev) =>
+                                        prev.filter((x) => x.tempId !== d.tempId)
+                                      )
+                                    }
+                                    className="text-emerald-700 hover:text-rose-700"
+                                    title="Remover item"
+                                  >
+                                    <X className="h-3.5 w-3.5" />
+                                  </button>
+                                </div>
+                              </div>
                             ))}
                           </div>
                         )}
@@ -2378,7 +2498,7 @@ Atividades: ${entry.atividades}${
                   <p className="text-[11px] font-bold uppercase tracking-wider text-slate-500">
                     Consumos já registrados em {formatDateBR(stockModalDate)}
                   </p>
-                  <div className="space-y-2">
+                  <div className="max-h-52 space-y-2 overflow-y-auto pr-1">
                     {stockModalDayOutputs.map((stk) => (
                       <div
                         key={`${stk.itemId}_${stk.movimentoId}`}
@@ -2403,7 +2523,7 @@ Atividades: ${entry.atividades}${
                           )}
                         </div>
 
-                        {canEditOrDeleteEntries && onDeleteEstoqueMovimento && (
+                        {canDeleteEntries && onDeleteEstoqueMovimento && (
                           <button
                             type="button"
                             onClick={() =>
