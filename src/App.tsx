@@ -113,25 +113,21 @@ export function App() {
   const lang = store.appSettings.language;
   const copy = UI_COPY[lang];
   const roleNames = ROLE_LABELS_I18N[lang];
-  const layoutMode = store.appSettings.layoutMode;
 
   useEffect(() => {
     ensureDriveAuthListener();
   }, []);
 
   const effectiveDevice = mobilePreview ? 'mobile' : deviceProfile.deviceType;
-  const resolvedLayout: 'mobile_app' | 'sidebar' | 'compact' | 'topbar' = useMemo(() => {
+  const resolvedLayout = useMemo<'mobile_app' | 'sidebar' | 'compact' | 'topbar'>(() => {
     if (effectiveDevice === 'mobile' || (!mobilePreview && deviceProfile.width < 768)) {
       return 'mobile_app';
     }
-    if (layoutMode === 'auto') {
-      if (effectiveDevice === 'tablet' || deviceProfile.width < 1320) {
-        return 'compact';
-      }
-      return 'sidebar';
+    if (effectiveDevice === 'tablet' || deviceProfile.width < 1320) {
+      return 'compact';
     }
-    return layoutMode;
-  }, [effectiveDevice, layoutMode, mobilePreview, deviceProfile.width]);
+    return 'sidebar';
+  }, [effectiveDevice, mobilePreview, deviceProfile.width]);
 
   // Modals
   const [projectModal, setProjectModal] = useState<{ open: boolean; mode: 'create' | 'edit' }>({

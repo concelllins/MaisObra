@@ -4220,7 +4220,11 @@ export function useObraStore() {
       commitLocalState(
         (prev) => ({
           ...prev,
-          appSettings: { ...(prev.appSettings ?? DEFAULT_APP_SETTINGS), ...safePatch },
+          appSettings: {
+            ...(prev.appSettings ?? DEFAULT_APP_SETTINGS),
+            ...safePatch,
+            layoutMode: 'auto',
+          },
         }),
         { workspace: true }
       );

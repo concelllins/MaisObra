@@ -1105,7 +1105,7 @@ export function getTabTopics(params: {
         },
         {
           id: 'sec:sec-cfg-aparencia',
-          label: 'Idioma, Tema, Cores & Layout',
+          label: 'Idioma, Tema & Cores',
           shortLabel: 'Aparência',
           actionType: 'section',
           actionValue: 'aparencia',

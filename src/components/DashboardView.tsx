@@ -990,31 +990,8 @@ Atualizado em ${formatDateBR(new Date().toISOString())}`;
         onUpdateDriveConfig={(cfg) => onUpdateGoogleDrive?.(cfg)}
       />
 
-      {/* 4-Column KPI Strip */}
-      <section id="sec-dash-kpis" className="grid grid-cols-1 gap-4 sm:grid-cols-2 xl:grid-cols-4 scroll-mt-20">
-        <div className="rounded-2xl border border-slate-200 bg-white p-5 transition-[transform,box-shadow,border-color] duration-150 hover:-translate-y-0.5 hover:border-slate-300 hover:shadow-md flex flex-col justify-between">
-          <div>
-            <div className="flex items-center justify-between text-xs text-slate-600">
-              <span className="font-semibold">Avanço Físico Total</span>
-              <span className="inline-flex h-8 w-8 items-center justify-center rounded-xl bg-blue-50 text-blue-700">
-                <TrendingUp className="h-4 w-4" />
-              </span>
-            </div>
-            <p className="mt-2 font-mono text-2xl sm:text-[28px] font-bold tracking-tight text-slate-900 tabular-nums">
-              {formatNumber(metrics.avancoFisico, 1)}%
-            </p>
-            <div className="mt-3 h-2 w-full overflow-hidden rounded-full bg-slate-100">
-              <div
-                className="h-full bg-blue-700 transition-all duration-300"
-                style={{ width: `${Math.min(100, metrics.avancoFisico)}%` }}
-              />
-            </div>
-          </div>
-          <p className="mt-3 text-xs font-medium text-slate-600 tabular-nums">
-            {project.etapas.filter((e) => e.status === 'concluida').length} de {project.etapas.length} etapas concluídas
-          </p>
-        </div>
-
+      {/* 3-Column KPI Strip */}
+      <section id="sec-dash-kpis" className="grid grid-cols-1 gap-4 md:grid-cols-2 xl:grid-cols-3 scroll-mt-20">
         <div className="rounded-2xl border border-slate-200 bg-white p-5 transition-[transform,box-shadow,border-color] duration-150 hover:-translate-y-0.5 hover:border-slate-300 hover:shadow-md flex flex-col justify-between">
           <div>
             <div className="flex items-center justify-between text-xs text-slate-600">
@@ -1463,10 +1440,10 @@ Atualizado em ${formatDateBR(new Date().toISOString())}`;
           </div>
         )}
 
-        <div className="rounded-2xl border border-slate-200 bg-white p-5 transition-[transform,box-shadow,border-color] duration-150 hover:-translate-y-0.5 hover:border-slate-300 hover:shadow-md flex flex-col justify-between">
+        <div className="rounded-2xl border border-slate-200 bg-white p-5 transition-[transform,box-shadow,border-color] duration-150 hover:-translate-y-0.5 hover:border-slate-300 hover:shadow-md flex flex-col justify-between md:col-span-2 xl:col-span-1">
           <div>
             <div className="flex items-center justify-between text-xs text-slate-600">
-              <span className="font-semibold">Perdas & Estoque</span>
+              <span className="font-semibold">Perdas, Estoque &amp; Avanço</span>
               <span className="inline-flex h-8 w-8 items-center justify-center rounded-xl bg-amber-50 text-amber-700">
                 <Package className="h-4 w-4" />
               </span>
@@ -1502,6 +1479,28 @@ Atualizado em ${formatDateBR(new Date().toISOString())}`;
                 </div>
                 <p className="mt-1 font-mono text-xl font-bold tracking-tight text-slate-900 tabular-nums">
                   {formatCurrency(metrics.valorEstoque)}
+                </p>
+              </div>
+
+              {/* Bloco Separado 3: Avanço Físico Total */}
+              <div className="rounded-xl border border-slate-200 bg-slate-50/80 px-3 py-2.5">
+                <div className="flex items-center justify-between gap-2">
+                  <span className="inline-flex items-center gap-1.5 text-[11px] font-bold uppercase tracking-wide text-slate-700">
+                    <TrendingUp className="h-3.5 w-3.5 text-blue-700" />
+                    Avanço Físico Total
+                  </span>
+                  <span className="font-mono text-sm font-bold text-slate-900 tabular-nums">
+                    {formatNumber(metrics.avancoFisico, 1)}%
+                  </span>
+                </div>
+                <div className="mt-2 h-2 w-full overflow-hidden rounded-full bg-slate-200/80">
+                  <div
+                    className="h-full bg-blue-700 transition-all duration-300"
+                    style={{ width: `${Math.min(100, metrics.avancoFisico)}%` }}
+                  />
+                </div>
+                <p className="mt-1.5 text-[11px] font-medium text-slate-600 tabular-nums">
+                  {project.etapas.filter((e) => e.status === 'concluida').length} de {project.etapas.length} etapas concluídas
                 </p>
               </div>
             </div>

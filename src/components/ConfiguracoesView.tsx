@@ -15,18 +15,14 @@ import {
   EyeOff,
   Globe,
   KeyRound,
-  Layout,
   Lock,
   MessageCircle,
-  Monitor,
   Moon,
   Palette,
   RefreshCw,
   RotateCcw,
   ShieldCheck,
-  Smartphone,
   Sun,
-  Tablet,
   Trash2,
   Type,
   Unlock,
@@ -42,7 +38,6 @@ import {
   AuthAccount,
   FontOption,
   GoogleDriveProjectConfig,
-  LayoutMode,
   ObraProject,
   PermissionKey,
   PushPreferences,
@@ -71,15 +66,10 @@ import {
   formatNumber,
   isValidCpfCnpjLength,
 } from '../utils/format';
-import {
-  DeviceProfile,
-  getDeviceLabel,
-  getRecommendedScreenProfile,
-} from '../hooks/useDeviceProfile';
+import { DeviceProfile } from '../hooks/useDeviceProfile';
 import { SupabaseCloudStatus } from '../store/useObraStore';
 import { SUPABASE_SCHEMA_SQL, SupabaseHealthResult, SupabaseSyncResult } from '../lib/supabaseRepository';
 import { computeProjectLaborSummary } from '../utils/viability';
-import { PWAInstallButton } from './PWAInstallBanner';
 import { PermissoesView } from './PermissoesView';
 import { GoogleDriveLinkCard } from './GoogleDriveLinkCard';
 import { DriveImage } from './DriveImage';
@@ -211,29 +201,6 @@ const FONT_OPTIONS: { id: FontOption; label: string; sample: string; familyCss: 
   },
 ];
 
-const LAYOUT_OPTIONS: { id: LayoutMode; label: string; desc: string }[] = [
-  {
-    id: 'auto',
-    label: 'Automático (PC, Tablet e Celular)',
-    desc: 'Identifica o dispositivo e adapta menu, barra e largura para 100% de aproveitamento',
-  },
-  {
-    id: 'sidebar',
-    label: 'Barra Lateral Completa',
-    desc: 'Menu lateral esquerdo com nomes completos e acesso rápido aos portais',
-  },
-  {
-    id: 'compact',
-    label: 'Barra Lateral Compacta',
-    desc: 'Menu lateral estreito em ícones para ampliar a área útil de cronogramas e tabelas',
-  },
-  {
-    id: 'topbar',
-    label: 'Navegação Superior',
-    desc: 'Barra horizontal no topo sem menu lateral, aproveitando 100% da largura da tela',
-  },
-];
-
 const CREATOR_HASH_STORAGE_KEY = 'maisobra_creator_access_hash_v1';
 const ENV_CREATOR_HASH = (import.meta.env.VITE_CREATOR_ACCESS_HASH || '').trim().toLowerCase();
 
@@ -266,7 +233,6 @@ export const ConfiguracoesView: React.FC<ConfiguracoesViewProps> = ({
   activeAuthAccount,
   gestorAccount,
   appSettings,
-  deviceProfile,
   supabaseStatus,
   onTestSupabase,
   onSyncSupabaseNow,
@@ -309,7 +275,6 @@ export const ConfiguracoesView: React.FC<ConfiguracoesViewProps> = ({
   const driveUpload = useDrivePhotoUpload(project);
   const lang = appSettings.language;
   const copy = UI_COPY[lang];
-  const recommendedScreen = getRecommendedScreenProfile(deviceProfile, lang);
   const [confirmDeleteTarget, setConfirmDeleteTarget] = useState<ObraProject | null>(null);
   const archivedProjects = projects.filter((p) => p.arquivada);
   const isGestor = loggedInRole === 'gestor';
@@ -974,6 +939,151 @@ export const ConfiguracoesView: React.FC<ConfiguracoesViewProps> = ({
     setTimeout(() => setProjSaved(false), 2500);
   };
 
+  const renderAppearanceUnifiedCard = (withAnchorIds = false) => (
+    <section
+      id={withAnchorIds ? undefined : 'sec-cfg-visual'}
+      className="rounded-xl border border-slate-200 bg-white p-4 sm:p-5 space-y-4 scroll-mt-20"
+    >
+      <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-100 pb-3">
+        <div className="flex items-center gap-2">
+          <Palette className="h-4 w-4 text-blue-700 shrink-0" />
+          <h2 className="text-sm font-semibold text-slate-900">
+            Aparência · Tema, Cores &amp; Fontes
+          </h2>
+        </div>
+        <span className="text-[11px] text-slate-500">
+          Claro/Escuro, paleta principal e tipografia em um só bloco
+        </span>
+      </div>
+
+      {/* Linha 1: Template Claro/Escuro + Paleta de Cor Principal (5 Opções) */}
+      <div className="grid grid-cols-1 gap-4 lg:grid-cols-12">
+        <div className="lg:col-span-4 space-y-2">
+          <span className="flex items-center gap-1.5 text-[11px] font-semibold uppercase tracking-wide text-slate-500">
+            {appSettings.themeMode === 'dark' ? (
+              <Moon className="h-3.5 w-3.5 text-blue-700" />
+            ) : (
+              <Sun className="h-3.5 w-3.5 text-blue-700" />
+            )}
+            {copy.themeTitle}
+          </span>
+          <div className="grid grid-cols-2 gap-2">
+            <button
+              type="button"
+              onClick={() => onUpdateAppSettings({ themeMode: 'light' })}
+              className={`flex items-center justify-between rounded-lg border px-3 py-2 text-left transition-all ${
+                appSettings.themeMode === 'light'
+                  ? 'border-blue-700 bg-blue-50/60 ring-1 ring-blue-700'
+                  : 'border-slate-200 bg-white hover:border-slate-300'
+              }`}
+            >
+              <span className="inline-flex items-center gap-1.5 text-xs font-semibold text-slate-900">
+                <Sun className="h-3.5 w-3.5 text-amber-500 shrink-0" />
+                {copy.themeLight}
+              </span>
+              {appSettings.themeMode === 'light' && <Check className="h-3.5 w-3.5 text-blue-700 shrink-0" />}
+            </button>
+
+            <button
+              type="button"
+              onClick={() => onUpdateAppSettings({ themeMode: 'dark' })}
+              className={`flex items-center justify-between rounded-lg border px-3 py-2 text-left transition-all ${
+                appSettings.themeMode === 'dark'
+                  ? 'border-blue-700 bg-blue-50/60 ring-1 ring-blue-700'
+                  : 'border-slate-200 bg-white hover:border-slate-300'
+              }`}
+            >
+              <span className="inline-flex items-center gap-1.5 text-xs font-semibold text-slate-900">
+                <Moon className="h-3.5 w-3.5 text-indigo-400 shrink-0" />
+                {copy.themeDark}
+              </span>
+              {appSettings.themeMode === 'dark' && <Check className="h-3.5 w-3.5 text-blue-700 shrink-0" />}
+            </button>
+          </div>
+        </div>
+
+        <div
+          id={withAnchorIds ? 'sec-cfg-cores' : undefined}
+          className="lg:col-span-8 space-y-2 scroll-mt-20"
+        >
+          <span className="flex items-center gap-1.5 text-[11px] font-semibold uppercase tracking-wide text-slate-500">
+            <Palette className="h-3.5 w-3.5 text-blue-700" />
+            {copy.colorTitle}
+          </span>
+          <div className="grid grid-cols-2 gap-2 sm:grid-cols-5">
+            {COLOR_OPTIONS.map((color) => {
+              const active = appSettings.accentColor === color.id;
+              return (
+                <button
+                  key={color.id}
+                  type="button"
+                  onClick={() => onUpdateAppSettings({ accentColor: color.id })}
+                  className={`flex items-center gap-2 rounded-lg border px-2.5 py-2 text-left transition-all ${
+                    active
+                      ? 'border-blue-700 bg-blue-50/60 ring-1 ring-blue-700'
+                      : 'border-slate-200 bg-white hover:border-slate-300'
+                  }`}
+                >
+                  <span
+                    className="h-5 w-5 shrink-0 rounded-md border border-black/10 flex items-center justify-center text-white"
+                    style={{ backgroundColor: color.hex }}
+                  >
+                    {active && <Check className="h-3 w-3" />}
+                  </span>
+                  <span className="truncate text-xs font-semibold text-slate-900">{color.label}</span>
+                </button>
+              );
+            })}
+          </div>
+        </div>
+      </div>
+
+      {/* Linha 2: Fonte de Letras (5 Opções) */}
+      <div
+        id={withAnchorIds ? 'sec-cfg-fontes' : undefined}
+        className="space-y-2 border-t border-slate-100 pt-3 scroll-mt-20"
+      >
+        <span className="flex items-center gap-1.5 text-[11px] font-semibold uppercase tracking-wide text-slate-500">
+          <Type className="h-3.5 w-3.5 text-blue-700" />
+          {copy.fontTitle}
+        </span>
+        <div className="grid grid-cols-2 gap-2 sm:grid-cols-5">
+          {FONT_OPTIONS.map((font) => {
+            const active = appSettings.fontFamily === font.id;
+            return (
+              <button
+                key={font.id}
+                type="button"
+                onClick={() => onUpdateAppSettings({ fontFamily: font.id })}
+                className={`rounded-lg border px-3 py-2 text-left transition-all ${
+                  active
+                    ? 'border-blue-700 bg-blue-50/60 ring-1 ring-blue-700'
+                    : 'border-slate-200 bg-white hover:border-slate-300'
+                }`}
+              >
+                <div className="flex items-center justify-between gap-1">
+                  <span
+                    className="truncate text-xs font-bold text-slate-900"
+                    style={{ fontFamily: font.familyCss }}
+                  >
+                    {font.label}
+                  </span>
+                  {active && <Check className="h-3.5 w-3.5 text-blue-700 shrink-0" />}
+                </div>
+                <p
+                  className="mt-0.5 truncate text-[10px] text-slate-500"
+                  style={{ fontFamily: font.familyCss }}
+                >
+                  {font.sample}
+                </p>
+              </button>
+            );
+          })}
+        </div>
+      </div>
+    </section>
+  );
+
   if (activeRole === 'construtor') {
     return (
       <div className="space-y-6">
@@ -994,189 +1104,44 @@ export const ConfiguracoesView: React.FC<ConfiguracoesViewProps> = ({
           </button>
         </div>
 
-        {/* Idioma + Template Claro / Escuro */}
-        <div id="sec-cfg-aparencia" className="grid grid-cols-1 gap-6 lg:grid-cols-2 scroll-mt-20">
-          <section className="rounded-xl border border-slate-200 bg-white p-6 space-y-4">
-            <div className="flex items-center gap-2.5">
-              <Globe className="h-5 w-5 text-blue-700" />
-              <div>
-                <h2 className="text-sm font-semibold text-slate-900">{copy.languageTitle}</h2>
-                <p className="text-xs text-slate-500">{copy.languageSubtitle}</p>
-              </div>
-            </div>
-
-            <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
-              {LANGUAGE_OPTIONS.map((opt) => {
-                const active = appSettings.language === opt.id;
-                return (
-                  <button
-                    key={opt.id}
-                    type="button"
-                    onClick={() => onUpdateAppSettings({ language: opt.id })}
-                    className={`rounded-xl border p-3.5 text-left transition-all ${
-                      active
-                        ? 'border-blue-700 bg-blue-50/60 ring-1 ring-blue-700'
-                        : 'border-slate-200 bg-white hover:border-slate-300'
-                    }`}
-                  >
-                    <div className="flex items-center justify-between">
-                      <span className="font-mono text-[11px] font-bold text-slate-500">
-                        {opt.native}
-                      </span>
-                      {active && <Check className="h-3.5 w-3.5 text-blue-700" />}
-                    </div>
-                    <p className="mt-1.5 text-xs font-semibold text-slate-900">{opt.label}</p>
-                  </button>
-                );
-              })}
-            </div>
-          </section>
-
-          <section className="rounded-xl border border-slate-200 bg-white p-6 space-y-4">
-            <div className="flex items-center gap-2.5">
-              {appSettings.themeMode === 'dark' ? (
-                <Moon className="h-5 w-5 text-blue-700" />
-              ) : (
-                <Sun className="h-5 w-5 text-blue-700" />
-              )}
-              <div>
-                <h2 className="text-sm font-semibold text-slate-900">{copy.themeTitle}</h2>
-                <p className="text-xs text-slate-500">{copy.themeSubtitle}</p>
-              </div>
-            </div>
-
-            <div className="grid grid-cols-2 gap-3">
-              <button
-                type="button"
-                onClick={() => onUpdateAppSettings({ themeMode: 'light' })}
-                className={`rounded-xl border p-4 text-left transition-all ${
-                  appSettings.themeMode === 'light'
-                    ? 'border-blue-700 bg-blue-50/60 ring-1 ring-blue-700'
-                    : 'border-slate-200 bg-white hover:border-slate-300'
-                }`}
-              >
-                <div className="flex items-center justify-between">
-                  <span className="inline-flex items-center gap-1.5 text-xs font-semibold text-slate-900">
-                    <Sun className="h-4 w-4 text-amber-500" />
-                    {copy.themeLight}
-                  </span>
-                  {appSettings.themeMode === 'light' && <Check className="h-4 w-4 text-blue-700" />}
-                </div>
-                <p className="mt-1.5 text-[11px] text-slate-500">{copy.themeLightDesc}</p>
-              </button>
-
-              <button
-                type="button"
-                onClick={() => onUpdateAppSettings({ themeMode: 'dark' })}
-                className={`rounded-xl border p-4 text-left transition-all ${
-                  appSettings.themeMode === 'dark'
-                    ? 'border-blue-700 bg-blue-50/60 ring-1 ring-blue-700'
-                    : 'border-slate-200 bg-white hover:border-slate-300'
-                }`}
-              >
-                <div className="flex items-center justify-between">
-                  <span className="inline-flex items-center gap-1.5 text-xs font-semibold text-slate-900">
-                    <Moon className="h-4 w-4 text-indigo-400" />
-                    {copy.themeDark}
-                  </span>
-                  {appSettings.themeMode === 'dark' && <Check className="h-4 w-4 text-blue-700" />}
-                </div>
-                <p className="mt-1.5 text-[11px] text-slate-500">{copy.themeDarkDesc}</p>
-              </button>
-            </div>
-          </section>
-        </div>
-
-        {/* 5 Opções de Cor */}
-        <section
-          id="sec-cfg-cores"
-          className="rounded-xl border border-slate-200 bg-white p-6 space-y-4 scroll-mt-20"
-        >
-          <div className="flex items-center gap-2.5">
-            <Palette className="h-5 w-5 text-blue-700" />
+        {/* Idioma + Aparência Unificada (Tema, Cores & Fontes) */}
+        <section id="sec-cfg-aparencia" className="rounded-xl border border-slate-200 bg-white p-4 sm:p-5 space-y-3 scroll-mt-20">
+          <div className="flex items-center gap-2">
+            <Globe className="h-4 w-4 text-blue-700 shrink-0" />
             <div>
-              <h2 className="text-sm font-semibold text-slate-900">{copy.colorTitle}</h2>
-              <p className="text-xs text-slate-500">{copy.colorSubtitle}</p>
+              <h2 className="text-sm font-semibold text-slate-900">{copy.languageTitle}</h2>
+              <p className="text-[11px] text-slate-500">{copy.languageSubtitle}</p>
             </div>
           </div>
 
-          <div className="grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-5">
-            {COLOR_OPTIONS.map((color) => {
-              const active = appSettings.accentColor === color.id;
+          <div className="grid grid-cols-1 gap-2 sm:grid-cols-3">
+            {LANGUAGE_OPTIONS.map((opt) => {
+              const active = appSettings.language === opt.id;
               return (
                 <button
-                  key={color.id}
+                  key={opt.id}
                   type="button"
-                  onClick={() => onUpdateAppSettings({ accentColor: color.id })}
-                  className={`flex items-center gap-3 rounded-xl border p-3.5 text-left transition-all ${
+                  onClick={() => onUpdateAppSettings({ language: opt.id })}
+                  className={`flex items-center justify-between rounded-lg border px-3 py-2 text-left transition-all ${
                     active
                       ? 'border-blue-700 bg-blue-50/60 ring-1 ring-blue-700'
                       : 'border-slate-200 bg-white hover:border-slate-300'
                   }`}
                 >
-                  <span
-                    className="h-7 w-7 shrink-0 rounded-lg border border-black/10 flex items-center justify-center text-white"
-                    style={{ backgroundColor: color.hex }}
-                  >
-                    {active && <Check className="h-4 w-4" />}
-                  </span>
-                  <div className="min-w-0">
-                    <p className="truncate text-xs font-semibold text-slate-900">{color.label}</p>
-                    <p className="font-mono text-[10px] text-slate-500 uppercase">{color.hex}</p>
-                  </div>
-                </button>
-              );
-            })}
-          </div>
-        </section>
-
-        {/* 5 Opções de Fonte */}
-        <section
-          id="sec-cfg-fontes"
-          className="rounded-xl border border-slate-200 bg-white p-6 space-y-4 scroll-mt-20"
-        >
-          <div className="flex items-center gap-2.5">
-            <Type className="h-5 w-5 text-blue-700" />
-            <div>
-              <h2 className="text-sm font-semibold text-slate-900">{copy.fontTitle}</h2>
-              <p className="text-xs text-slate-500">{copy.fontSubtitle}</p>
-            </div>
-          </div>
-
-          <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-5">
-            {FONT_OPTIONS.map((font) => {
-              const active = appSettings.fontFamily === font.id;
-              return (
-                <button
-                  key={font.id}
-                  type="button"
-                  onClick={() => onUpdateAppSettings({ fontFamily: font.id })}
-                  className={`rounded-xl border p-4 text-left transition-all ${
-                    active
-                      ? 'border-blue-700 bg-blue-50/60 ring-1 ring-blue-700'
-                      : 'border-slate-200 bg-white hover:border-slate-300'
-                  }`}
-                >
-                  <div className="flex items-center justify-between">
-                    <span
-                      className="text-sm font-bold text-slate-900"
-                      style={{ fontFamily: font.familyCss }}
-                    >
-                      {font.label}
+                  <div className="flex items-center gap-2">
+                    <span className="font-mono text-[11px] font-bold text-slate-500">
+                      {opt.native}
                     </span>
-                    {active && <Check className="h-4 w-4 text-blue-700 shrink-0" />}
+                    <span className="text-xs font-semibold text-slate-900">{opt.label}</span>
                   </div>
-                  <p
-                    className="mt-1.5 text-xs text-slate-500"
-                    style={{ fontFamily: font.familyCss }}
-                  >
-                    {font.sample}
-                  </p>
+                  {active && <Check className="h-3.5 w-3.5 text-blue-700 shrink-0" />}
                 </button>
               );
             })}
           </div>
         </section>
+
+        {renderAppearanceUnifiedCard(true)}
 
         {/* Chat / Suporte */}
         {onOpenSuporte && (
@@ -2484,351 +2449,44 @@ export const ConfiguracoesView: React.FC<ConfiguracoesViewProps> = ({
       </section>
       )}
 
-      {/* Idioma + Template Claro / Escuro */}
-      <div id="sec-cfg-aparencia" className="grid grid-cols-1 gap-6 lg:grid-cols-2 scroll-mt-20">
-        {/* Idioma */}
-        <section className="rounded-xl border border-slate-200 bg-white p-6 space-y-4">
-          <div className="flex items-center gap-2.5">
-            <Globe className="h-5 w-5 text-blue-700" />
-            <div>
-              <h2 className="text-sm font-semibold text-slate-900">{copy.languageTitle}</h2>
-              <p className="text-xs text-slate-500">{copy.languageSubtitle}</p>
-            </div>
-          </div>
-
-          <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
-            {LANGUAGE_OPTIONS.map((opt) => {
-              const active = appSettings.language === opt.id;
-              return (
-                <button
-                  key={opt.id}
-                  type="button"
-                  onClick={() => onUpdateAppSettings({ language: opt.id })}
-                  className={`rounded-xl border p-3.5 text-left transition-all ${
-                    active
-                      ? 'border-blue-700 bg-blue-50/60 ring-1 ring-blue-700'
-                      : 'border-slate-200 bg-white hover:border-slate-300'
-                  }`}
-                >
-                  <div className="flex items-center justify-between">
-                    <span className="font-mono text-[11px] font-bold text-slate-500">
-                      {opt.native}
-                    </span>
-                    {active && <Check className="h-3.5 w-3.5 text-blue-700" />}
-                  </div>
-                  <p className="mt-1.5 text-xs font-semibold text-slate-900">{opt.label}</p>
-                </button>
-              );
-            })}
-          </div>
-        </section>
-
-        {/* Template Claro ou Escuro */}
-        <section className="rounded-xl border border-slate-200 bg-white p-6 space-y-4">
-          <div className="flex items-center gap-2.5">
-            {appSettings.themeMode === 'dark' ? (
-              <Moon className="h-5 w-5 text-blue-700" />
-            ) : (
-              <Sun className="h-5 w-5 text-blue-700" />
-            )}
-            <div>
-              <h2 className="text-sm font-semibold text-slate-900">{copy.themeTitle}</h2>
-              <p className="text-xs text-slate-500">{copy.themeSubtitle}</p>
-            </div>
-          </div>
-
-          <div className="grid grid-cols-2 gap-3">
-            <button
-              type="button"
-              onClick={() => onUpdateAppSettings({ themeMode: 'light' })}
-              className={`rounded-xl border p-4 text-left transition-all ${
-                appSettings.themeMode === 'light'
-                  ? 'border-blue-700 bg-blue-50/60 ring-1 ring-blue-700'
-                  : 'border-slate-200 bg-white hover:border-slate-300'
-              }`}
-            >
-              <div className="flex items-center justify-between">
-                <span className="inline-flex items-center gap-1.5 text-xs font-semibold text-slate-900">
-                  <Sun className="h-4 w-4 text-amber-500" />
-                  {copy.themeLight}
-                </span>
-                {appSettings.themeMode === 'light' && <Check className="h-4 w-4 text-blue-700" />}
-              </div>
-              <p className="mt-1.5 text-[11px] text-slate-500">{copy.themeLightDesc}</p>
-            </button>
-
-            <button
-              type="button"
-              onClick={() => onUpdateAppSettings({ themeMode: 'dark' })}
-              className={`rounded-xl border p-4 text-left transition-all ${
-                appSettings.themeMode === 'dark'
-                  ? 'border-blue-700 bg-blue-50/60 ring-1 ring-blue-700'
-                  : 'border-slate-200 bg-white hover:border-slate-300'
-              }`}
-            >
-              <div className="flex items-center justify-between">
-                <span className="inline-flex items-center gap-1.5 text-xs font-semibold text-slate-900">
-                  <Moon className="h-4 w-4 text-indigo-400" />
-                  {copy.themeDark}
-                </span>
-                {appSettings.themeMode === 'dark' && <Check className="h-4 w-4 text-blue-700" />}
-              </div>
-              <p className="mt-1.5 text-[11px] text-slate-500">{copy.themeDarkDesc}</p>
-            </button>
-          </div>
-        </section>
-      </div>
-
-      {/* 5 Opções de Cor */}
-      <section className="rounded-xl border border-slate-200 bg-white p-6 space-y-4">
-        <div className="flex items-center gap-2.5">
-          <Palette className="h-5 w-5 text-blue-700" />
+      {/* Idioma + Aparência Unificada (Tema, Cores & Fontes) */}
+      <section id="sec-cfg-aparencia" className="rounded-xl border border-slate-200 bg-white p-4 sm:p-5 space-y-3 scroll-mt-20">
+        <div className="flex items-center gap-2">
+          <Globe className="h-4 w-4 text-blue-700 shrink-0" />
           <div>
-            <h2 className="text-sm font-semibold text-slate-900">{copy.colorTitle}</h2>
-            <p className="text-xs text-slate-500">{copy.colorSubtitle}</p>
+            <h2 className="text-sm font-semibold text-slate-900">{copy.languageTitle}</h2>
+            <p className="text-[11px] text-slate-500">{copy.languageSubtitle}</p>
           </div>
         </div>
 
-        <div className="grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-5">
-          {COLOR_OPTIONS.map((color) => {
-            const active = appSettings.accentColor === color.id;
+        <div className="grid grid-cols-1 gap-2 sm:grid-cols-3">
+          {LANGUAGE_OPTIONS.map((opt) => {
+            const active = appSettings.language === opt.id;
             return (
               <button
-                key={color.id}
+                key={opt.id}
                 type="button"
-                onClick={() => onUpdateAppSettings({ accentColor: color.id })}
-                className={`flex items-center gap-3 rounded-xl border p-3.5 text-left transition-all ${
+                onClick={() => onUpdateAppSettings({ language: opt.id })}
+                className={`flex items-center justify-between rounded-lg border px-3 py-2 text-left transition-all ${
                   active
                     ? 'border-blue-700 bg-blue-50/60 ring-1 ring-blue-700'
                     : 'border-slate-200 bg-white hover:border-slate-300'
                 }`}
               >
-                <span
-                  className="h-7 w-7 shrink-0 rounded-lg border border-black/10 flex items-center justify-center text-white"
-                  style={{ backgroundColor: color.hex }}
-                >
-                  {active && <Check className="h-4 w-4" />}
-                </span>
-                <div className="min-w-0">
-                  <p className="truncate text-xs font-semibold text-slate-900">{color.label}</p>
-                  <p className="font-mono text-[10px] text-slate-500 uppercase">{color.hex}</p>
-                </div>
-              </button>
-            );
-          })}
-        </div>
-      </section>
-
-      {/* 5 Opções de Fonte */}
-      <section className="rounded-xl border border-slate-200 bg-white p-6 space-y-4">
-        <div className="flex items-center gap-2.5">
-          <Type className="h-5 w-5 text-blue-700" />
-          <div>
-            <h2 className="text-sm font-semibold text-slate-900">{copy.fontTitle}</h2>
-            <p className="text-xs text-slate-500">{copy.fontSubtitle}</p>
-          </div>
-        </div>
-
-        <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-5">
-          {FONT_OPTIONS.map((font) => {
-            const active = appSettings.fontFamily === font.id;
-            return (
-              <button
-                key={font.id}
-                type="button"
-                onClick={() => onUpdateAppSettings({ fontFamily: font.id })}
-                className={`rounded-xl border p-4 text-left transition-all ${
-                  active
-                    ? 'border-blue-700 bg-blue-50/60 ring-1 ring-blue-700'
-                    : 'border-slate-200 bg-white hover:border-slate-300'
-                }`}
-              >
-                <div className="flex items-center justify-between">
-                  <span
-                    className="text-sm font-bold text-slate-900"
-                    style={{ fontFamily: font.familyCss }}
-                  >
-                    {font.label}
+                <div className="flex items-center gap-2">
+                  <span className="font-mono text-[11px] font-bold text-slate-500">
+                    {opt.native}
                   </span>
-                  {active && <Check className="h-4 w-4 text-blue-700 shrink-0" />}
+                  <span className="text-xs font-semibold text-slate-900">{opt.label}</span>
                 </div>
-                <p
-                  className="mt-1.5 text-xs text-slate-500"
-                  style={{ fontFamily: font.familyCss }}
-                >
-                  {font.sample}
-                </p>
+                {active && <Check className="h-3.5 w-3.5 text-blue-700 shrink-0" />}
               </button>
             );
           })}
         </div>
       </section>
 
-      {/* Enquadramento por Dispositivo + 4 Opções de Layout */}
-      <section className="rounded-xl border border-slate-200 bg-white p-6 space-y-4">
-        <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
-          <div className="flex items-center gap-2.5">
-            <Layout className="h-5 w-5 text-blue-700" />
-            <div>
-              <h2 className="text-sm font-semibold text-slate-900">{copy.layoutTitle}</h2>
-              <p className="text-xs text-slate-500">{copy.layoutSubtitle}</p>
-            </div>
-          </div>
-
-          <div className="flex flex-wrap items-center gap-2 self-start sm:self-auto">
-            <div className="inline-flex items-center gap-2 rounded-lg border border-slate-200 bg-slate-50 px-3 py-1.5 text-xs text-slate-700">
-              {deviceProfile.deviceType === 'mobile' ? (
-                <Smartphone className="h-3.5 w-3.5 text-blue-700 shrink-0" />
-              ) : deviceProfile.deviceType === 'tablet' ? (
-                <Tablet className="h-3.5 w-3.5 text-blue-700 shrink-0" />
-              ) : (
-                <Monitor className="h-3.5 w-3.5 text-blue-700 shrink-0" />
-              )}
-              <span>
-                Detectado:{' '}
-                <strong className="font-semibold text-slate-900">
-                  {recommendedScreen.deviceClassification}
-                </strong>
-                <span className="font-mono text-[11px] text-slate-500 ml-1.5 tabular-nums">
-                  ({deviceProfile.width}×{deviceProfile.height})
-                </span>
-              </span>
-            </div>
-            <PWAInstallButton variant="card" />
-          </div>
-        </div>
-
-        {/* Diagnóstico de Dispositivo, Resolução & Enquadramento Adequado */}
-        <div className="grid grid-cols-1 gap-3 rounded-xl border border-slate-200 bg-slate-50 p-4 md:grid-cols-3">
-          <div className="space-y-1">
-            <span className="block text-[11px] font-medium text-slate-500">
-              Dispositivo Identificado
-            </span>
-            <p className="text-xs font-semibold text-slate-900">
-              {recommendedScreen.deviceClassification}
-            </p>
-            <p className="text-[11px] text-slate-600">
-              {getDeviceLabel(deviceProfile.deviceType, lang)} ·{' '}
-              {deviceProfile.orientation === 'landscape' ? 'Paisagem' : 'Retrato'} ·{' '}
-              {deviceProfile.isTouch ? 'Toque (Touch)' : 'Mouse / Teclado'}
-            </p>
-          </div>
-
-          <div className="space-y-1">
-            <span className="block text-[11px] font-medium text-slate-500">
-              Resolução Atual &amp; Tela Física
-            </span>
-            <p className="font-mono text-xs font-semibold text-slate-900 tabular-nums">
-              Janela: {deviceProfile.width} × {deviceProfile.height} px ({deviceProfile.aspectRatioLabel})
-            </p>
-            <p className="font-mono text-[11px] text-slate-600 tabular-nums">
-              Tela: {deviceProfile.screenWidth} × {deviceProfile.screenHeight} px · Escala{' '}
-              {Math.round(deviceProfile.dpr * 100)}%
-            </p>
-          </div>
-
-          <div className="space-y-1">
-            <div className="flex items-center justify-between gap-2">
-              <span className="block text-[11px] font-medium text-slate-500">
-                Resolução Adequada Recomendada
-              </span>
-              <span
-                className={`text-[11px] font-semibold whitespace-nowrap ${
-                  recommendedScreen.adequacyStatus === 'ideal'
-                    ? 'text-emerald-700'
-                    : recommendedScreen.adequacyStatus === 'janela_reduzida'
-                      ? 'text-amber-700'
-                      : 'text-blue-700'
-                }`}
-              >
-                {recommendedScreen.adequacyLabel}
-              </span>
-            </div>
-            <p className="font-mono text-xs font-semibold text-slate-900 tabular-nums">
-              {recommendedScreen.recommendedResolution}
-            </p>
-            <p className="text-[11px] text-slate-600">
-              {recommendedScreen.recommendedLayoutLabel} — {recommendedScreen.adequacyMessage}
-            </p>
-            {appSettings.layoutMode !== 'auto' && (
-              <button
-                type="button"
-                onClick={() => onUpdateAppSettings({ layoutMode: 'auto' })}
-                className="mt-1 inline-flex items-center gap-1 rounded-md border border-blue-200 bg-blue-50 px-2.5 py-1 text-[11px] font-semibold text-blue-700 hover:bg-blue-100 whitespace-nowrap"
-              >
-                Aplicar Enquadramento Automático
-              </button>
-            )}
-          </div>
-        </div>
-
-        <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 xl:grid-cols-4">
-          {LAYOUT_OPTIONS.map((layout) => {
-            const active = appSettings.layoutMode === layout.id;
-            return (
-              <button
-                key={layout.id}
-                type="button"
-                onClick={() => onUpdateAppSettings({ layoutMode: layout.id })}
-                className={`rounded-xl border p-4 text-left transition-all space-y-3 ${
-                  active
-                    ? 'border-blue-700 bg-blue-50/60 ring-1 ring-blue-700'
-                    : 'border-slate-200 bg-white hover:border-slate-300'
-                }`}
-              >
-                {/* Mini Wireframe Preview */}
-                <div className="h-16 w-full rounded-lg border border-slate-200 bg-slate-50 p-1.5 flex gap-1.5 overflow-hidden">
-                  {layout.id === 'auto' && (
-                    <div className="flex flex-1 items-center gap-1.5">
-                      <div className="flex-1 h-full rounded border border-slate-200 bg-white p-1 flex gap-1">
-                        <div className="w-2.5 rounded-sm bg-blue-700/70 h-full" />
-                        <div className="flex-1 rounded-sm bg-slate-100" />
-                      </div>
-                      <div className="w-7 h-full rounded border border-slate-200 bg-white p-0.5 flex flex-col justify-between">
-                        <div className="h-1 rounded-sm bg-blue-700/70" />
-                        <div className="flex-1 my-0.5 rounded-sm bg-slate-100" />
-                        <div className="h-1.5 rounded-sm bg-blue-700/70" />
-                      </div>
-                    </div>
-                  )}
-                  {layout.id === 'sidebar' && (
-                    <>
-                      <div className="w-1/4 rounded bg-slate-300/80 h-full" />
-                      <div className="flex-1 flex flex-col gap-1">
-                        <div className="h-2.5 w-full rounded bg-slate-200" />
-                        <div className="flex-1 rounded bg-white border border-slate-200" />
-                      </div>
-                    </>
-                  )}
-                  {layout.id === 'compact' && (
-                    <>
-                      <div className="w-4 rounded bg-slate-300/80 h-full" />
-                      <div className="flex-1 flex flex-col gap-1">
-                        <div className="h-2.5 w-full rounded bg-slate-200" />
-                        <div className="flex-1 rounded bg-white border border-slate-200" />
-                      </div>
-                    </>
-                  )}
-                  {layout.id === 'topbar' && (
-                    <div className="flex-1 flex flex-col gap-1">
-                      <div className="h-3.5 w-full rounded bg-slate-300/80" />
-                      <div className="flex-1 rounded bg-white border border-slate-200" />
-                    </div>
-                  )}
-                </div>
-
-                <div>
-                  <div className="flex items-center justify-between gap-2">
-                    <span className="text-xs font-semibold text-slate-900">{layout.label}</span>
-                    {active && <Check className="h-4 w-4 text-blue-700 shrink-0" />}
-                  </div>
-                  <p className="mt-1 text-[11px] text-slate-500">{layout.desc}</p>
-                </div>
-              </button>
-            );
-          })}
-        </div>
-      </section>
+      {renderAppearanceUnifiedCard(true)}
 
       {/* Equipe & Usuários do Plano — Adicionar Gestor, Construtor, Cliente e Visitante */}
       {isGestor && subscription && usageCounts && onAddTeamMemberInvite && (
