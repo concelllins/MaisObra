@@ -68,7 +68,12 @@ import {
 } from '../utils/format';
 import { DeviceProfile } from '../hooks/useDeviceProfile';
 import { SupabaseCloudStatus } from '../store/useObraStore';
-import { SUPABASE_SCHEMA_SQL, SupabaseHealthResult, SupabaseSyncResult } from '../lib/supabaseRepository';
+import {
+  SUPABASE_SCHEMA_SQL,
+  SUPABASE_TENANT_PARTITION_SQL,
+  SupabaseHealthResult,
+  SupabaseSyncResult,
+} from '../lib/supabaseRepository';
 import { computeProjectLaborSummary } from '../utils/viability';
 import { PermissoesView } from './PermissoesView';
 import { GoogleDriveLinkCard } from './GoogleDriveLinkCard';
@@ -533,6 +538,36 @@ export const ConfiguracoesView: React.FC<ConfiguracoesViewProps> = ({
     const link = document.createElement('a');
     link.href = url;
     link.download = 'maisobra_schema.sql';
+    document.body.appendChild(link);
+    link.click();
+    document.body.removeChild(link);
+    URL.revokeObjectURL(url);
+  };
+
+  const handleCopyPartitionSql = async () => {
+    const ok = await copyTextWithFallback(SUPABASE_TENANT_PARTITION_SQL);
+    if (ok) {
+      setCopiedSql(true);
+      setSbFeedback({
+        type: 'ok',
+        text: 'SQL de Particionamento (Gestor + Obras) copiado! Apague tudo no SQL Editor do Supabase, cole (Ctrl+V) e clique em Run.',
+      });
+      setTimeout(() => setCopiedSql(false), 3500);
+    } else {
+      setShowSqlPreview(true);
+      setSbFeedback({
+        type: 'err',
+        text: 'O navegador bloqueou a cópia automática. Use o botão "Baixar Particionamento (.sql)" abaixo.',
+      });
+    }
+  };
+
+  const handleDownloadPartitionSql = () => {
+    const blob = new Blob([SUPABASE_TENANT_PARTITION_SQL], { type: 'application/sql;charset=utf-8' });
+    const url = URL.createObjectURL(blob);
+    const link = document.createElement('a');
+    link.href = url;
+    link.download = '20261228_tenant_and_obra_partitions.sql';
     document.body.appendChild(link);
     link.click();
     document.body.removeChild(link);
@@ -1564,9 +1599,31 @@ export const ConfiguracoesView: React.FC<ConfiguracoesViewProps> = ({
                 </div>
               </div>
 
+              <div className="flex flex-wrap items-center gap-2 border-t border-slate-200/70 pt-3">
+                <span className="text-[11px] font-semibold text-slate-700">
+                  Particionamento Multi-Tenant (Gestor + Obras):
+                </span>
+                <button
+                  type="button"
+                  onClick={handleDownloadPartitionSql}
+                  className="inline-flex items-center gap-1.5 rounded-lg border border-slate-200 bg-white px-3 py-1.5 text-xs font-medium text-slate-800 hover:bg-slate-50 whitespace-nowrap"
+                >
+                  <Download className="h-3.5 w-3.5" />
+                  Baixar Particionamento (.sql)
+                </button>
+                <button
+                  type="button"
+                  onClick={() => void handleCopyPartitionSql()}
+                  className="inline-flex items-center gap-1.5 rounded-lg bg-emerald-700 px-3.5 py-1.5 text-xs font-semibold text-white hover:bg-emerald-800 whitespace-nowrap"
+                >
+                  {copiedSql ? <Check className="h-3.5 w-3.5" /> : <Copy className="h-3.5 w-3.5" />}
+                  {copiedSql ? 'SQL Copiado!' : 'Copiar SQL de Particionamento'}
+                </button>
+              </div>
+
               {showSqlPreview && (
                 <pre className="max-h-72 overflow-auto rounded-lg border border-slate-200 bg-white p-3 font-mono text-[11px] text-slate-800">
-                  {SUPABASE_SCHEMA_SQL}
+                  {SUPABASE_TENANT_PARTITION_SQL}
                 </pre>
               )}
             </div>

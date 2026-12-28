@@ -1195,6 +1195,7 @@ export function useObraStore() {
 
   const [supabaseUserId, setSupabaseUserId] = useState<string | null>(null);
   const [supabaseUserEmail, setSupabaseUserEmail] = useState<string | null>(null);
+  const [activeWorkspaceId, setActiveWorkspaceId] = useState<string | null>(null);
   const [portalCloudActive, setPortalCloudActive] = useState<boolean>(false);
   const [realtimeConnected, setRealtimeConnected] = useState<boolean>(false);
   const [supabaseHealth, setSupabaseHealth] = useState<SupabaseHealthResult | null>(null);
@@ -1242,6 +1243,9 @@ export function useObraStore() {
     const res = await checkSupabaseHealth();
     setSupabaseHealth(res);
     healthRef.current = res;
+    if (res.workspaceId) {
+      setActiveWorkspaceId(res.workspaceId);
+    }
     if (res.error && !res.tablesReady) {
       setSupabaseLastError(res.error);
     } else if (!res.error) {
@@ -1343,6 +1347,9 @@ export function useObraStore() {
           if (!active) return;
 
           if (snapRes.ok && snapRes.snapshot) {
+            if (snapRes.workspaceId || snapRes.snapshot.workspaceId) {
+              setActiveWorkspaceId(snapRes.workspaceId || snapRes.snapshot.workspaceId || null);
+            }
             if (typeof snapRes.snapshot.syncVersion === 'number') {
               lastLocalSyncVersionRef.current = snapRes.snapshot.syncVersion;
             }
@@ -1406,6 +1413,9 @@ export function useObraStore() {
             );
             if (active && claimRes.ok && claimRes.snapshot) {
               if (claimRes.sessionToken) portalSessionTokenRef.current = claimRes.sessionToken;
+              if (claimRes.workspaceId || claimRes.snapshot.workspaceId) {
+                setActiveWorkspaceId(claimRes.workspaceId || claimRes.snapshot.workspaceId || null);
+              }
               if (typeof claimRes.snapshot.syncVersion === 'number') {
                 lastLocalSyncVersionRef.current = claimRes.snapshot.syncVersion;
               }
@@ -1584,6 +1594,9 @@ export function useObraStore() {
             if (claimRes.sessionToken) {
               portalSessionTokenRef.current = claimRes.sessionToken;
               token = claimRes.sessionToken;
+            }
+            if (claimRes.workspaceId || claimRes.snapshot.workspaceId) {
+              setActiveWorkspaceId(claimRes.workspaceId || claimRes.snapshot.workspaceId || null);
             }
             if (typeof claimRes.snapshot.syncVersion === 'number') {
               lastLocalSyncVersionRef.current = claimRes.snapshot.syncVersion;
@@ -1796,6 +1809,9 @@ export function useObraStore() {
       const res = await fetchPortalSnapshotFromSupabase(portalSessionTokenRef.current);
       if (!active) return;
       if (res.ok && res.snapshot) {
+        if (res.workspaceId || res.snapshot.workspaceId) {
+          setActiveWorkspaceId(res.workspaceId || res.snapshot.workspaceId || null);
+        }
         if (typeof res.snapshot.syncVersion === 'number') {
           lastLocalSyncVersionRef.current = res.snapshot.syncVersion;
         }
@@ -1849,7 +1865,8 @@ export function useObraStore() {
           pullTimer = window.setTimeout(() => void pullLatest(), 120);
         }
       },
-      (connected) => setRealtimeConnected(connected)
+      (connected) => setRealtimeConnected(connected),
+      activeWorkspaceId || supabaseHealth?.workspaceId || 'default'
     );
 
     return () => {
@@ -1861,7 +1878,14 @@ export function useObraStore() {
       unsubscribe();
       setRealtimeConnected(false);
     };
-  }, [supabaseHealth?.multiUserReady, supabaseUserId, portalCloudActive, flushDirtyToSupabase]);
+  }, [
+    supabaseHealth?.multiUserReady,
+    supabaseHealth?.workspaceId,
+    activeWorkspaceId,
+    supabaseUserId,
+    portalCloudActive,
+    flushDirtyToSupabase,
+  ]);
 
   const syncNowToSupabase = useCallback(async () => {
     const res = await flushDirtyToSupabase(true);
@@ -1870,6 +1894,9 @@ export function useObraStore() {
       if (health?.multiUserReady && (supabaseUserId || portalSessionTokenRef.current)) {
         const snapRes = await fetchPortalSnapshotFromSupabase(portalSessionTokenRef.current);
         if (snapRes.ok && snapRes.snapshot) {
+          if (snapRes.workspaceId || snapRes.snapshot.workspaceId) {
+            setActiveWorkspaceId(snapRes.workspaceId || snapRes.snapshot.workspaceId || null);
+          }
           if (typeof snapRes.snapshot.syncVersion === 'number') {
             lastLocalSyncVersionRef.current = snapRes.snapshot.syncVersion;
           }
@@ -2510,6 +2537,9 @@ export function useObraStore() {
           if (health.multiUserReady) {
             const snapRes = await fetchPortalSnapshotFromSupabase(portalSessionTokenRef.current);
             if (snapRes.ok && snapRes.snapshot) {
+              if (snapRes.workspaceId || snapRes.snapshot.workspaceId) {
+                setActiveWorkspaceId(snapRes.workspaceId || snapRes.snapshot.workspaceId || null);
+              }
               if (!health.hasGestorPassword && password.trim().length >= 3) {
                 void changeOwnPasswordInSupabase(null, '', password.trim());
               }
@@ -2570,6 +2600,9 @@ export function useObraStore() {
               );
               if (claimRes.ok && claimRes.snapshot) {
                 if (claimRes.sessionToken) portalSessionTokenRef.current = claimRes.sessionToken;
+                if (claimRes.workspaceId || claimRes.snapshot.workspaceId) {
+                  setActiveWorkspaceId(claimRes.workspaceId || claimRes.snapshot.workspaceId || null);
+                }
                 if (typeof claimRes.snapshot.syncVersion === 'number') {
                   lastLocalSyncVersionRef.current = claimRes.snapshot.syncVersion;
                 }
@@ -2595,10 +2628,20 @@ export function useObraStore() {
             }
 
             // If workspace already exists with Gestor password, verify portal credentials and link auth.uid()
-            const portalLinkRes = await portalLoginInSupabase(identifier, password, expectedRole);
+            const portalLinkRes = await portalLoginInSupabase(
+              identifier,
+              password,
+              expectedRole,
+              cleanObraCode || undefined
+            );
             if (portalLinkRes.ok && portalLinkRes.role === 'gestor' && portalLinkRes.snapshot) {
               await linkAuthOwnerInSupabase(portalLinkRes.sessionToken ?? null);
               portalSessionTokenRef.current = portalLinkRes.sessionToken ?? null;
+              if (portalLinkRes.workspaceId || portalLinkRes.snapshot.workspaceId) {
+                setActiveWorkspaceId(
+                  portalLinkRes.workspaceId || portalLinkRes.snapshot.workspaceId || null
+                );
+              }
               if (typeof portalLinkRes.snapshot.syncVersion === 'number') {
                 lastLocalSyncVersionRef.current = portalLinkRes.snapshot.syncVersion;
               }
@@ -2722,6 +2765,9 @@ export function useObraStore() {
             );
             if (claimRes.ok && claimRes.snapshot) {
               portalSessionTokenRef.current = claimRes.sessionToken ?? null;
+              if (claimRes.workspaceId || claimRes.snapshot.workspaceId) {
+                setActiveWorkspaceId(claimRes.workspaceId || claimRes.snapshot.workspaceId || null);
+              }
               if (typeof claimRes.snapshot.syncVersion === 'number') {
                 lastLocalSyncVersionRef.current = claimRes.snapshot.syncVersion;
               }
@@ -2756,9 +2802,17 @@ export function useObraStore() {
         // Only Gestor initializes the workspace in Supabase.
         // Construtor, Cliente and Visitante depend strictly on credentials configured by the Gestor.
 
-        const portalRes = await portalLoginInSupabase(identifier, password, expectedRole);
+        const portalRes = await portalLoginInSupabase(
+          identifier,
+          password,
+          expectedRole,
+          cleanObraCode || undefined
+        );
         if (portalRes.ok && portalRes.role && portalRes.snapshot) {
           portalSessionTokenRef.current = portalRes.sessionToken ?? null;
+          if (portalRes.workspaceId || portalRes.snapshot.workspaceId) {
+            setActiveWorkspaceId(portalRes.workspaceId || portalRes.snapshot.workspaceId || null);
+          }
           if (typeof portalRes.snapshot.syncVersion === 'number') {
             lastLocalSyncVersionRef.current = portalRes.snapshot.syncVersion;
           }
@@ -3127,6 +3181,9 @@ export function useObraStore() {
             );
             if (claimRes.ok && claimRes.snapshot) {
               if (claimRes.sessionToken) portalSessionTokenRef.current = claimRes.sessionToken;
+              if (claimRes.workspaceId || claimRes.snapshot.workspaceId) {
+                setActiveWorkspaceId(claimRes.workspaceId || claimRes.snapshot.workspaceId || null);
+              }
               if (typeof claimRes.snapshot.syncVersion === 'number') {
                 lastLocalSyncVersionRef.current = claimRes.snapshot.syncVersion;
               }
@@ -3195,6 +3252,7 @@ export function useObraStore() {
     portalSessionTokenRef.current = null;
     setPortalCloudActive(false);
     setRealtimeConnected(false);
+    setActiveWorkspaceId(null);
     setSupabaseUserId(null);
     setSupabaseUserEmail(null);
     dirtyObraIdsRef.current.clear();

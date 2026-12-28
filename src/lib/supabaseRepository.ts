@@ -1,5 +1,6 @@
 import type { User } from '@supabase/supabase-js';
 import schemaSql from '../../supabase/schema.sql?raw';
+import tenantPartitionSql from '../../supabase/migrations/20261228_tenant_and_obra_partitions.sql?raw';
 import {
   configuredSupabaseAnonKey,
   configuredSupabaseUrl,
@@ -22,8 +23,13 @@ import {
 import { rejectEmbeddedPhotoDataUri } from './googleDrive';
 
 export const SUPABASE_SCHEMA_SQL = schemaSql;
+export const SUPABASE_TENANT_PARTITION_SQL = tenantPartitionSql;
 
-export type SupabaseSchemaVersion = 'v2_multiuser' | 'v1_legacy' | 'missing';
+export type SupabaseSchemaVersion =
+  | 'v3_tenant_partitioned'
+  | 'v2_multiuser'
+  | 'v1_legacy'
+  | 'missing';
 
 export interface SupabaseHealthResult {
   configured: boolean;
@@ -32,6 +38,7 @@ export interface SupabaseHealthResult {
   tablesReady: boolean;
   multiUserReady: boolean;
   schemaVersion: SupabaseSchemaVersion;
+  workspaceId?: string | null;
   workspaceInitialized: boolean;
   hasGestorPassword: boolean;
   obrasCount: number;
@@ -48,6 +55,7 @@ export interface SupabaseSyncResult {
 }
 
 export interface RemoteWorkspaceSnapshot {
+  workspaceId?: string | null;
   projects: ObraProject[];
   activeProjectId: string | null;
   permissions: Partial<RolePermissions> | null;
@@ -66,9 +74,24 @@ export interface PortalAuthResult {
   ok: boolean;
   role?: UserRole;
   projectId?: string | null;
+  workspaceId?: string | null;
   sessionToken?: string;
   snapshot?: RemoteWorkspaceSnapshot;
   error?: string;
+}
+
+export interface TenantPartitionInfo {
+  workspaceId: string | null;
+  ownerId: string | null;
+  planTier?: string | null;
+  subscriptionStatus?: string | null;
+  obrasCount: number;
+  obras: Array<{
+    id: string;
+    nome: string;
+    codigoObra?: string | null;
+    arquivada?: boolean;
+  }>;
 }
 
 function stripEmbeddedPhotosFromObra(obra: ObraProject): ObraProject {
@@ -221,6 +244,7 @@ function normalizeSnapshot(raw: unknown): RemoteWorkspaceSnapshot | undefined {
   if (!raw || typeof raw !== 'object') return undefined;
   const obj = raw as Record<string, unknown>;
   return {
+    workspaceId: typeof obj.workspaceId === 'string' ? obj.workspaceId : undefined,
     projects: Array.isArray(obj.projects) ? (obj.projects as ObraProject[]) : [],
     activeProjectId: typeof obj.activeProjectId === 'string' ? obj.activeProjectId : null,
     permissions:
@@ -280,18 +304,24 @@ export async function checkSupabaseHealth(): Promise<SupabaseHealthResult> {
       const info = rpcRes.data as {
         ok?: boolean;
         schema_version?: string;
+        workspace_id?: string | null;
         workspace_initialized?: boolean;
         has_gestor_password?: boolean;
         obras_count?: number;
         sync_version?: number;
       };
+      const schemaVersion: SupabaseSchemaVersion =
+        info.schema_version === 'v3_tenant_partitioned'
+          ? 'v3_tenant_partitioned'
+          : 'v2_multiuser';
       return {
         configured: true,
         url: configuredSupabaseUrl,
         authReachable: !sessionRes.error,
         tablesReady: true,
         multiUserReady: true,
-        schemaVersion: 'v2_multiuser',
+        schemaVersion,
+        workspaceId: typeof info.workspace_id === 'string' ? info.workspace_id : null,
         workspaceInitialized: Boolean(info.workspace_initialized),
         hasGestorPassword: Boolean(info.has_gestor_password),
         obrasCount: Number(info.obras_count) || 0,
@@ -459,29 +489,47 @@ export async function claimInitialWorkspaceInSupabase(
   if (!res.ok) {
     return { ok: false, error: (res.error as string) || 'Não foi possível inicializar o workspace.' };
   }
+  const snapshot = normalizeSnapshot(res.snapshot);
   return {
     ok: true,
     role: (res.role as UserRole) || 'gestor',
     projectId: null,
+    workspaceId:
+      typeof res.workspace_id === 'string'
+        ? res.workspace_id
+        : snapshot?.workspaceId ?? undefined,
     sessionToken: typeof res.session_token === 'string' ? res.session_token : undefined,
-    snapshot: normalizeSnapshot(res.snapshot),
+    snapshot,
   };
 }
 
 export async function portalLoginInSupabase(
   identifier: string,
   password: string,
-  expectedRole?: UserRole
+  expectedRole?: UserRole,
+  obraCode?: string
 ): Promise<PortalAuthResult> {
   if (!isSupabaseConfigured || !supabase) {
     return { ok: false, error: 'Supabase não configurado.' };
   }
-  const { data, error } = await supabase.rpc('maisobra_portal_login', {
+  const cleanObraCode = obraCode ? obraCode.replace(/\D/g, '') : '';
+  let rpcRes = await supabase.rpc('maisobra_portal_login', {
     p_identifier: identifier,
     p_password: password,
     p_expected_role: expectedRole ?? null,
+    p_obra_code: cleanObraCode || null,
   });
 
+  // Backward compatibility if the database still has the 3-argument legacy RPC signature
+  if (rpcRes.error && isMissingRpcError(rpcRes.error)) {
+    rpcRes = await supabase.rpc('maisobra_portal_login', {
+      p_identifier: identifier,
+      p_password: password,
+      p_expected_role: expectedRole ?? null,
+    });
+  }
+
+  const { data, error } = rpcRes;
   if (error) {
     return { ok: false, error: error.message };
   }
@@ -489,12 +537,17 @@ export async function portalLoginInSupabase(
   if (!res.ok) {
     return { ok: false, error: (res.error as string) || 'Usuário ou senha inválidos.' };
   }
+  const snapshot = normalizeSnapshot(res.snapshot);
   return {
     ok: true,
     role: res.role as UserRole,
     projectId: typeof res.project_id === 'string' ? res.project_id : null,
+    workspaceId:
+      typeof res.workspace_id === 'string'
+        ? res.workspace_id
+        : snapshot?.workspaceId ?? undefined,
     sessionToken: typeof res.session_token === 'string' ? res.session_token : undefined,
-    snapshot: normalizeSnapshot(res.snapshot),
+    snapshot,
   };
 }
 
@@ -519,24 +572,71 @@ export async function fetchPortalSnapshotFromSupabase(
   if (!res.ok) {
     return { ok: false, error: (res.error as string) || 'Sessão inválida.' };
   }
+  const snapshot = normalizeSnapshot(res.snapshot);
   return {
     ok: true,
     role: res.role as UserRole,
     projectId: typeof res.project_id === 'string' ? res.project_id : null,
-    snapshot: normalizeSnapshot(res.snapshot),
+    workspaceId:
+      typeof res.workspace_id === 'string'
+        ? res.workspace_id
+        : snapshot?.workspaceId ?? undefined,
+    snapshot,
   };
 }
 
 export async function linkAuthOwnerInSupabase(
   sessionToken: string | null
-): Promise<{ ok: boolean; error?: string }> {
+): Promise<{ ok: boolean; workspaceId?: string; error?: string }> {
   if (!isSupabaseConfigured || !supabase) return { ok: false, error: 'Supabase não configurado.' };
   const { data, error } = await supabase.rpc('maisobra_link_auth_owner', {
     p_session_token: sessionToken ?? null,
   });
   if (error) return { ok: false, error: error.message };
   const res = (data ?? {}) as Record<string, unknown>;
-  return { ok: Boolean(res.ok), error: res.error as string | undefined };
+  return {
+    ok: Boolean(res.ok),
+    workspaceId: typeof res.workspace_id === 'string' ? res.workspace_id : undefined,
+    error: res.error as string | undefined,
+  };
+}
+
+export async function getMyPartitionInfoFromSupabase(): Promise<{
+  ok: boolean;
+  info?: TenantPartitionInfo;
+  error?: string;
+}> {
+  if (!isSupabaseConfigured || !supabase) {
+    return { ok: false, error: 'Supabase não configurado.' };
+  }
+  const { data, error } = await supabase.rpc('maisobra_get_my_partition_info');
+  if (error) {
+    return { ok: false, error: error.message };
+  }
+  const res = (data ?? {}) as Record<string, unknown>;
+  if (!res.ok) {
+    return { ok: false, error: (res.error as string) || 'Partição não encontrada.' };
+  }
+  const obrasRaw = Array.isArray(res.obras) ? (res.obras as Array<Record<string, unknown>>) : [];
+  return {
+    ok: true,
+    info: {
+      workspaceId: typeof res.workspace_id === 'string' ? res.workspace_id : null,
+      ownerId: typeof res.owner_id === 'string' ? res.owner_id : null,
+      planTier: typeof res.plan_tier === 'string' ? res.plan_tier : null,
+      subscriptionStatus:
+        typeof res.subscription_status === 'string' ? res.subscription_status : null,
+      obrasCount: Number(res.obras_count) || 0,
+      obras: obrasRaw
+        .map((row) => ({
+          id: String(row.id || ''),
+          nome: String(row.nome || ''),
+          codigoObra: typeof row.codigo_obra === 'string' ? row.codigo_obra : null,
+          arquivada: Boolean(row.arquivada),
+        }))
+        .filter((row) => Boolean(row.id)),
+    },
+  };
 }
 
 export async function saveWorkspaceToSupabase(
@@ -715,22 +815,27 @@ export function subscribeWorkspaceRealtime(
     lastObraId: string | null;
     lastEntity: string;
   }) => void,
-  onStatusChange?: (connected: boolean) => void
+  onStatusChange?: (connected: boolean) => void,
+  workspaceId?: string | null
 ): () => void {
   if (!isSupabaseConfigured || !supabase) {
     return () => {};
   }
 
+  const candidate = (workspaceId || '').trim();
+  const resolvedWorkspaceId =
+    candidate && /^[a-zA-Z0-9_-]+$/.test(candidate) ? candidate : 'default';
+
   const client = supabase;
   const channel = client
-    .channel('maisobra_sync_events_channel')
+    .channel(`maisobra_sync_events_${resolvedWorkspaceId}`)
     .on(
       'postgres_changes',
       {
         event: '*',
         schema: 'public',
         table: 'sync_events',
-        filter: 'workspace_id=eq.default',
+        filter: `workspace_id=eq.${resolvedWorkspaceId}`,
       },
       (payload) => {
         const row = (payload.new || {}) as {

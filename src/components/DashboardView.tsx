@@ -58,6 +58,10 @@ import { GoogleDriveLinkCard } from './GoogleDriveLinkCard';
 import { DriveImage } from './DriveImage';
 import { DriveAuthPromptModal } from './DrivePhotoDialogs';
 import { useDrivePhotoUpload } from '../hooks/useDrivePhotoUpload';
+import {
+  GeneratedPdfAttachment,
+  generateProjectSummaryPdf,
+} from '../utils/summaryPdf';
 
 type DashboardHubMode = 'geral' | 'financeiro' | 'viabilidade' | 'resumo';
 
@@ -80,7 +84,11 @@ interface DashboardViewProps {
   onUpdateProjectDetails: (patch: Partial<ObraProject>) => void;
   onUpdateGoogleDrive?: (config: GoogleDriveProjectConfig | undefined) => void;
   onOpenGallery: () => void;
-  onOpenWhatsApp: (message: string) => void;
+  onOpenWhatsApp: (
+    message: string,
+    pdfAttachment?: GeneratedPdfAttachment,
+    pdfAutoDownloaded?: boolean
+  ) => void;
   onAddLancamento?: (item: Omit<LancamentoFinanceiro, 'id'>) => void;
   onUpdateLancamento?: (id: string, patch: Partial<LancamentoFinanceiro>) => void;
   onDeleteLancamento?: (id: string) => void;
@@ -482,6 +490,20 @@ Avanço Físico: ${formatNumber(metrics.avancoFisico, 1)}%
 Metragem do Imóvel: ${formatNumber(metragemImovel)} m²${canSeeFinance && valorPorM2Acabado > 0 ? ` · Valor m² acabado: ${formatCurrency(valorPorM2Acabado)}/m²` : ''}${canSeeFinance && valorM2MoContrato > 0 ? ` · M.O. contrato: ${formatCurrency(valorM2MoContrato)}/m²` : ''}
 ${canSeeFinance ? `Valor Total Previsto: ${formatCurrency(valorTotalPrevistoImovel)}${totalPrejuizo > 0 ? ` · Prejuízo (no Previsto): ${formatCurrency(totalPrejuizo)}` : ''}${propMetrics.excedenteValorPrevisto > 0 ? ` · Excedente: +${formatCurrency(propMetrics.excedenteValorPrevisto)}` : ''} · Custo Total da Obra: ${formatCurrency(custoTotalDaObra)} · Custo Total Efetivo: ${formatCurrency(custoTotalEfetivo)} · Valores Pagos: ${formatCurrency(metrics.totalPago)} · Restante para Término: ${formatCurrency(metrics.valorRestanteObra)}\n` : ''}Etapas cadastradas: ${project.etapas.length} · Fotos registradas: ${project.fotos.length}
 Atualizado em ${formatDateBR(new Date().toISOString())}`;
+
+  const handleSendSummaryWhatsApp = () => {
+    try {
+      const pdf = generateProjectSummaryPdf({
+        project,
+        activeRole,
+        canSeeFinance,
+      });
+      const msgWithPdfNote = `${summaryWhatsAppMessage}\n\nSegue em anexo o resumo completo em PDF (${pdf.fileName}).`;
+      onOpenWhatsApp(msgWithPdfNote, pdf, false);
+    } catch {
+      onOpenWhatsApp(summaryWhatsAppMessage);
+    }
+  };
 
   const needsInitialSetup =
     project.areaTotalPrevista === 0 &&
@@ -903,11 +925,11 @@ Atualizado em ${formatDateBR(new Date().toISOString())}`;
               <div className="flex flex-wrap items-center gap-2 shrink-0">
                 <button
                   type="button"
-                  onClick={() => onOpenWhatsApp(summaryWhatsAppMessage)}
+                  onClick={handleSendSummaryWhatsApp}
                   className="inline-flex items-center gap-1.5 rounded-xl border border-emerald-300 bg-emerald-50 px-3.5 py-2 text-xs font-bold text-emerald-800 transition-colors hover:bg-emerald-100 whitespace-nowrap shrink-0"
                 >
                   <MessageCircle className="h-3.5 w-3.5" />
-                  Enviar resumo WhatsApp
+                  Enviar resumo WhatsApp (PDF)
                 </button>
                 {canEditStages && (
                   <button

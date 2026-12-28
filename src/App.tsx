@@ -57,6 +57,7 @@ import { LoginView } from './components/LoginView';
 import { BrandMark } from './components/BrandMark';
 import { ProjectModal } from './components/ProjectModal';
 import { WhatsAppModal } from './components/WhatsAppModal';
+import { GeneratedPdfAttachment } from './utils/summaryPdf';
 import { GaleriaObraModal } from './components/GaleriaObraModal';
 import { BugReportModal } from './components/BugReportModal';
 import { SuporteModal } from './components/SuporteModal';
@@ -143,11 +144,15 @@ export function App() {
     message: string;
     phone: string;
     label: string;
+    pdfAttachment?: GeneratedPdfAttachment | null;
+    pdfAutoDownloaded?: boolean;
   }>({
     open: false,
     message: '',
     phone: '',
     label: '',
+    pdfAttachment: null,
+    pdfAutoDownloaded: false,
   });
 
   const navItems = useMemo(() => {
@@ -242,7 +247,13 @@ export function App() {
 
   const unreadAlerts = store.criticalAlerts.filter((a) => !a.lida);
 
-  const openWhatsApp = (message?: string, phone?: string, label?: string) => {
+  const openWhatsApp = (
+    message?: string,
+    phone?: string,
+    label?: string,
+    pdfAttachment?: GeneratedPdfAttachment | null,
+    pdfAutoDownloaded?: boolean
+  ) => {
     const etapas = store.activeProject.etapas;
     const concluidas = etapas.filter((e) => e.status === 'concluida').length;
     const avanco = computePhysicalProgress(etapas);
@@ -254,6 +265,8 @@ export function App() {
       message: defaultMsg,
       phone: phone ?? store.activeProject.clienteWhatsapp ?? '',
       label: label ?? (store.activeProject.clienteNome || 'Contato da Obra'),
+      pdfAttachment: pdfAttachment ?? null,
+      pdfAutoDownloaded: Boolean(pdfAutoDownloaded),
     });
   };
 
@@ -443,7 +456,9 @@ export function App() {
             onUpdateProjectDetails={store.updateProjectDetails}
             onUpdateGoogleDrive={store.updateProjectGoogleDrive}
             onOpenGallery={() => setGalleryOpen(true)}
-            onOpenWhatsApp={(msg) => openWhatsApp(msg)}
+            onOpenWhatsApp={(msg, pdf, autoDownloaded) =>
+              openWhatsApp(msg, undefined, undefined, pdf, autoDownloaded)
+            }
             onAddLancamento={store.addLancamento}
             onUpdateLancamento={store.updateLancamento}
             onDeleteLancamento={store.deleteLancamento}
@@ -1922,6 +1937,8 @@ export function App() {
         defaultPhone={waModal.phone}
         defaultRecipientLabel={waModal.label}
         defaultMessage={waModal.message}
+        pdfAttachment={waModal.pdfAttachment}
+        pdfAutoDownloaded={waModal.pdfAutoDownloaded}
         presets={[
           ...(store.gestorProfile.telefone
             ? [
