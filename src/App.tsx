@@ -14,6 +14,7 @@ import {
   DollarSign,
   FileSpreadsheet,
   Headphones,
+  HelpCircle,
   LayoutDashboard,
   ListTree,
   Lock,
@@ -59,6 +60,7 @@ import { WhatsAppModal } from './components/WhatsAppModal';
 import { GaleriaObraModal } from './components/GaleriaObraModal';
 import { BugReportModal } from './components/BugReportModal';
 import { SuporteModal } from './components/SuporteModal';
+import { HelpChatBubble, HelpNavigationTarget } from './components/HelpChatBubble';
 import { OfflineBanner, PWAInstallButton } from './components/PWAInstallBanner';
 import { PropagandaSlot } from './components/PropagandaSlot';
 import { DriveImage } from './components/DriveImage';
@@ -108,6 +110,7 @@ export function App() {
   const [alertsOpen, setAlertsOpen] = useState(false);
   const [galleryOpen, setGalleryOpen] = useState(false);
   const [bugModalOpen, setBugModalOpen] = useState(false);
+  const [helpOpen, setHelpOpen] = useState(false);
   const [suporteOpen, setSuporteOpen] = useState(false);
   const [highlightedPlan, setHighlightedPlan] = useState<PaidPlanTier | null>(null);
 
@@ -333,6 +336,32 @@ export function App() {
       }
     } else {
       setMobileMenuOpen(false);
+    }
+  };
+
+  const handleHelpNavigate = (target: HelpNavigationTarget) => {
+    handleNavigate(target.tab);
+    if (target.tab === 'dashboard' && target.hub) {
+      setActiveTopicByTab((prev) => ({ ...prev, dashboard: `hub:${target.hub}` }));
+      setNavSignal((prev) => ({
+        tab: 'dashboard',
+        signal: {
+          seq: (prev?.signal.seq ?? 0) + 1,
+          type: 'hub',
+          value: target.hub!,
+        },
+      }));
+    }
+    if (target.sectionId) {
+      setActiveTopicByTab((prev) => ({ ...prev, [target.tab]: `sec:${target.sectionId}` }));
+      window.setTimeout(() => {
+        document
+          .getElementById(target.sectionId!)
+          ?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+      }, 120);
+    }
+    if (resolvedLayout === 'mobile_app') {
+      setHelpOpen(false);
     }
   };
 
@@ -1472,6 +1501,29 @@ export function App() {
                 <span className="hidden lg:inline">Reportar Bug</span>
               </button>
 
+              {/* Toggle AI Help Chat Bubble Button */}
+              <button
+                type="button"
+                onClick={() => setHelpOpen((v) => !v)}
+                aria-pressed={helpOpen}
+                title={helpOpen ? 'Desativar ajuda' : 'Ativar ajuda'}
+                aria-label={helpOpen ? 'Desativar ajuda' : 'Ativar ajuda'}
+                className={`inline-flex min-h-[38px] min-w-[38px] sm:min-h-[36px] sm:min-w-0 items-center justify-center gap-1 rounded-lg border px-2 py-1.5 text-[11px] font-semibold whitespace-nowrap shrink-0 transition-colors ${
+                  helpOpen
+                    ? 'border-emerald-500/70 bg-emerald-600/25 text-emerald-200 hover:bg-emerald-600/35'
+                    : 'border-slate-700 bg-slate-800/90 text-slate-200 hover:bg-slate-700 hover:text-white'
+                }`}
+              >
+                <HelpCircle
+                  className={`h-3.5 w-3.5 shrink-0 ${
+                    helpOpen ? 'text-emerald-300' : 'text-emerald-400'
+                  }`}
+                />
+                <span className="hidden lg:inline">
+                  {helpOpen ? 'Desativar Ajuda' : 'Ativar Ajuda'}
+                </span>
+              </button>
+
               {/* Mobile App Preview Toggle (Visible only on PC / Desktop) */}
               {deviceProfile.deviceType === 'desktop' && (
                 <button
@@ -1953,6 +2005,20 @@ export function App() {
           handleNavigate('planos');
         }}
         onActivateSandboxPlan={store.activatePlanTier}
+      />
+
+      <HelpChatBubble
+        isOpen={helpOpen}
+        onClose={() => setHelpOpen(false)}
+        isLoggedIn={true}
+        activeRole={store.activeRole}
+        activeTab={currentTabItem.id}
+        activeTabLabel={currentTabItem.label}
+        projectName={store.activeProject.nome}
+        language={lang}
+        availableTabs={visibleNavItems.map((i) => i.id)}
+        onNavigate={handleHelpNavigate}
+        mobileBottomOffset={resolvedLayout === 'mobile_app'}
       />
       </div>
     </SubscriptionGuard>

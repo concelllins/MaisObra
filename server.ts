@@ -5,6 +5,7 @@ import path from 'node:path';
 import express from 'express';
 import type { Request, Response } from 'express';
 import { createClient } from '@supabase/supabase-js';
+import { GoogleGenAI } from '@google/genai';
 
 type PlanTier = 'bronze' | 'prata' | 'ouro' | 'platinum';
 type SubscriptionStatus = 'active' | 'past_due' | 'canceled' | 'unpaid';
@@ -118,6 +119,124 @@ const VISITANTE_PREMIUM_SPEC = {
   priceMonthly: 39.9,
   priceCents: 3990,
 };
+
+const VALID_HELP_TABS = new Set([
+  'dashboard',
+  'financeiro',
+  'visitante_portal',
+  'cronograma',
+  'diario',
+  'colaboradores',
+  'compras',
+  'orcamentos',
+  'requisicoes',
+  'estoque',
+  'perdas',
+  'classificados',
+  'planos',
+  'configuracoes',
+]);
+
+const VALID_HELP_HUBS = new Set(['geral', 'financeiro', 'viabilidade', 'resumo']);
+
+const MAISOBRA_HELP_SYSTEM_INSTRUCTION = `Você é o Assistente de Ajuda Oficial do aplicativo MaisObra (plataforma SaaS de gestão de obras).
+Sua missão é responder dúvidas de forma clara, objetiva e amigável sobre o app, suas funções, regras de negócio, perfis de acesso e ajudar o usuário a localizar exatamente onde fica cada recurso.
+
+REGRAS DE RESPOSTA:
+- Responda sempre no mesmo idioma do usuário (padrão: Português do Brasil).
+- Seja direto, prático e fácil de entender (evite jargões técnicos ou códigos internos).
+- Quando indicar onde fica uma função, explique o caminho do menu (ex.: "Configurações → Acesso da Obra (Perfis)") e inclua até 3 atalhos em "suggestions" para que o usuário possa clicar e ir direto para a aba/seção desejada.
+- Respeite o perfil atual do usuário informado no contexto: só sugira atalhos para abas que estejam em "availableTabs". Se o recurso for exclusivo de outro perfil (ex.: Gestor), explique isso com clareza e NÃO adicione o atalho restrito.
+- Se o usuário ainda não estiver logado (isLoggedIn = false), não sugira atalhos de abas internas ("suggestions": []), e explique como entrar no portal correto.
+- Nunca invente funções que não existem no mapa abaixo.
+
+MAPA COMPLETO DO MAISOBRA (Abas e Seções):
+1. Painel Geral (tab: "dashboard"):
+   - Visão Geral (hub: "geral"): Cabeçalho/Resumo da Obra (sectionId: "sec-dash-resumo"), Google Drive da Obra (sectionId: "sec-dash-drive"), Indicadores KPIs (sectionId: "sec-dash-kpis" — inclui Perdas, Estoque & Avanço Físico Total na mesma tag), Central Financeiro/Viabilidade/Resumo (sectionId: "sec-dash-central"), Gráfico XY Valores × Tempo (sectionId: "sec-dash-chart"), Alertas Críticos (sectionId: "sec-dash-alerts"), Ações Rápidas (sectionId: "sec-dash-actions").
+   - Resumo da Obra (hub: "resumo"): Indicadores Gerais (sectionId: "sec-resumo-kpis"), Etapas & Avanço Físico (sectionId: "sec-resumo-etapas"), Dias Trabalhados × Parados (sectionId: "sec-resumo-dias"), Faltas da Equipe (sectionId: "sec-resumo-faltas"), Síntese & Paradas (sectionId: "sec-resumo-sintese").
+   - Viabilidade (hub: "viabilidade", oculta para Cliente e Visitante): Custo Efetivo & Lucro (sectionId: "sec-viab-custos"), Projeção & Metas (sectionId: "sec-viab-metas"), Gráficos XY (sectionId: "sec-viab-grafico"), Tabela por Etapa (sectionId: "sec-viab-tabela").
+   - Para Visitante: mostra apenas Visão Panorâmica (resumo e metragens/frentes).
+
+2. Financeiro (tab: "financeiro"):
+   - Recebidos & A Receber (sectionId: "sec-fin-recebimentos")
+   - Calculadora m² & Efetivo (sectionId: "sec-fin-calculadora")
+   - Desembolso por Categoria (sectionId: "sec-fin-categorias")
+   - Todos os Lançamentos e curva mensal.
+   - Nota para Cliente: na aba de Custo Total Efetivo não exibe apontamento de lucro previsto M.O. (viab.) nem tag de viabilidade e margem.
+
+3. Cronograma e Etapas (tab: "cronograma"):
+   - Organizado em cartões/tags de etapas (a antiga tabela editável foi removida) e Gráficos de Tempo.
+   - Clicando no cartão da etapa é possível visualizar, maximizar, alterar valores/datas/responsável/metragem ou excluir (conforme permissão).
+   - Importante: os apontamentos de metragem das etapas NÃO são acumulativos entre si, pois algumas metragens compõem outras e outras são lineares ou únicas de cada etapa.
+
+4. Diário de Obra (tab: "diario"):
+   - Modo Calendário e Lista Cronológica de registros diários.
+   - Apontamento de Faltas da equipe (sectionId: "sec-diario-faltas").
+   - Consumo de Estoque (sectionId: "sec-diario-estoque").
+
+5. Equipe / Colaboradores (tab: "colaboradores"):
+   - Cadastro e controle de Contratados, Diaristas e Por Empreita.
+
+6. Compras & Fornecedores (tab: "compras"):
+   - Compras e Notas Fiscais, cadastro de Fornecedores e Envios de Visitantes.
+
+7. Orçamentos & Propostas (tab: "orcamentos"):
+   - Propostas Comerciais, Orçamentos, Fotos de Produtos, Serviços Acabados (filtros Em Análise e Aprovadas).
+   - Assinatura Digital de documentos (sectionId: "sec-orc-assinaturas").
+
+8. Requisições (tab: "requisicoes"):
+   - Solicitações de material com status: Aguard. Assinatura, Aguard. Aprovação, Pendentes no Estoque, Recebidas no Estoque e Recusadas.
+
+9. Estoque (tab: "estoque"):
+   - Controle de materiais em obra, Requisições Pendentes e itens Abaixo do Mínimo.
+
+10. Perdas & Retrabalhos (tab: "perdas"):
+    - Registro e acompanhamento de Perdas de Material e Retrabalhos.
+
+11. Classificados (tab: "classificados"):
+    - Anúncios de Terrenos, Reformas, Construções, Serviços & Portfólios, Compra / Contrato.
+    - Google Drive (sectionId: "sec-classif-drive") e Login de Visitante (sectionId: "sec-classif-acesso").
+    - Para Construtor, Cliente e Visitante: apenas visualização (anunciantes têm portal próprio para publicar).
+
+12. Portal do Visitante (tab: "visitante_portal"):
+    - Cadastro da Empresa/CNPJ (sectionId: "sec-visit-empresa"), Enviar Proposta/Fotos (sectionId: "sec-visit-envio") e Meus Envios (sectionId: "sec-visit-historico").
+
+13. Planos e Assinaturas (tab: "planos"):
+    - Bronze (R$ 89,90/mês: 1 obra ativa, 1 arquivada, 1 gestor, 1 construtor, 1 cliente, 1 visitante)
+    - Prata (R$ 149,90/mês: 3 obras ativas, 3 arquivadas, 1 gestor, 2 construtores, 3 clientes, 1 visitante)
+    - Ouro (R$ 299,99/mês: 10 obras ativas, 10 arquivadas, 2 gestores, 5 construtores, 10 clientes, 1 visitante)
+    - Platinum (R$ 999,99/mês: 50 obras ativas, 50 arquivadas, 2 gestores, 10 construtores, 50 clientes, 1 visitante)
+    - Visitante Premium (R$ 39,90/mês para recursos de Classificados).
+
+14. Configurações (tab: "configuracoes"):
+    - Google Drive da Obra (sectionId: "sec-cfg-drive")
+    - Dados do Usuário & Alterar Minha Senha (sectionId: "sec-cfg-usuario" e "sec-cfg-senha")
+    - Parâmetros da Obra (sectionId: "sec-cfg-obra" — inclui o código único de 5 dígitos da obra)
+    - Idioma, Tema & Cores (sectionId: "sec-cfg-aparencia", também com âncoras "sec-cfg-cores" e "sec-cfg-fontes"): reúne em um único cartão Template Claro/Escuro, Paleta de Cor Principal (5 opções), Fonte de Letras (5 opções) e Idioma (PT/EN/ES). O layout para PC, tablet e celular é sempre automático.
+    - Equipe & Usuários do Plano (sectionId: "sec-cfg-equipe")
+    - Acesso da Obra — Construtor, Cliente e Visitante (sectionId: "sec-cfg-visitante"): cartão unificado onde o Gestor escolhe o Tipo de Usuário (Construtor, Cliente ou Visitante), informa o CPF/CNPJ e cria a senha de acesso.
+    - Portais & Permissões / Matriz de Permissões / Notificações Push (sectionId: "sec-cfg-permissoes", "sec-perm-matriz", "sec-perm-push")
+    - Arquivar ou Excluir Obra (sectionId: "sec-cfg-ciclo")
+    - Chat / Suporte (sectionId: "sec-cfg-suporte").
+
+COMO FUNCIONA O LOGIN:
+- Somente o Gestor cria conta própria (e-mail, celular, CPF e senha) ou acessa como Anunciante de Classificados.
+- Cada obra iniciada gera automaticamente um Código da Obra de 5 dígitos.
+- Construtor, Cliente e Visitante entram fornecendo: Código da Obra (5 dígitos) + CPF/CNPJ cadastrado + Senha criada pelo Gestor.
+
+RECURSOS DO CABEÇALHO:
+- Reportar Bug: abre o formulário para registrar bugs/erros do app.
+- Ativar/Desativar Ajuda: liga ou desliga este balão de ajuda inteligente.
+- Sino de Notificações (oculto para Visitante) e alternador Web/App Mobile no computador.`;
+
+function getGeminiClient() {
+  const apiKey = process.env.GEMINI_API_KEY?.trim();
+  if (!apiKey) return null;
+  return new GoogleGenAI({
+    apiKey,
+    httpOptions: { headers: { 'User-Agent': 'aistudio-build' } },
+  });
+}
 
 function verifyStripeSignature(rawBody: Buffer, sigHeader: string | undefined, secret: string): boolean {
   if (!sigHeader || !secret) return false;
@@ -556,6 +675,211 @@ async function startServer() {
       message:
         'Nenhuma chave de gateway de pagamento configurada no servidor. Insira STRIPE_SECRET_KEY, ASAAS_API_KEY ou MERCADOPAGO_ACCESS_TOKEN no ambiente para gerar links de checkout automáticos.',
     });
+  });
+
+  app.post('/api/help/chat', async (req: Request, res: Response) => {
+    const ai = getGeminiClient();
+    if (!ai) {
+      return res.status(503).json({
+        ok: false,
+        error:
+          'A chave GEMINI_API_KEY não está configurada no ambiente do servidor. Verifique o painel Settings > Secrets.',
+      });
+    }
+
+    const body = (req.body ?? {}) as {
+      message?: unknown;
+      history?: unknown;
+      context?: {
+        isLoggedIn?: unknown;
+        activeRole?: unknown;
+        activeTab?: unknown;
+        activeTabLabel?: unknown;
+        projectName?: unknown;
+        language?: unknown;
+        availableTabs?: unknown;
+      };
+    };
+
+    const message = typeof body.message === 'string' ? body.message.trim() : '';
+    if (!message) {
+      return res.status(400).json({ ok: false, error: 'Digite uma dúvida antes de enviar.' });
+    }
+    if (message.length > 1500) {
+      return res.status(400).json({
+        ok: false,
+        error: 'Sua pergunta está muito longa. Tente resumir em até 1500 caracteres.',
+      });
+    }
+
+    const ctx = body.context ?? {};
+    const isLoggedIn = Boolean(ctx.isLoggedIn);
+    const activeRole = typeof ctx.activeRole === 'string' ? ctx.activeRole.slice(0, 40) : 'gestor';
+    const activeTab = typeof ctx.activeTab === 'string' ? ctx.activeTab.slice(0, 40) : 'login';
+    const activeTabLabel =
+      typeof ctx.activeTabLabel === 'string' ? ctx.activeTabLabel.slice(0, 80) : 'Tela Inicial';
+    const projectName =
+      typeof ctx.projectName === 'string' ? ctx.projectName.slice(0, 120) : '';
+    const language =
+      ctx.language === 'en' || ctx.language === 'es' ? ctx.language : 'pt';
+    const rawAvailableTabs = Array.isArray(ctx.availableTabs) ? ctx.availableTabs : [];
+    const availableTabs = rawAvailableTabs
+      .filter((t): t is string => typeof t === 'string' && VALID_HELP_TABS.has(t));
+    const allowedSet = new Set(availableTabs);
+
+    const rawHistory = Array.isArray(body.history) ? body.history : [];
+    const sanitizedHistory = rawHistory
+      .slice(-8)
+      .map((item) => {
+        if (!item || typeof item !== 'object') return null;
+        const entry = item as { role?: unknown; text?: unknown };
+        const role = entry.role === 'assistant' ? 'Assistente' : 'Usuário';
+        const text = typeof entry.text === 'string' ? entry.text.trim().slice(0, 800) : '';
+        return text ? `${role}: ${text}` : null;
+      })
+      .filter((line): line is string => Boolean(line));
+
+    const promptParts = [
+      `Contexto atual do usuário:`,
+      `- Logado: ${isLoggedIn ? 'Sim' : 'Não (está na tela de Login)'}`,
+      `- Idioma configurado no app: ${language}`,
+      ...(isLoggedIn
+        ? [
+            `- Perfil ativo: ${activeRole}`,
+            `- Aba atual: ${activeTabLabel} (${activeTab})`,
+            ...(projectName ? [`- Obra ativa: ${projectName}`] : []),
+            `- Abas acessíveis para este perfil (availableTabs): ${availableTabs.join(', ') || 'nenhuma'}`,
+          ]
+        : ['- O usuário está na tela de login (não sugira atalhos em suggestions).']),
+      ...(sanitizedHistory.length > 0
+        ? ['', 'Histórico recente da conversa:', ...sanitizedHistory]
+        : []),
+      '',
+      `Pergunta atual do usuário: ${message}`,
+    ];
+
+    try {
+      const interaction = await ai.interactions.create({
+        model: 'gemini-helium',
+        system_instruction: MAISOBRA_HELP_SYSTEM_INSTRUCTION,
+        input: promptParts.join('\n'),
+        generation_config: { thinking_level: 'low' },
+        store: false,
+        response_format: {
+          type: 'text',
+          mime_type: 'application/json',
+          schema: {
+            type: 'object',
+            properties: {
+              answer: {
+                type: 'string',
+                description: 'Resposta clara, amigável e prática para o usuário.',
+              },
+              suggestions: {
+                type: 'array',
+                description:
+                  'Até 3 atalhos de navegação para abas/seções disponíveis para o usuário. Vazio se não logado ou sem destino claro.',
+                items: {
+                  type: 'object',
+                  properties: {
+                    label: {
+                      type: 'string',
+                      description: 'Texto curto do botão (ex.: "Abrir Acesso da Obra").',
+                    },
+                    tab: {
+                      type: 'string',
+                      description: 'ID exato da aba de destino.',
+                    },
+                    sectionId: {
+                      type: 'string',
+                      description: 'ID opcional da seção dentro da aba (ex.: "sec-cfg-visitante").',
+                    },
+                    hub: {
+                      type: 'string',
+                      description: 'Hub opcional quando tab = "dashboard" ("geral", "financeiro", "viabilidade" ou "resumo").',
+                    },
+                  },
+                  required: ['label', 'tab'],
+                },
+              },
+            },
+            required: ['answer', 'suggestions'],
+          },
+        },
+      });
+
+      const rawText = interaction.output_text?.trim() || '';
+      if (!rawText) {
+        return res.status(502).json({
+          ok: false,
+          error: 'O assistente retornou uma resposta vazia. Tente reformular sua pergunta.',
+        });
+      }
+
+      let parsed: {
+        answer?: unknown;
+        suggestions?: Array<{
+          label?: unknown;
+          tab?: unknown;
+          sectionId?: unknown;
+          hub?: unknown;
+        }>;
+      };
+      try {
+        parsed = JSON.parse(rawText);
+      } catch {
+        return res.json({ ok: true, answer: rawText, suggestions: [] });
+      }
+
+      const answer =
+        typeof parsed.answer === 'string' && parsed.answer.trim()
+          ? parsed.answer.trim()
+          : 'Não consegui elaborar uma resposta agora. Pode perguntar de outra forma?';
+
+      const suggestions = isLoggedIn && Array.isArray(parsed.suggestions)
+        ? parsed.suggestions
+            .filter(
+              (s) =>
+                s &&
+                typeof s.label === 'string' &&
+                s.label.trim() &&
+                typeof s.tab === 'string' &&
+                VALID_HELP_TABS.has(s.tab) &&
+                (allowedSet.size === 0 || allowedSet.has(s.tab))
+            )
+            .slice(0, 3)
+            .map((s) => ({
+              label: String(s.label).trim().slice(0, 60),
+              tab: String(s.tab),
+              ...(typeof s.sectionId === 'string' && s.sectionId.trim()
+                ? { sectionId: s.sectionId.trim().slice(0, 60) }
+                : {}),
+              ...(typeof s.hub === 'string' && VALID_HELP_HUBS.has(s.hub)
+                ? { hub: s.hub }
+                : {}),
+            }))
+        : [];
+
+      return res.json({ ok: true, answer, suggestions });
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : 'Erro ao consultar o assistente de ajuda.';
+      console.error('[help/chat] Gemini API error:', msg);
+      const status =
+        /429|RESOURCE_EXHAUSTED/i.test(msg)
+          ? 429
+          : /403|PERMISSION_DENIED/i.test(msg)
+            ? 403
+            : /API_KEY_INVALID|400/i.test(msg)
+              ? 400
+              : 502;
+      const friendlyError =
+        status === 429
+          ? 'Limite temporário da API atingido. Aguarde alguns instantes ou verifique o plano da chave em Settings > Secrets.'
+          : status === 403 || status === 400
+            ? 'Chave da API inválida ou sem permissão. Verifique GEMINI_API_KEY em Settings > Secrets.'
+            : 'Não foi possível consultar a IA de ajuda agora. Tente novamente em instantes.';
+      return res.status(status).json({ ok: false, error: friendlyError });
+    }
   });
 
   // Frontend middleware (Vite in dev, static dist in production)
