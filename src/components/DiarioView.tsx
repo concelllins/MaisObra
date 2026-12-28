@@ -2062,6 +2062,9 @@ Atividades: ${entry.atividades}${
                   </select>
                 </div>
               </div>
+              <p className="text-[11px] text-slate-500">
+                Apontamento individual desta etapa no dia (não soma automaticamente com outras etapas).
+              </p>
 
               <div>
                 <label className="mb-1 block text-xs font-medium text-slate-700">

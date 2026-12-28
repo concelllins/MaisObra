@@ -36,6 +36,7 @@ import {
 } from 'lucide-react';
 import { useObraStore } from './store/useObraStore';
 import { useDeviceProfile } from './hooks/useDeviceProfile';
+import { computePhysicalProgress } from './utils/viability';
 import { PermissionKey, TabId } from './types';
 import { DashboardView } from './components/DashboardView';
 import { FinanceiroView } from './components/FinanceiroView';
@@ -239,11 +240,12 @@ export function App() {
   const unreadAlerts = store.criticalAlerts.filter((a) => !a.lida);
 
   const openWhatsApp = (message?: string, phone?: string, label?: string) => {
+    const etapas = store.activeProject.etapas;
+    const concluidas = etapas.filter((e) => e.status === 'concluida').length;
+    const avanco = computePhysicalProgress(etapas);
     const defaultMsg =
       message ||
-      `Atualização da obra *${store.activeProject.nome}* (${formatDateBR(todayISO())}):\nEtapas registradas: ${store.activeProject.etapas.length}\nMetragem executada: ${formatNumber(
-        store.activeProject.etapas.reduce((acc, e) => acc + e.metragemExecutada, 0)
-      )}`;
+      `Atualização da obra *${store.activeProject.nome}* (${formatDateBR(todayISO())}):\nEtapas concluídas: ${concluidas} de ${etapas.length}\nAvanço físico geral: ${formatNumber(avanco, 1)}%`;
     setWaModal({
       open: true,
       message: defaultMsg,

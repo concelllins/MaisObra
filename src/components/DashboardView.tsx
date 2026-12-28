@@ -249,9 +249,8 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
 
   const metrics = useMemo(() => {
     const etapas = project.etapas;
-    const totalPrevistoMetragem = etapas.reduce((acc, e) => acc + e.metragemPrevista, 0);
-    const totalExecutadoMetragem = etapas.reduce((acc, e) => acc + e.metragemExecutada, 0);
-
+    const etapasConcluidas = etapas.filter((e) => e.status === 'concluida').length;
+    const etapasTotal = etapas.length;
     const avancoFisico = computePhysicalProgress(etapas);
 
     const totalPerdas = project.perdas.reduce((acc, p) => acc + p.custoEstimado, 0);
@@ -260,19 +259,13 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
       0
     );
 
-    const metragensM2Prev =
-      project.areaTotalPrevista > 0
-        ? project.areaTotalPrevista
-        : etapas
-            .filter((e) => e.unidade === 'm²')
-            .reduce((acc, e) => acc + e.metragemPrevista, 0);
-
-    const metragensM2Exec = etapas
-      .filter((e) => e.unidade === 'm²')
-      .reduce((acc, e) => acc + e.metragemExecutada, 0);
+    // Metragem do imóvel é exclusivamente a área prevista da obra (etapas não são acumulativas).
+    const metragemObraPrev = Math.max(0, project.areaTotalPrevista || 0);
 
     return {
       avancoFisico,
+      etapasConcluidas,
+      etapasTotal,
       orcamentoBase: finSummary.custoTotalDaObra,
       custoTotalEfetivo: finSummary.custoTotalEfetivo,
       totalPrejuizo: finSummary.totalPrejuizo,
@@ -284,10 +277,7 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
       avancoFinanceiro: finSummary.pctLancado,
       totalPerdas,
       valorEstoque,
-      metragensM2Prev,
-      metragensM2Exec,
-      totalPrevistoMetragem,
-      totalExecutadoMetragem,
+      metragemObraPrev,
     };
   }, [project, finSummary]);
 
@@ -323,15 +313,34 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
     const sortedKeys = Array.from(monthKeysSet).sort();
     if (finMap.has('sem_data')) sortedKeys.push('sem_data');
 
-    // Physical execution distribution across project months (used for non-financial view)
+    // Normalized physical progress (%) across project months (stages are NOT cumulative in m²/m/un)
     const physPrevMap = new Map<string, number>();
     const physExecMap = new Map<string, number>();
     const baseKeys = sortedKeys.filter((k) => k !== 'sem_data');
-    if (baseKeys.length > 0) {
-      project.etapas.forEach((etp) => {
-        const prev = Math.max(0, etp.metragemPrevista || 0);
-        const exec = Math.max(0, etp.metragemExecutada || 0);
-        if (prev === 0 && exec === 0) return;
+    if (baseKeys.length > 0 && project.etapas.length > 0) {
+      const stageBudgets = project.etapas.map((e) =>
+        Math.max(0, e.valorOrcado || 0, (e.valorMaoDeObra || 0) + (e.valorMaterial || 0) + (e.valorOutrosCustos || 0))
+      );
+      const allHaveBudget = stageBudgets.every((b) => b > 0);
+      const allHavePct = project.etapas.every((e) => (e.percentualOrcamento || 0) > 0);
+      const stageWeights = project.etapas.map((e, idx) =>
+        allHaveBudget
+          ? stageBudgets[idx]
+          : allHavePct
+            ? Math.max(0, e.percentualOrcamento || 0)
+            : 1
+      );
+      const totalStageWeight = stageWeights.reduce((acc, w) => acc + w, 0) || 1;
+
+      project.etapas.forEach((etp, idx) => {
+        const prevPct = (stageWeights[idx] / totalStageWeight) * 100;
+        const execRatio =
+          etp.status === 'concluida'
+            ? 1
+            : etp.metragemPrevista > 0
+              ? Math.min(1, Math.max(0, (etp.metragemExecutada || 0) / etp.metragemPrevista))
+              : 0;
+        const execPct = prevPct * execRatio;
 
         const startYm = (etp.dataInicio || project.dataInicio || '').slice(0, 7);
         const endYm = (etp.dataFim || project.dataPrevisaoFim || startYm).slice(0, 7);
@@ -340,10 +349,10 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
             ? baseKeys.filter((k) => k >= startYm && k <= endYm)
             : [];
         const targetKeys = matchedKeys.length > 0 ? matchedKeys : baseKeys;
-        const weight = 1 / targetKeys.length;
+        const share = 1 / targetKeys.length;
         targetKeys.forEach((k) => {
-          physPrevMap.set(k, (physPrevMap.get(k) ?? 0) + prev * weight);
-          physExecMap.set(k, (physExecMap.get(k) ?? 0) + exec * weight);
+          physPrevMap.set(k, (physPrevMap.get(k) ?? 0) + prevPct * share);
+          physExecMap.set(k, (physExecMap.get(k) ?? 0) + execPct * share);
         });
       });
     }
@@ -553,7 +562,7 @@ Atualizado em ${formatDateBR(new Date().toISOString())}`;
                 <div>
                   <span className="text-xs text-slate-500">Metragem Total da Obra</span>
                   <p className="mt-0.5 font-mono text-sm font-semibold text-slate-900 tabular-nums">
-                    {formatNumber(metrics.metragensM2Prev)} m²
+                    {metrics.metragemObraPrev > 0 ? `${formatNumber(metrics.metragemObraPrev)} m²` : 'Não informada'}
                   </p>
                 </div>
                 <div>
@@ -575,10 +584,10 @@ Atualizado em ${formatDateBR(new Date().toISOString())}`;
               <Ruler className="h-4 w-4 text-blue-700" />
             </div>
             <p className="mt-2 font-mono text-2xl font-semibold text-slate-900 tabular-nums">
-              {formatNumber(metrics.metragensM2Prev)} m²
+              {metrics.metragemObraPrev > 0 ? `${formatNumber(metrics.metragemObraPrev)} m²` : 'Não informada'}
             </p>
             <p className="mt-2 text-xs text-slate-500 tabular-nums">
-              Metragem executada: {formatNumber(metrics.metragensM2Exec)} m²
+              {metrics.etapasConcluidas} de {metrics.etapasTotal} etapas concluídas (medições individuais por etapa)
             </p>
           </div>
 
@@ -663,8 +672,8 @@ Atualizado em ${formatDateBR(new Date().toISOString())}`;
                     </div>
                     <div className="flex items-center justify-between text-[11px] text-slate-500 font-mono tabular-nums">
                       <span>
-                        {etp.unidade === 'm²'
-                          ? `${formatNumber(etp.metragemExecutada)} / ${formatNumber(etp.metragemPrevista)} m²`
+                        {etp.metragemPrevista > 0
+                          ? `${formatNumber(etp.metragemExecutada)} / ${formatNumber(etp.metragemPrevista)} ${etp.unidade}`
                           : `Evolução física`}
                       </span>
                       <span className="font-semibold text-slate-700">{formatNumber(pct, 0)}%</span>
@@ -955,7 +964,7 @@ Atualizado em ${formatDateBR(new Date().toISOString())}`;
                     Área Prevista
                   </span>
                   <p className="mt-1 font-mono text-sm font-bold text-slate-900 tabular-nums">
-                    {formatNumber(metrics.metragensM2Prev)} m²
+                    {metrics.metragemObraPrev > 0 ? `${formatNumber(metrics.metragemObraPrev)} m²` : 'Não informada'}
                   </p>
                 </div>
                 <div className="rounded-xl border border-slate-200 bg-slate-50 px-3.5 py-2.5">
@@ -1766,8 +1775,7 @@ Atualizado em ${formatDateBR(new Date().toISOString())}`;
                     {formatNumber(metrics.avancoFisico, 1)}%
                   </span>
                   <span className="block font-mono text-xs text-slate-700 tabular-nums">
-                    {formatNumber(metrics.totalExecutadoMetragem)} /{' '}
-                    {formatNumber(metrics.totalPrevistoMetragem)} unid.
+                    {metrics.etapasConcluidas} de {metrics.etapasTotal} etapas concluídas
                   </span>
                 </div>
               )}
@@ -1780,14 +1788,14 @@ Atualizado em ${formatDateBR(new Date().toISOString())}`;
                     <span className="w-full border-t-2 border-dashed border-blue-700" />
                     <span className="absolute h-2.5 w-2.5 rounded-full bg-blue-700 border-2 border-white" />
                   </span>
-                  {canSeeFinance ? 'Previsto (R$)' : 'Previsto (unid.)'}
+                  {canSeeFinance ? 'Previsto (R$)' : 'Previsto (%)'}
                 </span>
                 <span className="inline-flex items-center gap-2">
                   <span className="relative inline-flex items-center justify-center w-5 h-3">
                     <span className="w-full h-0.5 bg-emerald-600" />
                     <span className="absolute h-2.5 w-2.5 rounded-full bg-emerald-600 border-2 border-white" />
                   </span>
-                  {canSeeFinance ? 'Valor Pago (R$)' : 'Executado (unid.)'}
+                  {canSeeFinance ? 'Valor Pago (R$)' : 'Executado (%)'}
                 </span>
                 {canSeeFinance && metrics.totalEmAberto > 0 && (
                   <span className="inline-flex items-center gap-2">
@@ -1958,7 +1966,9 @@ Atualizado em ${formatDateBR(new Date().toISOString())}`;
               );
               const maxY = canSeeFinance
                 ? niceCurrencyMax(rawMaxY)
-                : Math.max(10, Math.ceil((rawMaxY * 1.15) / 10) * 10);
+                : isAcum
+                  ? 100
+                  : Math.min(100, Math.max(10, Math.ceil((rawMaxY * 1.15) / 10) * 10));
 
               const svgW = isZoomFewer
                 ? Math.max(900, items.length * 185 + 110)
@@ -1999,11 +2009,11 @@ Atualizado em ${formatDateBR(new Date().toISOString())}`;
               const activeVals = activeRow ? getVals(activeRow) : { val1: 0, val2: 0, val3: 0 };
 
               const formatYAxisTick = (val: number) =>
-                canSeeFinance ? formatCompactBRL(val) : `${formatNumber(val, 0)}`;
+                canSeeFinance ? formatCompactBRL(val) : `${formatNumber(val, 0)}%`;
 
               const formatValueTag = (val: number) => {
                 if (val <= 0) return '';
-                if (!canSeeFinance) return formatNumber(val, 0);
+                if (!canSeeFinance) return `${formatNumber(val, 1)}%`;
                 if (val >= 1_000_000) return `${formatNumber(val / 1_000_000, 1)}M`;
                 if (val >= 1_000) return `${formatNumber(val / 1_000, val >= 10_000 ? 0 : 1)}k`;
                 return formatNumber(val, 0);
@@ -2183,10 +2193,10 @@ Atualizado em ${formatDateBR(new Date().toISOString())}`;
                         ) : (
                           <>
                             <span className="text-blue-700">
-                              Previsto: <strong>{formatNumber(activeVals.val1, 1)} unid.</strong>
+                              Previsto: <strong>{formatNumber(activeVals.val1, 1)}%</strong>
                             </span>
                             <span className="text-emerald-700">
-                              Executado: <strong>{formatNumber(activeVals.val2, 1)} unid.</strong>
+                              Executado: <strong>{formatNumber(activeVals.val2, 1)}%</strong>
                             </span>
                           </>
                         )}
@@ -2285,7 +2295,7 @@ Atualizado em ${formatDateBR(new Date().toISOString())}`;
                         transform={`rotate(-90, 16, ${padTop + plotH / 2})`}
                         className="fill-current text-slate-700 text-[12px] font-bold"
                       >
-                        {canSeeFinance ? 'Eixo Y — Valores (R$)' : 'Eixo Y — Execução'}
+                        {canSeeFinance ? 'Eixo Y — Valores (R$)' : 'Eixo Y — Avanço (%)'}
                       </text>
 
                       {/* Primary Cartesian XY Axes + Arrowheads */}

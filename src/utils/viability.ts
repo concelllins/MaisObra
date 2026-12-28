@@ -219,7 +219,6 @@ export function computePhysicalProgress(etapas: Etapa[]): number {
   const stageBudgets = etapas.map(resolveEtapaWeightBudget);
   const allHaveBudget = stageBudgets.every((b) => b > 0);
   const allHavePct = etapas.every((e) => (e.percentualOrcamento || 0) > 0);
-  const allHaveMetragem = etapas.every((e) => (e.metragemPrevista || 0) > 0);
 
   let result = 0;
   if (allHaveBudget) {
@@ -241,14 +240,8 @@ export function computePhysicalProgress(etapas: Etapa[]): number {
             0
           ) / totalWeight
         : 0;
-  } else if (allHaveMetragem) {
-    const totalPrev = etapas.reduce((acc, e) => acc + Math.max(0, e.metragemPrevista || 0), 0);
-    const totalExecCapped = etapas.reduce(
-      (acc, e) => acc + Math.min(Math.max(0, e.metragemPrevista || 0), Math.max(0, e.metragemExecutada || 0)),
-      0
-    );
-    result = totalPrev > 0 ? (totalExecCapped / totalPrev) * 100 : 0;
   } else {
+    // Metragens das etapas não são acumulativas (podem compor outras etapas ou ter unidades lineares/únicas)
     result = stageProgress.reduce((acc, p) => acc + p, 0) / etapas.length;
   }
 
@@ -2082,14 +2075,9 @@ export function computePropertyMetricsSummary(
   finSummary?: ProjectFinancialSummary
 ): PropertyMetricsSummary {
   const summary = finSummary ?? computeProjectFinancialSummary(project);
+  // Área do imóvel vem exclusivamente do cadastro da obra; metragens das etapas não são acumulativas.
   const metragemImovel =
-    project.areaTotalPrevista > 0
-      ? roundTwo(project.areaTotalPrevista)
-      : roundTwo(
-          (project.etapas || [])
-            .filter((e) => e.unidade === 'm²')
-            .reduce((acc, e) => acc + Math.max(0, e.metragemPrevista || 0), 0)
-        );
+    project.areaTotalPrevista > 0 ? roundTwo(project.areaTotalPrevista) : 0;
   const valorTotalPrevistoImovel = summary.custoTotalPrevisto;
   const custosAdicionais = summary.custosAdicionais;
   const prejuizoPerdasTotal = summary.prejuizoPerdasTotal;

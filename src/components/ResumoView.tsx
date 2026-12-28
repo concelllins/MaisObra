@@ -386,15 +386,9 @@ export const ResumoView: React.FC<ResumoViewProps> = ({
     const valorRestanteObra = costSummary.valorRestanteObra;
     const pctFinanceiro = costSummary.pctPago;
 
-    const m2Prev =
-      project.areaTotalPrevista > 0
-        ? project.areaTotalPrevista
-        : project.etapas
-            .filter((e) => e.unidade === 'm²')
-            .reduce((acc, e) => acc + e.metragemPrevista, 0);
-    const m2Exec = project.etapas
-      .filter((e) => e.unidade === 'm²')
-      .reduce((acc, e) => acc + e.metragemExecutada, 0);
+    // Área prevista vem do cadastro do imóvel; medições das etapas não são acumulativas.
+    const areaImovelPrev = Math.max(0, project.areaTotalPrevista || 0);
+    const etapasConcluidas = project.etapas.filter((e) => e.status === 'concluida').length;
 
     const perdasAbertas = project.perdas.filter((p) => p.status !== 'resolvida').length;
     const totalPerdas = project.perdas.reduce((acc, p) => acc + p.custoEstimado, 0);
@@ -416,8 +410,8 @@ export const ResumoView: React.FC<ResumoViewProps> = ({
       totalLancado,
       valorRestanteObra,
       pctFinanceiro,
-      m2Prev,
-      m2Exec,
+      areaImovelPrev,
+      etapasConcluidas,
       perdasAbertas,
       totalPerdas,
       assinaturasPendentes,
@@ -1304,9 +1298,13 @@ export const ResumoView: React.FC<ResumoViewProps> = ({
             </div>
 
             <div className="flex items-center justify-between px-4 py-2.5">
-              <dt className="text-slate-600">Metragem executada (m²)</dt>
+              <dt className="text-slate-600">Área prevista do imóvel (etapas individuais)</dt>
               <dd className="font-mono font-semibold text-slate-900 tabular-nums">
-                {formatNumber(projectSnapshot.m2Exec)} / {formatNumber(projectSnapshot.m2Prev)} m²
+                {projectSnapshot.areaImovelPrev > 0
+                  ? `${formatNumber(projectSnapshot.areaImovelPrev)} m²`
+                  : 'Não informada'}
+                {' · '}
+                {projectSnapshot.etapasConcluidas}/{project.etapas.length} etapas concluídas
               </dd>
             </div>
 

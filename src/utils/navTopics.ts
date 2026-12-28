@@ -214,13 +214,6 @@ export function getTabTopics(params: {
           actionType: 'view',
           actionValue: 'gantt',
         },
-        {
-          id: 'view:tabela',
-          label: 'Tabela Geral',
-          shortLabel: 'Tabela',
-          actionType: 'view',
-          actionValue: 'tabela',
-        },
       ];
 
       const stageItems: TopicItem[] = project.etapas.map((etp) => {

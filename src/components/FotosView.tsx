@@ -21,6 +21,7 @@ import {
 } from '../types';
 import { FIELD_PHOTO_PRESETS } from '../store/useObraStore';
 import { formatDateBR, formatDateTimeBR, formatNumber, todayISO } from '../utils/format';
+import { computePhysicalProgress } from '../utils/viability';
 import { deleteDriveFile, extractDriveFileId, isDrivePhotoRef } from '../lib/googleDrive';
 import { useDrivePhotoUpload } from '../hooks/useDrivePhotoUpload';
 import { DriveImage } from './DriveImage';
@@ -111,14 +112,13 @@ export const FotosView: React.FC<FotosViewProps> = ({
   const getStageName = (id: string) =>
     project.etapas.find((e) => e.id === id)?.nome || 'Geral da Obra';
 
-  const totalExecM2 = project.etapas
-    .filter((e) => e.unidade === 'm²')
-    .reduce((acc, e) => acc + e.metragemExecutada, 0);
+  const avancoFisico = computePhysicalProgress(project.etapas);
+  const etapasConcluidas = project.etapas.filter((e) => e.status === 'concluida').length;
 
   const reportWhatsAppMessage = `*Relatório Fotográfico Automatizado — ${project.nome}*
 Data de emissão: ${formatDateBR(todayISO())}
 Total de registros fotográficos: ${project.fotos.length}
-Metragem executada acumulada: ${formatNumber(totalExecM2)} m²
+Avanço físico geral: ${formatNumber(avancoFisico, 1)}% (${etapasConcluidas}/${project.etapas.length} etapas concluídas)
 Último registro: ${project.fotos[0]?.titulo || 'Sem registros'}
 Acesse o portal para visualizar o relatório completo e assinar digitalmente.`;
 
@@ -131,10 +131,10 @@ Acesse o portal para visualizar o relatório completo e assinar digitalmente.`;
         tipo: 'Relatório Fotográfico',
         criadoEm: todayISO(),
         etapaId: project.fotos[0]?.etapaId || '',
-        resumo: `${project.fotos.length} registros fotográficos compilados automaticamente com avanço de ${formatNumber(totalExecM2)} m².`,
+        resumo: `${project.fotos.length} registros fotográficos compilados automaticamente com avanço físico de ${formatNumber(avancoFisico, 1)}% (${etapasConcluidas}/${project.etapas.length} etapas concluídas).`,
         valorReferencia: 0,
-        metragemReferencia: totalExecM2,
-        unidadeReferencia: 'm²',
+        metragemReferencia: 0,
+        unidadeReferencia: 'vb',
         provedor: 'Assinatura Nativa MaisObra',
         status: 'pendente',
       });
@@ -521,10 +521,10 @@ Acesse o portal para visualizar o relatório completo e assinar digitalmente.`;
                       tipo: 'Relatório Fotográfico',
                       criadoEm: todayISO(),
                       etapaId: '',
-                      resumo: `Relatório compilado com ${project.fotos.length} fotos de acompanhamento.`,
+                      resumo: `Relatório compilado com ${project.fotos.length} fotos de acompanhamento · Avanço físico: ${formatNumber(avancoFisico, 1)}%.`,
                       valorReferencia: 0,
-                      metragemReferencia: totalExecM2,
-                      unidadeReferencia: 'm²',
+                      metragemReferencia: 0,
+                      unidadeReferencia: 'vb',
                       provedor: 'Assinatura Nativa MaisObra',
                       status: 'pendente',
                     });
@@ -566,7 +566,7 @@ Acesse o portal para visualizar o relatório completo e assinar digitalmente.`;
                 <div className="text-xs text-slate-600 font-mono tabular-nums sm:text-right">
                   <p>Emissão: {formatDateBR(todayISO())}</p>
                   <p>Responsável: {project.responsavelTecnico || '—'}</p>
-                  <p>Metragem Exec.: {formatNumber(totalExecM2)} m²</p>
+                  <p>Avanço Físico: {formatNumber(avancoFisico, 1)}%</p>
                 </div>
               </div>
 
