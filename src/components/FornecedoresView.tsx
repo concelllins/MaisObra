@@ -24,6 +24,7 @@ import {
   X,
 } from 'lucide-react';
 import {
+  AdSlotConfig,
   ClassificadoItem,
   ClassificadoRegiao,
   Fornecedor,
@@ -45,6 +46,7 @@ import {
 import { ClassificadosDriveCard } from './ClassificadosDriveCard';
 import { DriveImage } from './DriveImage';
 import { DriveAuthPromptModal, DriveDeleteConfirmModal } from './DrivePhotoDialogs';
+import { PropagandaSlot } from './PropagandaSlot';
 
 export interface FornecedoresViewProps {
   project: ObraProject;
@@ -77,6 +79,10 @@ export interface FornecedoresViewProps {
   onDeleteAnunciante: (id: string) => void;
   onRequestUpgrade?: () => void;
   onOpenWhatsApp: (message?: string, phone?: string, label?: string) => void;
+  fornecedorAd1?: AdSlotConfig;
+  fornecedorAd2?: AdSlotConfig;
+  onSaveFornecedorAd1?: (next: AdSlotConfig) => void;
+  onSaveFornecedorAd2?: (next: AdSlotConfig) => void;
 }
 
 const CATEGORIAS_PRESET = [
@@ -222,6 +228,10 @@ export const FornecedoresView: React.FC<FornecedoresViewProps> = ({
   onDeleteAnunciante,
   onRequestUpgrade,
   onOpenWhatsApp,
+  fornecedorAd1,
+  fornecedorAd2,
+  onSaveFornecedorAd1,
+  onSaveFornecedorAd2,
 }) => {
   // Manual suppliers are strictly private to the gestor who registered them (across all their obras).
   const isGestor = activeRole === 'gestor' && !isAnunciantePortal;
@@ -576,8 +586,41 @@ export const FornecedoresView: React.FC<FornecedoresViewProps> = ({
     onOpenWhatsApp(msg, item.whatsapp || '', item.nome);
   };
 
+  const showFornecedorBanners =
+    !isAnunciantePortal &&
+    (activeRole === 'gestor' ||
+      fornecedorAd1?.ativo !== false ||
+      fornecedorAd2?.ativo !== false);
+
   return (
     <div className="space-y-5">
+      {/* Two Advertising Banners before "Fornecedores & Anunciantes" */}
+      {showFornecedorBanners && (
+        <section
+          aria-label="Banners de anúncio da aba Fornecedores"
+          className="maisobra-rail border-b-accent no-print overflow-hidden rounded-2xl border border-slate-800 p-3 sm:p-4 shadow-sm"
+        >
+          <div className="grid grid-cols-1 gap-3 lg:grid-cols-2">
+            <PropagandaSlot
+              variant="horizontal"
+              project={project}
+              slotLabel="Banner 3"
+              ad={fornecedorAd1}
+              canEdit={activeRole === 'gestor'}
+              onSave={onSaveFornecedorAd1}
+            />
+            <PropagandaSlot
+              variant="horizontal"
+              project={project}
+              slotLabel="Banner 4"
+              ad={fornecedorAd2}
+              canEdit={activeRole === 'gestor'}
+              onSave={onSaveFornecedorAd2}
+            />
+          </div>
+        </section>
+      )}
+
       {/* Header */}
       <div className="rounded-2xl border border-slate-200 bg-white p-5 sm:p-6 shadow-xs">
         <div className="flex flex-col lg:flex-row lg:items-center lg:justify-between gap-4">

@@ -636,7 +636,7 @@ export const DEFAULT_APP_SETTINGS: AppSettings = {
   propagandaHorizontal3: {
     ativo: true,
     badgeLabel: 'Publicidade',
-    titulo: 'Banner 3 — Espaço Horizontal',
+    titulo: 'Banner Rodapé 1 — Espaço Horizontal',
     descricao:
       'Espaço de publicidade exibido no rodapé dos portais Cliente, Construtor e Visitante (recomendado: 728×90 px).',
     ctaLabel: 'Saiba mais',
@@ -646,9 +646,9 @@ export const DEFAULT_APP_SETTINGS: AppSettings = {
   propagandaHorizontal4: {
     ativo: true,
     badgeLabel: 'Publicidade',
-    titulo: 'Banner 4 — Espaço Horizontal',
+    titulo: 'Banner Rodapé 2 — Espaço Horizontal',
     descricao:
-      'Quarto espaço promocional exibido nos portais Cliente, Construtor e Visitante (recomendado: 728×90 px).',
+      'Segundo espaço promocional exibido no rodapé dos portais Cliente, Construtor e Visitante (recomendado: 728×90 px).',
     ctaLabel: 'Saiba mais',
     linkUrl: '',
     imageDataUrl: '',
@@ -667,6 +667,44 @@ export const DEFAULT_APP_SETTINGS: AppSettings = {
     badgeLabel: 'Publicidade',
     titulo: 'Espaço Vertical 2',
     descricao: 'Segundo anúncio lateral para parceiros e fornecedores (recomendado: 240×320 px).',
+    ctaLabel: 'Ver detalhes',
+    linkUrl: '',
+    imageDataUrl: '',
+  },
+  propagandaFornecedores1: {
+    ativo: true,
+    badgeLabel: 'Publicidade',
+    titulo: 'Banner 3 — Espaço Horizontal (Fornecedores)',
+    descricao:
+      'Espaço promocional exclusivo da aba Fornecedores & Anunciantes (recomendado: 728×90 px).',
+    ctaLabel: 'Saiba mais',
+    linkUrl: '',
+    imageDataUrl: '',
+  },
+  propagandaFornecedores2: {
+    ativo: true,
+    badgeLabel: 'Publicidade',
+    titulo: 'Banner 4 — Espaço Horizontal (Fornecedores)',
+    descricao:
+      'Segundo espaço promocional exclusivo da aba Fornecedores & Anunciantes (recomendado: 728×90 px).',
+    ctaLabel: 'Saiba mais',
+    linkUrl: '',
+    imageDataUrl: '',
+  },
+  propagandaVertical3: {
+    ativo: true,
+    badgeLabel: 'Publicidade',
+    titulo: 'Banner Vertical 3 (Fornecedores)',
+    descricao: 'Anúncio lateral exclusivo da aba Fornecedores (recomendado: 240×320 px).',
+    ctaLabel: 'Ver detalhes',
+    linkUrl: '',
+    imageDataUrl: '',
+  },
+  propagandaVertical4: {
+    ativo: true,
+    badgeLabel: 'Publicidade',
+    titulo: 'Banner Vertical 4 (Fornecedores)',
+    descricao: 'Segundo anúncio lateral exclusivo da aba Fornecedores (recomendado: 240×320 px).',
     ctaLabel: 'Ver detalhes',
     linkUrl: '',
     imageDataUrl: '',
@@ -1194,6 +1232,30 @@ function sanitizeStateForLocalStorage(
             ? {
                 ...state.appSettings.propagandaVertical2,
                 imageDataUrl: sanitizeImageField(state.appSettings.propagandaVertical2.imageDataUrl, stripHeavyMedia),
+              }
+            : undefined,
+          propagandaFornecedores1: state.appSettings.propagandaFornecedores1
+            ? {
+                ...state.appSettings.propagandaFornecedores1,
+                imageDataUrl: sanitizeImageField(state.appSettings.propagandaFornecedores1.imageDataUrl, stripHeavyMedia),
+              }
+            : undefined,
+          propagandaFornecedores2: state.appSettings.propagandaFornecedores2
+            ? {
+                ...state.appSettings.propagandaFornecedores2,
+                imageDataUrl: sanitizeImageField(state.appSettings.propagandaFornecedores2.imageDataUrl, stripHeavyMedia),
+              }
+            : undefined,
+          propagandaVertical3: state.appSettings.propagandaVertical3
+            ? {
+                ...state.appSettings.propagandaVertical3,
+                imageDataUrl: sanitizeImageField(state.appSettings.propagandaVertical3.imageDataUrl, stripHeavyMedia),
+              }
+            : undefined,
+          propagandaVertical4: state.appSettings.propagandaVertical4
+            ? {
+                ...state.appSettings.propagandaVertical4,
+                imageDataUrl: sanitizeImageField(state.appSettings.propagandaVertical4.imageDataUrl, stripHeavyMedia),
               }
             : undefined,
         }
@@ -4556,6 +4618,38 @@ export function useObraStore() {
               propagandaVertical2: {
                 ...patch.propagandaVertical2,
                 imageDataUrl: rejectEmbeddedPhotoDataUri(patch.propagandaVertical2.imageDataUrl),
+              },
+            }
+          : {}),
+        ...(patch.propagandaFornecedores1
+          ? {
+              propagandaFornecedores1: {
+                ...patch.propagandaFornecedores1,
+                imageDataUrl: rejectEmbeddedPhotoDataUri(patch.propagandaFornecedores1.imageDataUrl),
+              },
+            }
+          : {}),
+        ...(patch.propagandaFornecedores2
+          ? {
+              propagandaFornecedores2: {
+                ...patch.propagandaFornecedores2,
+                imageDataUrl: rejectEmbeddedPhotoDataUri(patch.propagandaFornecedores2.imageDataUrl),
+              },
+            }
+          : {}),
+        ...(patch.propagandaVertical3
+          ? {
+              propagandaVertical3: {
+                ...patch.propagandaVertical3,
+                imageDataUrl: rejectEmbeddedPhotoDataUri(patch.propagandaVertical3.imageDataUrl),
+              },
+            }
+          : {}),
+        ...(patch.propagandaVertical4
+          ? {
+              propagandaVertical4: {
+                ...patch.propagandaVertical4,
+                imageDataUrl: rejectEmbeddedPhotoDataUri(patch.propagandaVertical4.imageDataUrl),
               },
             }
           : {}),

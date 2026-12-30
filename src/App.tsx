@@ -667,6 +667,14 @@ export function App() {
             onDeleteAnunciante={store.deleteFornecedorAnunciante}
             onRequestUpgrade={() => store.openFeatureUpgradeModal('classificados')}
             onOpenWhatsApp={(msg, phone, label) => openWhatsApp(msg, phone, label)}
+            fornecedorAd1={store.appSettings.propagandaFornecedores1}
+            fornecedorAd2={store.appSettings.propagandaFornecedores2}
+            onSaveFornecedorAd1={(propagandaFornecedores1) =>
+              store.updateAppSettings({ propagandaFornecedores1 })
+            }
+            onSaveFornecedorAd2={(propagandaFornecedores2) =>
+              store.updateAppSettings({ propagandaFornecedores2 })
+            }
           />
         );
       case 'orcamentos':
@@ -971,22 +979,45 @@ export function App() {
             </nav>
 
             <div className="border-t border-slate-800 p-3 shrink-0 space-y-2.5 max-h-[46%] overflow-y-auto">
-              <PropagandaSlot
-                variant="vertical"
-                project={store.activeProject}
-                slotLabel="Banner Vertical 1"
-                ad={store.appSettings.propagandaVertical}
-                canEdit={store.activeRole === 'gestor'}
-                onSave={(propagandaVertical) => store.updateAppSettings({ propagandaVertical })}
-              />
-              <PropagandaSlot
-                variant="vertical"
-                project={store.activeProject}
-                slotLabel="Banner Vertical 2"
-                ad={store.appSettings.propagandaVertical2}
-                canEdit={store.activeRole === 'gestor'}
-                onSave={(propagandaVertical2) => store.updateAppSettings({ propagandaVertical2 })}
-              />
+              {currentTabItem.id === 'fornecedores' ? (
+                <>
+                  <PropagandaSlot
+                    variant="vertical"
+                    project={store.activeProject}
+                    slotLabel="Banner Vertical 3"
+                    ad={store.appSettings.propagandaVertical3}
+                    canEdit={store.activeRole === 'gestor'}
+                    onSave={(propagandaVertical3) => store.updateAppSettings({ propagandaVertical3 })}
+                  />
+                  <PropagandaSlot
+                    variant="vertical"
+                    project={store.activeProject}
+                    slotLabel="Banner Vertical 4"
+                    ad={store.appSettings.propagandaVertical4}
+                    canEdit={store.activeRole === 'gestor'}
+                    onSave={(propagandaVertical4) => store.updateAppSettings({ propagandaVertical4 })}
+                  />
+                </>
+              ) : (
+                <>
+                  <PropagandaSlot
+                    variant="vertical"
+                    project={store.activeProject}
+                    slotLabel="Banner Vertical 1"
+                    ad={store.appSettings.propagandaVertical}
+                    canEdit={store.activeRole === 'gestor'}
+                    onSave={(propagandaVertical) => store.updateAppSettings({ propagandaVertical })}
+                  />
+                  <PropagandaSlot
+                    variant="vertical"
+                    project={store.activeProject}
+                    slotLabel="Banner Vertical 2"
+                    ad={store.appSettings.propagandaVertical2}
+                    canEdit={store.activeRole === 'gestor'}
+                    onSave={(propagandaVertical2) => store.updateAppSettings({ propagandaVertical2 })}
+                  />
+                </>
+              )}
             </div>
           </div>
         </div>
@@ -1301,22 +1332,45 @@ export function App() {
 
       {/* Campos Verticais de Propaganda nas abas laterais secundárias */}
       <div className="border-t border-slate-800 p-3 shrink-0 space-y-2.5 max-h-[46%] overflow-y-auto">
-        <PropagandaSlot
-          variant="vertical"
-          project={store.activeProject}
-          slotLabel="Banner Vertical 1"
-          ad={store.appSettings.propagandaVertical}
-          canEdit={store.activeRole === 'gestor'}
-          onSave={(propagandaVertical) => store.updateAppSettings({ propagandaVertical })}
-        />
-        <PropagandaSlot
-          variant="vertical"
-          project={store.activeProject}
-          slotLabel="Banner Vertical 2"
-          ad={store.appSettings.propagandaVertical2}
-          canEdit={store.activeRole === 'gestor'}
-          onSave={(propagandaVertical2) => store.updateAppSettings({ propagandaVertical2 })}
-        />
+        {currentTabItem.id === 'fornecedores' ? (
+          <>
+            <PropagandaSlot
+              variant="vertical"
+              project={store.activeProject}
+              slotLabel="Banner Vertical 3"
+              ad={store.appSettings.propagandaVertical3}
+              canEdit={store.activeRole === 'gestor'}
+              onSave={(propagandaVertical3) => store.updateAppSettings({ propagandaVertical3 })}
+            />
+            <PropagandaSlot
+              variant="vertical"
+              project={store.activeProject}
+              slotLabel="Banner Vertical 4"
+              ad={store.appSettings.propagandaVertical4}
+              canEdit={store.activeRole === 'gestor'}
+              onSave={(propagandaVertical4) => store.updateAppSettings({ propagandaVertical4 })}
+            />
+          </>
+        ) : (
+          <>
+            <PropagandaSlot
+              variant="vertical"
+              project={store.activeProject}
+              slotLabel="Banner Vertical 1"
+              ad={store.appSettings.propagandaVertical}
+              canEdit={store.activeRole === 'gestor'}
+              onSave={(propagandaVertical) => store.updateAppSettings({ propagandaVertical })}
+            />
+            <PropagandaSlot
+              variant="vertical"
+              project={store.activeProject}
+              slotLabel="Banner Vertical 2"
+              ad={store.appSettings.propagandaVertical2}
+              canEdit={store.activeRole === 'gestor'}
+              onSave={(propagandaVertical2) => store.updateAppSettings({ propagandaVertical2 })}
+            />
+          </>
+        )}
       </div>
     </div>
   );
@@ -1973,9 +2027,10 @@ export function App() {
                   : 'w-full min-w-0 space-y-4'
               }
             >
-              {/* Top Advertising Banners on non-dashboard tabs for Cliente, Construtor and Visitante */}
+              {/* Top Advertising Banners on non-dashboard/non-fornecedores tabs for Cliente, Construtor and Visitante */}
               {store.activeRole !== 'gestor' &&
                 currentTabItem.id !== 'dashboard' &&
+                currentTabItem.id !== 'fornecedores' &&
                 (store.appSettings.propagandaHorizontal?.ativo !== false ||
                   store.appSettings.propagandaHorizontal2?.ativo !== false) && (
                   <section
@@ -2003,11 +2058,12 @@ export function App() {
 
               {renderContent()}
 
-              {/* Bottom Advertising Banners (all tabs for Cliente/Construtor/Visitante; Painel Geral for Gestor to edit) */}
-              {(store.activeRole !== 'gestor'
-                ? store.appSettings.propagandaHorizontal3?.ativo !== false ||
-                  store.appSettings.propagandaHorizontal4?.ativo !== false
-                : currentTabItem.id === 'dashboard') && (
+              {/* Bottom Advertising Banners (all non-fornecedores tabs for Cliente/Construtor/Visitante; Painel Geral for Gestor to edit) */}
+              {currentTabItem.id !== 'fornecedores' &&
+                (store.activeRole !== 'gestor'
+                  ? store.appSettings.propagandaHorizontal3?.ativo !== false ||
+                    store.appSettings.propagandaHorizontal4?.ativo !== false
+                  : currentTabItem.id === 'dashboard') && (
                 <section
                   aria-label="Banners de publicidade no rodapé do portal"
                   className="maisobra-rail border-b-accent no-print overflow-hidden rounded-2xl border border-slate-800 p-3 sm:p-4 shadow-sm"
@@ -2016,7 +2072,7 @@ export function App() {
                     <PropagandaSlot
                       variant="horizontal"
                       project={store.activeProject}
-                      slotLabel="Banner 3"
+                      slotLabel="Banner Rodapé 1"
                       ad={store.appSettings.propagandaHorizontal3}
                       canEdit={store.activeRole === 'gestor'}
                       onSave={(propagandaHorizontal3) =>
@@ -2026,7 +2082,7 @@ export function App() {
                     <PropagandaSlot
                       variant="horizontal"
                       project={store.activeProject}
-                      slotLabel="Banner 4"
+                      slotLabel="Banner Rodapé 2"
                       ad={store.appSettings.propagandaHorizontal4}
                       canEdit={store.activeRole === 'gestor'}
                       onSave={(propagandaHorizontal4) =>

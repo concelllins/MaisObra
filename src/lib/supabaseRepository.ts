@@ -212,6 +212,30 @@ function stripEmbeddedPhotosFromWorkspacePayload<
                   imageDataUrl: rejectEmbeddedPhotoDataUri(payload.appSettings.propagandaVertical2.imageDataUrl),
                 }
               : undefined,
+            propagandaFornecedores1: payload.appSettings.propagandaFornecedores1
+              ? {
+                  ...payload.appSettings.propagandaFornecedores1,
+                  imageDataUrl: rejectEmbeddedPhotoDataUri(payload.appSettings.propagandaFornecedores1.imageDataUrl),
+                }
+              : undefined,
+            propagandaFornecedores2: payload.appSettings.propagandaFornecedores2
+              ? {
+                  ...payload.appSettings.propagandaFornecedores2,
+                  imageDataUrl: rejectEmbeddedPhotoDataUri(payload.appSettings.propagandaFornecedores2.imageDataUrl),
+                }
+              : undefined,
+            propagandaVertical3: payload.appSettings.propagandaVertical3
+              ? {
+                  ...payload.appSettings.propagandaVertical3,
+                  imageDataUrl: rejectEmbeddedPhotoDataUri(payload.appSettings.propagandaVertical3.imageDataUrl),
+                }
+              : undefined,
+            propagandaVertical4: payload.appSettings.propagandaVertical4
+              ? {
+                  ...payload.appSettings.propagandaVertical4,
+                  imageDataUrl: rejectEmbeddedPhotoDataUri(payload.appSettings.propagandaVertical4.imageDataUrl),
+                }
+              : undefined,
           },
         }
       : {}),

@@ -282,6 +282,10 @@ export interface AppSettings {
   propagandaHorizontal4?: AdSlotConfig;
   propagandaVertical?: AdSlotConfig;
   propagandaVertical2?: AdSlotConfig;
+  propagandaFornecedores1?: AdSlotConfig;
+  propagandaFornecedores2?: AdSlotConfig;
+  propagandaVertical3?: AdSlotConfig;
+  propagandaVertical4?: AdSlotConfig;
 }
 
 export type UnitMeasure = 'm²' | 'm³' | 'm' | 'un' | 'vb' | 'kg' | 'sc' | 'L';
