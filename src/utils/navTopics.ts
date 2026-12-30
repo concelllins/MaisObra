@@ -1,4 +1,4 @@
-import { ClassificadoItem, ObraProject, TabId, UserRole } from '../types';
+import { ClassificadoItem, Fornecedor, ObraProject, TabId, UserRole } from '../types';
 import { formatNumber } from './format';
 import {
   computePhysicalProgress,
@@ -38,6 +38,8 @@ export function getTabTopics(params: {
   canManageSuppliers: boolean;
   canManagePermissions?: boolean;
   classificados?: ClassificadoItem[];
+  fornecedores?: Fornecedor[];
+  fornecedorAnunciantes?: Fornecedor[];
 }): TopicGroup[] {
   const {
     tab,
@@ -47,6 +49,8 @@ export function getTabTopics(params: {
     canManageSuppliers,
     canManagePermissions = activeRole === 'gestor',
     classificados = [],
+    fornecedores = [],
+    fornecedorAnunciantes = [],
   } = params;
 
   switch (tab) {
@@ -454,15 +458,6 @@ export function getTabTopics(params: {
           actionValue: 'compras',
         },
       ];
-      if (canManageSuppliers) {
-        items.push({
-          id: 'sub:fornecedores',
-          label: 'Fornecedores',
-          shortLabel: 'Fornecedores',
-          actionType: 'subtab',
-          actionValue: 'fornecedores',
-        });
-      }
       if (activeRole === 'gestor' || activeRole === 'construtor') {
         items.push({
           id: 'sub:visitantes',
@@ -475,6 +470,44 @@ export function getTabTopics(params: {
         });
       }
       return [{ heading: 'Suprimentos', items }];
+    }
+
+    case 'fornecedores': {
+      const ativosGlobais = fornecedorAnunciantes.filter(
+        (f) => f.statusAnuncio !== 'pausado'
+      ).length;
+      const items: TopicItem[] = [
+        {
+          id: 'view:todos',
+          label: activeRole === 'gestor' ? 'Todos os Fornecedores' : 'Anunciantes Pagantes',
+          shortLabel: activeRole === 'gestor' ? 'Todos' : 'Anunciantes',
+          meta: `${activeRole === 'gestor' ? fornecedorAnunciantes.length + fornecedores.length : ativosGlobais}`,
+          metaTone: 'slate',
+          actionType: 'view',
+          actionValue: activeRole === 'gestor' ? 'todos' : 'anunciantes',
+        },
+        {
+          id: 'view:anunciantes',
+          label: 'Anunciantes Pagantes (Global)',
+          shortLabel: 'Anunciantes',
+          meta: `${ativosGlobais}`,
+          metaTone: 'blue',
+          actionType: 'view',
+          actionValue: 'anunciantes',
+        },
+      ];
+      if (activeRole === 'gestor') {
+        items.push({
+          id: 'view:meus',
+          label: 'Meus Cadastros (Privado)',
+          shortLabel: 'Meus',
+          meta: `${fornecedores.length}`,
+          metaTone: 'emerald',
+          actionType: 'view',
+          actionValue: 'meus',
+        });
+      }
+      return [{ heading: 'Diretório de Fornecedores', items }];
     }
 
     case 'orcamentos': {

@@ -20,6 +20,7 @@ import {
   MessageCircle,
   Navigation,
   Phone,
+  PlayCircle,
   Plus,
   Search,
   Settings,
@@ -27,6 +28,7 @@ import {
   Sparkles,
   Trash2,
   UserCheck,
+  Video,
   X,
 } from 'lucide-react';
 import {
@@ -46,10 +48,12 @@ import { formatCurrency, formatDateBR, formatNumber } from '../utils/format';
 import { NavSignal } from '../utils/navTopics';
 import { useDrivePhotoUpload } from '../hooks/useDrivePhotoUpload';
 import {
+  buildDriveFileViewUrl,
   deleteDriveFile,
   extractDriveFileId,
   getDriveAccessToken,
   isDrivePhotoRef,
+  sanitizeDriveExternalUrl,
 } from '../lib/googleDrive';
 import { ClassificadosDriveCard } from './ClassificadosDriveCard';
 import { DriveImage } from './DriveImage';
@@ -80,6 +84,7 @@ interface ClassificadosViewProps {
   onOpenWhatsApp: (message?: string, phone?: string, label?: string) => void;
   visitorPortalLocked?: boolean;
   onRequestVisitorUpgrade?: () => void;
+  initialSearchTerm?: string;
 }
 
 const REGIOES: ClassificadoRegiao[] = ['Norte', 'Nordeste', 'Centro-Oeste', 'Sudeste', 'Sul'];
@@ -221,11 +226,110 @@ interface ClassificadoFormState {
   propostaPermuta: string;
   aceitaFinanciamento: boolean;
   fotosUrls: string[];
+  videosUrls: string[];
   anuncianteNome: string;
   anuncianteEmpresa: string;
   anuncianteTelefone: string;
   anuncianteEmail: string;
   status: ClassificadoStatus;
+}
+
+type ParsedVideoSource =
+  | { kind: 'drive'; viewUrl: string; label: string }
+  | { kind: 'embed'; embedUrl: string; viewUrl: string; label: string }
+  | { kind: 'direct'; srcUrl: string; label: string }
+  | { kind: 'link'; viewUrl: string; label: string };
+
+function parseVideoSource(raw: string): ParsedVideoSource | null {
+  const trimmed = raw.trim();
+  if (!trimmed) return null;
+
+  if (isDrivePhotoRef(trimmed)) {
+    const fid = extractDriveFileId(trimmed);
+    if (!fid) return null;
+    return {
+      kind: 'drive',
+      viewUrl: buildDriveFileViewUrl(fid),
+      label: 'Vídeo no Google Drive',
+    };
+  }
+
+  const safeUrl = sanitizeDriveExternalUrl(trimmed);
+  if (!safeUrl) return null;
+
+  try {
+    const parsed = new URL(safeUrl);
+    const host = parsed.hostname.toLowerCase();
+
+    // Google Drive file URL
+    if (host.includes('drive.google.com')) {
+      const m = parsed.pathname.match(/\/file\/d\/([a-zA-Z0-9_-]+)/);
+      const fid = m?.[1] || parsed.searchParams.get('id');
+      return {
+        kind: 'drive',
+        viewUrl: fid ? buildDriveFileViewUrl(fid) : safeUrl,
+        label: 'Vídeo no Google Drive',
+      };
+    }
+
+    // YouTube
+    if (host === 'youtu.be') {
+      const id = parsed.pathname.replace(/^\/+/, '').split('/')[0];
+      if (id && /^[a-zA-Z0-9_-]{6,20}$/.test(id)) {
+        return {
+          kind: 'embed',
+          embedUrl: `https://www.youtube-nocookie.com/embed/${id}`,
+          viewUrl: safeUrl,
+          label: 'YouTube',
+        };
+      }
+    }
+    if (host.includes('youtube.com')) {
+      let id = parsed.searchParams.get('v') || '';
+      if (!id) {
+        const m = parsed.pathname.match(/^\/(embed|shorts|live)\/([a-zA-Z0-9_-]{6,20})/);
+        if (m) id = m[2];
+      }
+      if (id && /^[a-zA-Z0-9_-]{6,20}$/.test(id)) {
+        return {
+          kind: 'embed',
+          embedUrl: `https://www.youtube-nocookie.com/embed/${id}`,
+          viewUrl: safeUrl,
+          label: 'YouTube',
+        };
+      }
+    }
+
+    // Vimeo
+    if (host.includes('vimeo.com')) {
+      const m = parsed.pathname.match(/\/(\d{6,14})/);
+      if (m) {
+        return {
+          kind: 'embed',
+          embedUrl: `https://player.vimeo.com/video/${m[1]}`,
+          viewUrl: safeUrl,
+          label: 'Vimeo',
+        };
+      }
+    }
+
+    // Direct video files
+    if (/\.(mp4|webm|ogg|mov)(\?.*)?$/i.test(parsed.pathname)) {
+      return {
+        kind: 'direct',
+        srcUrl: safeUrl,
+        label: 'Vídeo',
+      };
+    }
+
+    return {
+      kind: 'link',
+      viewUrl: safeUrl,
+      label: 'Link de vídeo',
+    };
+  } catch {
+    return null;
+  }
 }
 
 function BlueprintPlaceholder({ categoria }: { categoria: ClassificadoCategoria }) {
@@ -289,6 +393,7 @@ export const ClassificadosView: React.FC<ClassificadosViewProps> = ({
   onOpenWhatsApp,
   visitorPortalLocked = false,
   onRequestVisitorUpgrade,
+  initialSearchTerm,
 }) => {
   const isGestor = !isAnunciantePortal && activeRole === 'gestor';
   const isVisitante = !isAnunciantePortal && activeRole === 'visitante';
@@ -297,7 +402,9 @@ export const ClassificadosView: React.FC<ClassificadosViewProps> = ({
   const [statusFilter, setStatusFilter] = useState<'todos' | ClassificadoStatus>('todos');
   const [regiaoFilter, setRegiaoFilter] = useState<'todas' | ClassificadoRegiao>('todas');
   const [cidadeFilter, setCidadeFilter] = useState('todas');
-  const [searchTerm, setSearchTerm] = useState('');
+  const [searchTerm, setSearchTerm] = useState(initialSearchTerm || '');
+  const [videoUrlInput, setVideoUrlInput] = useState('');
+  const [videoError, setVideoError] = useState<string | null>(null);
   const [sortBy, setSortBy] = useState<
     'recentes' | 'proximos' | 'menor_preco' | 'maior_preco' | 'maior_area'
   >('recentes');
@@ -318,6 +425,7 @@ export const ClassificadosView: React.FC<ClassificadosViewProps> = ({
   const [brokenImages, setBrokenImages] = useState<Record<string, boolean>>({});
   const [deleteTarget, setDeleteTarget] = useState<
     | { kind: 'draftPhoto'; index: number; url: string }
+    | { kind: 'draftVideo'; index: number; url: string }
     | { kind: 'listing'; item: ClassificadoItem }
     | null
   >(null);
@@ -373,6 +481,7 @@ export const ClassificadosView: React.FC<ClassificadosViewProps> = ({
     propostaPermuta: '',
     aceitaFinanciamento: false,
     fotosUrls: [],
+    videosUrls: [],
     anuncianteNome: defaultAdvertiserName,
     anuncianteEmpresa: defaultAdvertiserEmpresa,
     anuncianteTelefone: defaultAdvertiserPhone,
@@ -381,6 +490,12 @@ export const ClassificadosView: React.FC<ClassificadosViewProps> = ({
   });
 
   const [form, setForm] = useState<ClassificadoFormState>(() => createEmptyForm('terreno'));
+
+  useEffect(() => {
+    if (initialSearchTerm !== undefined && initialSearchTerm !== '') {
+      setSearchTerm(initialSearchTerm);
+    }
+  }, [initialSearchTerm]);
 
   useEffect(() => {
     if (!navSignal) return;
@@ -479,8 +594,15 @@ export const ClassificadosView: React.FC<ClassificadosViewProps> = ({
         message?: string;
       };
       if (data?.checkoutUrl) {
-        window.location.href = data.checkoutUrl;
-        return;
+        try {
+          const parsedUrl = new URL(data.checkoutUrl);
+          if (parsedUrl.protocol === 'https:' || parsedUrl.protocol === 'http:') {
+            window.location.href = parsedUrl.toString();
+            return;
+          }
+        } catch {
+          // Invalid checkout URL; fall through to safe notice
+        }
       }
       // Gateway keys pending: activate cleanly for testing/local usage
       onActivateVisitantePremium?.('manual');
@@ -624,6 +746,8 @@ export const ClassificadosView: React.FC<ClassificadosViewProps> = ({
       (categoriaFilter !== 'todos' ? categoriaFilter : 'terreno');
     setEditingItem(null);
     setForm(createEmptyForm(fallbackCat));
+    setVideoUrlInput('');
+    setVideoError(null);
     setFormOpen(true);
   };
 
@@ -656,12 +780,15 @@ export const ClassificadosView: React.FC<ClassificadosViewProps> = ({
       propostaPermuta: item.propostaPermuta || '',
       aceitaFinanciamento: Boolean(item.aceitaFinanciamento),
       fotosUrls: item.fotosUrls || [],
+      videosUrls: item.videosUrls || [],
       anuncianteNome: item.anuncianteNome,
       anuncianteEmpresa: item.anuncianteEmpresa || '',
       anuncianteTelefone: item.anuncianteTelefone,
       anuncianteEmail: item.anuncianteEmail || '',
       status: item.status,
     });
+    setVideoUrlInput('');
+    setVideoError(null);
     setFormOpen(true);
   };
 
@@ -681,6 +808,43 @@ export const ClassificadosView: React.FC<ClassificadosViewProps> = ({
     });
   };
 
+  const handleVideoUpload = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    const files = Array.from(e.target.files ?? []);
+    e.target.value = '';
+    if (files.length === 0) return;
+    setVideoError(null);
+    const remainingSlots = Math.max(0, 4 - form.videosUrls.length);
+    if (remainingSlots === 0) return;
+
+    const selected = files.slice(0, remainingSlots);
+    await driveUpload.uploadFiles(selected, (results) => {
+      setForm((prev) => ({
+        ...prev,
+        videosUrls: [...prev.videosUrls, ...results.map((r) => r.refUrl)].slice(0, 4),
+      }));
+    });
+  };
+
+  const handleAddVideoLink = () => {
+    const raw = videoUrlInput.trim();
+    if (!raw) return;
+    if (form.videosUrls.length >= 4) {
+      setVideoError('Limite máximo de 4 vídeos por anúncio.');
+      return;
+    }
+    const parsed = parseVideoSource(raw);
+    if (!parsed) {
+      setVideoError('Informe um link válido (YouTube, Vimeo, Google Drive ou URL direta de vídeo https://).');
+      return;
+    }
+    setVideoError(null);
+    setForm((prev) => ({
+      ...prev,
+      videosUrls: prev.videosUrls.includes(raw) ? prev.videosUrls : [...prev.videosUrls, raw].slice(0, 4),
+    }));
+    setVideoUrlInput('');
+  };
+
   const handleRequestRemoveFormPhoto = (idx: number, url: string) => {
     if (isDrivePhotoRef(url)) {
       setDeleteTarget({ kind: 'draftPhoto', index: idx, url });
@@ -692,9 +856,22 @@ export const ClassificadosView: React.FC<ClassificadosViewProps> = ({
     }));
   };
 
+  const handleRequestRemoveFormVideo = (idx: number, url: string) => {
+    if (isDrivePhotoRef(url)) {
+      setDeleteTarget({ kind: 'draftVideo', index: idx, url });
+      return;
+    }
+    setForm((f) => ({
+      ...f,
+      videosUrls: f.videosUrls.filter((_, i) => i !== idx),
+    }));
+  };
+
   const handleRequestDeleteListing = (item: ClassificadoItem) => {
-    const hasDrivePhotos = Boolean(item.fotosUrls?.some((u) => isDrivePhotoRef(u)));
-    if (hasDrivePhotos) {
+    const hasDriveMedia =
+      Boolean(item.fotosUrls?.some((u) => isDrivePhotoRef(u))) ||
+      Boolean(item.videosUrls?.some((u) => isDrivePhotoRef(u)));
+    if (hasDriveMedia) {
       setDeleteTarget({ kind: 'listing', item });
       return;
     }
@@ -706,9 +883,9 @@ export const ClassificadosView: React.FC<ClassificadosViewProps> = ({
     setDeleteBusy(true);
     try {
       const refs =
-        deleteTarget.kind === 'draftPhoto'
+        deleteTarget.kind === 'draftPhoto' || deleteTarget.kind === 'draftVideo'
           ? [deleteTarget.url]
-          : deleteTarget.item.fotosUrls || [];
+          : [...(deleteTarget.item.fotosUrls || []), ...(deleteTarget.item.videosUrls || [])];
       if (getDriveAccessToken()) {
         for (const ref of refs) {
           const fid = extractDriveFileId(ref);
@@ -725,6 +902,11 @@ export const ClassificadosView: React.FC<ClassificadosViewProps> = ({
         setForm((f) => ({
           ...f,
           fotosUrls: f.fotosUrls.filter((_, i) => i !== deleteTarget.index),
+        }));
+      } else if (deleteTarget.kind === 'draftVideo') {
+        setForm((f) => ({
+          ...f,
+          videosUrls: f.videosUrls.filter((_, i) => i !== deleteTarget.index),
         }));
       } else {
         onDeleteClassificado(deleteTarget.item.id);
@@ -785,6 +967,7 @@ export const ClassificadosView: React.FC<ClassificadosViewProps> = ({
         !isServico && form.aceitaPermuta ? form.propostaPermuta.trim() || undefined : undefined,
       aceitaFinanciamento: isNonProperty ? false : form.aceitaFinanciamento,
       fotosUrls: form.fotosUrls,
+      videosUrls: form.videosUrls,
       anuncianteNome: form.anuncianteNome.trim() || 'Anunciante',
       anuncianteEmpresa: form.anuncianteEmpresa.trim() || undefined,
       anuncianteTelefone: form.anuncianteTelefone.trim(),
@@ -1469,10 +1652,20 @@ export const ClassificadosView: React.FC<ClassificadosViewProps> = ({
                     </span>
                   )}
 
-                  {item.fotosUrls.length > 1 && (
-                    <span className="absolute bottom-2.5 right-2.5 rounded-md bg-slate-950/75 px-2 py-0.5 font-mono text-[11px] font-semibold text-white">
-                      1/{item.fotosUrls.length} fotos
-                    </span>
+                  {(item.fotosUrls.length > 1 || (item.videosUrls?.length || 0) > 0) && (
+                    <div className="absolute bottom-2.5 right-2.5 flex items-center gap-1.5">
+                      {(item.videosUrls?.length || 0) > 0 && (
+                        <span className="inline-flex items-center gap-1 rounded-md bg-violet-900/85 px-2 py-0.5 font-mono text-[11px] font-semibold text-white">
+                          <Video className="h-3 w-3" />
+                          {item.videosUrls?.length} vídeo{(item.videosUrls?.length || 0) > 1 ? 's' : ''}
+                        </span>
+                      )}
+                      {item.fotosUrls.length > 1 && (
+                        <span className="rounded-md bg-slate-950/75 px-2 py-0.5 font-mono text-[11px] font-semibold text-white">
+                          1/{item.fotosUrls.length} fotos
+                        </span>
+                      )}
+                    </div>
                   )}
                 </button>
 
@@ -1758,6 +1951,73 @@ export const ClassificadosView: React.FC<ClassificadosViewProps> = ({
                   </div>
                 )}
               </div>
+
+              {/* Videos Gallery (Independent Classificados Media) */}
+              {detailItem.videosUrls && detailItem.videosUrls.length > 0 && (
+                <div className="space-y-2.5">
+                  <div className="flex items-center gap-1.5 text-xs font-bold uppercase tracking-wide text-slate-700">
+                    <Video className="h-3.5 w-3.5 text-violet-700" />
+                    Vídeos ({detailItem.videosUrls.length})
+                  </div>
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                    {detailItem.videosUrls.map((vUrl, idx) => {
+                      const parsed = parseVideoSource(vUrl);
+                      if (!parsed) return null;
+                      if (parsed.kind === 'embed') {
+                        return (
+                          <div
+                            key={`${detailItem.id}-vid-${idx}`}
+                            className="overflow-hidden rounded-xl border border-slate-200 bg-slate-950"
+                          >
+                            <div className="aspect-video w-full">
+                              <iframe
+                                src={parsed.embedUrl}
+                                title={`Vídeo ${idx + 1} - ${detailItem.titulo}`}
+                                className="h-full w-full"
+                                allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture"
+                                allowFullScreen
+                              />
+                            </div>
+                          </div>
+                        );
+                      }
+                      if (parsed.kind === 'direct') {
+                        return (
+                          <div
+                            key={`${detailItem.id}-vid-${idx}`}
+                            className="overflow-hidden rounded-xl border border-slate-200 bg-slate-950"
+                          >
+                            <video
+                              src={parsed.srcUrl}
+                              controls
+                              playsInline
+                              preload="metadata"
+                              className="aspect-video w-full object-contain"
+                            />
+                          </div>
+                        );
+                      }
+                      return (
+                        <a
+                          key={`${detailItem.id}-vid-${idx}`}
+                          href={parsed.viewUrl}
+                          target="_blank"
+                          rel="noopener noreferrer"
+                          className="flex items-center justify-between gap-3 rounded-xl border border-violet-200 bg-violet-50/70 px-4 py-3 text-xs font-semibold text-violet-900 hover:bg-violet-100 transition-colors"
+                        >
+                          <span className="inline-flex items-center gap-2 min-w-0">
+                            <PlayCircle className="h-5 w-5 shrink-0 text-violet-700" />
+                            <span className="truncate">
+                              {parsed.label} #{idx + 1}
+                            </span>
+                          </span>
+                          <ExternalLink className="h-3.5 w-3.5 shrink-0" />
+                        </a>
+                      );
+                    })}
+                  </div>
+                </div>
+              )}
 
               {/* Price & Specs */}
               <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
@@ -2566,6 +2826,98 @@ export const ClassificadosView: React.FC<ClassificadosViewProps> = ({
                 </div>
               </div>
 
+              {/* Videos (multiple — upload to Classificados Google Drive or add link) */}
+              <div className="space-y-2.5 border-t border-slate-100 pt-4">
+                <div className="flex items-center justify-between">
+                  <label className="inline-flex items-center gap-1.5 text-xs font-semibold text-slate-700">
+                    <Video className="h-3.5 w-3.5 text-violet-700" />
+                    Vídeos do Serviço / Imóvel (até 4 · Google Drive ou link YouTube/Vimeo)
+                  </label>
+                  <span className="font-mono text-[11px] text-slate-500">
+                    {form.videosUrls.length}/4
+                  </span>
+                </div>
+
+                {videoError && (
+                  <div className="rounded-lg border border-red-200 bg-red-50 px-3 py-2 text-xs font-medium text-red-700">
+                    {videoError}
+                  </div>
+                )}
+
+                {form.videosUrls.length > 0 && (
+                  <div className="space-y-1.5">
+                    {form.videosUrls.map((vUrl, idx) => {
+                      const parsed = parseVideoSource(vUrl);
+                      return (
+                        <div
+                          key={`vid-draft-${idx}`}
+                          className="flex items-center justify-between gap-2 rounded-lg border border-slate-200 bg-slate-50 px-3 py-2 text-xs"
+                        >
+                          <div className="flex items-center gap-2 min-w-0">
+                            <PlayCircle className="h-4 w-4 shrink-0 text-violet-700" />
+                            <span className="truncate font-medium text-slate-800">
+                              {parsed ? `${parsed.label} #${idx + 1}` : `Vídeo #${idx + 1}`}
+                            </span>
+                            {!isDrivePhotoRef(vUrl) && (
+                              <span className="hidden sm:inline truncate text-[11px] text-slate-400 max-w-[220px]">
+                                {vUrl}
+                              </span>
+                            )}
+                          </div>
+                          <button
+                            type="button"
+                            onClick={() => handleRequestRemoveFormVideo(idx, vUrl)}
+                            className="rounded-md p-1 text-slate-500 hover:bg-red-50 hover:text-red-700"
+                            aria-label="Remover vídeo"
+                          >
+                            <Trash2 className="h-3.5 w-3.5" />
+                          </button>
+                        </div>
+                      );
+                    })}
+                  </div>
+                )}
+
+                {form.videosUrls.length < 4 && (
+                  <div className="flex flex-col sm:flex-row gap-2">
+                    <label className="inline-flex shrink-0 cursor-pointer items-center justify-center gap-1.5 rounded-lg border border-dashed border-violet-300 bg-violet-50/50 px-3.5 py-2 text-xs font-semibold text-violet-800 hover:bg-violet-100/70">
+                      <Video className="h-3.5 w-3.5" />
+                      {driveUpload.uploading ? 'Enviando...' : 'Enviar vídeo p/ Drive'}
+                      <input
+                        type="file"
+                        accept="video/*"
+                        multiple
+                        disabled={driveUpload.uploading}
+                        onChange={handleVideoUpload}
+                        className="hidden"
+                      />
+                    </label>
+                    <div className="flex flex-1 gap-2 min-w-0">
+                      <input
+                        type="text"
+                        value={videoUrlInput}
+                        onChange={(e) => setVideoUrlInput(e.target.value)}
+                        onKeyDown={(e) => {
+                          if (e.key === 'Enter') {
+                            e.preventDefault();
+                            handleAddVideoLink();
+                          }
+                        }}
+                        placeholder="Ou cole link (YouTube, Vimeo, Drive ou .mp4)"
+                        className="min-w-0 flex-1 rounded-lg border border-slate-200 px-3 py-2 text-xs focus:border-blue-600 focus:outline-none"
+                      />
+                      <button
+                        type="button"
+                        onClick={handleAddVideoLink}
+                        className="shrink-0 rounded-lg border border-slate-300 bg-white px-3 py-2 text-xs font-semibold text-slate-800 hover:bg-slate-50"
+                      >
+                        Adicionar
+                      </button>
+                    </div>
+                  </div>
+                )}
+              </div>
+
               {/* Advertiser Contact */}
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 border-t border-slate-100 pt-4">
                 <div>
@@ -2660,7 +3012,9 @@ export const ClassificadosView: React.FC<ClassificadosViewProps> = ({
         itemLabel={
           deleteTarget?.kind === 'draftPhoto'
             ? `a foto ${deleteTarget.index + 1}`
-            : `o anúncio "${deleteTarget?.item.titulo || ''}" e suas fotos`
+            : deleteTarget?.kind === 'draftVideo'
+              ? `o vídeo ${deleteTarget.index + 1}`
+              : `o anúncio "${deleteTarget?.item.titulo || ''}" e suas mídias`
         }
         isDriveStored={Boolean(deleteTarget)}
         busy={deleteBusy}

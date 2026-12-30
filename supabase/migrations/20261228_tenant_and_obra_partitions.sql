@@ -974,6 +974,7 @@ as $$
 declare
   v_ws_id text;
   v_owner uuid;
+  v_obra_data jsonb;
 begin
   if TG_OP = 'UPDATE' then
     if new.obra_id is distinct from old.obra_id then
@@ -984,10 +985,17 @@ begin
     end if;
   end if;
 
-  select o.workspace_id, o.owner_id
-  into v_ws_id, v_owner
-  from public.obras o
-  where o.id = new.obra_id;
+  if TG_TABLE_NAME = 'obra_portal_acessos' then
+    select o.workspace_id, o.owner_id, public.safe_jsonb_object(o.data)
+    into v_ws_id, v_owner, v_obra_data
+    from public.obras o
+    where o.id = new.obra_id;
+  else
+    select o.workspace_id, o.owner_id
+    into v_ws_id, v_owner
+    from public.obras o
+    where o.id = new.obra_id;
+  end if;
 
   if not found then
     raise exception 'OBRA_INEXISTENTE: Sub-partição da obra % não encontrada.', new.obra_id;
@@ -997,7 +1005,15 @@ begin
   new.owner_id := v_owner;
 
   if TG_TABLE_NAME = 'obra_portal_acessos' then
-    new.cpf_cnpj_digits := nullif(regexp_replace(coalesce(new.username, ''), '\D', '', 'g'), '');
+    new.cpf_cnpj_digits := nullif(
+      coalesce(
+        nullif(regexp_replace(coalesce(v_obra_data->'projectAccounts'->new.role->>'cpfCnpj', ''), '\D', '', 'g'), ''),
+        nullif(regexp_replace(coalesce(new.profile->>'cpf', ''), '\D', '', 'g'), ''),
+        nullif(regexp_replace(coalesce(v_obra_data->'projectProfiles'->new.role->>'cpf', ''), '\D', '', 'g'), ''),
+        nullif(regexp_replace(coalesce(new.username, ''), '\D', '', 'g'), '')
+      ),
+      ''
+    );
   end if;
 
   return new;
@@ -1072,9 +1088,27 @@ begin
   end loop;
 end $$;
 
-update public.obra_portal_acessos
-set cpf_cnpj_digits = nullif(regexp_replace(coalesce(username, ''), '\D', '', 'g'), '')
-where cpf_cnpj_digits is distinct from nullif(regexp_replace(coalesce(username, ''), '\D', '', 'g'), '');
+update public.obra_portal_acessos a
+set cpf_cnpj_digits = nullif(
+  coalesce(
+    nullif(regexp_replace(coalesce(public.safe_jsonb_object(o.data)->'projectAccounts'->a.role->>'cpfCnpj', ''), '\D', '', 'g'), ''),
+    nullif(regexp_replace(coalesce(a.profile->>'cpf', ''), '\D', '', 'g'), ''),
+    nullif(regexp_replace(coalesce(public.safe_jsonb_object(o.data)->'projectProfiles'->a.role->>'cpf', ''), '\D', '', 'g'), ''),
+    nullif(regexp_replace(coalesce(a.username, ''), '\D', '', 'g'), '')
+  ),
+  ''
+)
+from public.obras o
+where o.id = a.obra_id
+  and a.cpf_cnpj_digits is distinct from nullif(
+    coalesce(
+      nullif(regexp_replace(coalesce(public.safe_jsonb_object(o.data)->'projectAccounts'->a.role->>'cpfCnpj', ''), '\D', '', 'g'), ''),
+      nullif(regexp_replace(coalesce(a.profile->>'cpf', ''), '\D', '', 'g'), ''),
+      nullif(regexp_replace(coalesce(public.safe_jsonb_object(o.data)->'projectProfiles'->a.role->>'cpf', ''), '\D', '', 'g'), ''),
+      nullif(regexp_replace(coalesce(a.username, ''), '\D', '', 'g'), '')
+    ),
+    ''
+  );
 
 create index if not exists idx_obra_portal_acessos_obra_doc
   on public.obra_portal_acessos (obra_id, cpf_cnpj_digits, role);
@@ -1191,6 +1225,9 @@ declare
   v_hash text;
   v_sess record;
   v_acesso record;
+  v_sess_user text;
+  v_sess_digits text;
+  v_member_ok boolean := false;
 begin
   if v_uid is not null then
     select ws.workspace_id
@@ -1211,7 +1248,7 @@ begin
 
   if p_session_token is not null and btrim(p_session_token) <> '' then
     v_hash := encode(digest(p_session_token, 'sha256'), 'hex');
-    select s.role, s.obra_id, s.workspace_id, s.expires_at
+    select s.role, s.obra_id, s.workspace_id, s.username, s.expires_at
     into v_sess
     from public.portal_sessions s
     where s.token_hash = v_hash and s.expires_at > now();
@@ -1236,6 +1273,32 @@ begin
 
         if found and v_acesso.ativo and (v_acesso.expira_em is null or v_acesso.expira_em >= current_date) then
           return query select true, v_sess.role, v_sess.obra_id, v_acesso.workspace_id;
+          return;
+        end if;
+
+        v_sess_user := lower(btrim(coalesce(v_sess.username, '')));
+        v_sess_digits := regexp_replace(coalesce(v_sess.username, ''), '\D', '', 'g');
+        select exists (
+          select 1
+          from public.workspace_state ws
+          cross join lateral jsonb_array_elements(public.safe_jsonb_array(ws.team_members)) as m(elem)
+          where ws.workspace_id = v_sess.workspace_id
+            and jsonb_typeof(m.elem) = 'object'
+            and coalesce(m.elem->>'role', '') = v_sess.role
+            and public.safe_boolean(m.elem->>'ativo', true)
+            and (
+              coalesce(nullif(btrim(m.elem->>'projetoId'), ''), '') = ''
+              or btrim(m.elem->>'projetoId') = v_sess.obra_id
+            )
+            and (
+              (length(v_sess_digits) >= 11 and regexp_replace(coalesce(nullif(btrim(m.elem->>'cpf'), ''), nullif(btrim(m.elem->>'username'), ''), m.elem->>'emailOrUsername', ''), '\D', '', 'g') = v_sess_digits)
+              or (v_sess_user <> '' and lower(btrim(coalesce(m.elem->>'username', ''))) = v_sess_user)
+              or (v_sess_user <> '' and lower(btrim(coalesce(m.elem->>'emailOrUsername', ''))) = v_sess_user)
+            )
+        ) into v_member_ok;
+
+        if v_member_ok then
+          return query select true, v_sess.role, v_sess.obra_id, v_sess.workspace_id;
           return;
         end if;
       end if;
@@ -1808,6 +1871,14 @@ declare
   v_roles text[];
   v_r text;
   v_acesso record;
+  v_member record;
+  v_m_role text;
+  v_m_doc text;
+  v_m_user text;
+  v_m_email text;
+  v_m_pass text;
+  v_m_ativo boolean;
+  v_m_match boolean;
   v_mismatched_role text := null;
   v_token text;
   v_token_hash text;
@@ -1905,7 +1976,15 @@ begin
         and (length(v_obra_code) = 5 and o.codigo_obra = v_obra_code)
         and (
           lower(btrim(a.username)) = v_ident
-          or (length(v_ident_digits) >= 11 and a.cpf_cnpj_digits = v_ident_digits)
+          or (
+            length(v_ident_digits) >= 11
+            and (
+              a.cpf_cnpj_digits = v_ident_digits
+              or regexp_replace(coalesce(public.safe_jsonb_object(o.data)->'projectAccounts'->v_r->>'cpfCnpj', ''), '\D', '', 'g') = v_ident_digits
+              or regexp_replace(coalesce(a.profile->>'cpf', ''), '\D', '', 'g') = v_ident_digits
+              or regexp_replace(coalesce(public.safe_jsonb_object(o.data)->'projectProfiles'->v_r->>'cpf', ''), '\D', '', 'g') = v_ident_digits
+            )
+          )
         )
       order by o.created_at asc
     loop
@@ -1944,6 +2023,77 @@ begin
       end if;
     end loop;
   end loop;
+
+  -- 2b. Membros extras cadastrados pelo Gestor em workspace_state.team_members (Construtor, Cliente, Visitante)
+  if length(v_obra_code) = 5 then
+    for v_member in
+      select
+        o.id as obra_id,
+        o.workspace_id as obra_ws_id,
+        m.elem as member_data
+      from public.obras o
+      join public.workspace_state ws on ws.workspace_id = o.workspace_id
+      cross join lateral jsonb_array_elements(public.safe_jsonb_array(ws.team_members)) as m(elem)
+      where o.codigo_obra = v_obra_code
+        and jsonb_typeof(m.elem) = 'object'
+        and coalesce(m.elem->>'role', '') in ('construtor', 'cliente', 'visitante')
+        and (
+          coalesce(nullif(btrim(m.elem->>'projetoId'), ''), '') = ''
+          or btrim(m.elem->>'projetoId') = o.id
+        )
+      order by o.created_at asc
+    loop
+      v_m_role := coalesce(v_member.member_data->>'role', '');
+      v_m_doc := regexp_replace(coalesce(nullif(btrim(v_member.member_data->>'cpf'), ''), nullif(btrim(v_member.member_data->>'username'), ''), v_member.member_data->>'emailOrUsername', ''), '\D', '', 'g');
+      v_m_user := lower(btrim(coalesce(v_member.member_data->>'username', '')));
+      v_m_email := lower(btrim(coalesce(v_member.member_data->>'emailOrUsername', '')));
+      v_m_pass := coalesce(v_member.member_data->>'password', '');
+      v_m_ativo := public.safe_boolean(v_member.member_data->>'ativo', true);
+
+      v_m_match := (
+        (length(v_ident_digits) >= 11 and length(v_m_doc) >= 11 and v_m_doc = v_ident_digits)
+        or (v_m_user <> '' and v_m_user = v_ident)
+        or (v_m_email <> '' and v_m_email = v_ident)
+      );
+
+      if v_m_match and btrim(v_m_pass) <> '' and (v_m_pass = v_pass or btrim(v_m_pass) = v_pass_trimmed) then
+        if p_expected_role is not null and p_expected_role <> '' and p_expected_role <> v_m_role then
+          v_mismatched_role := v_m_role;
+          continue;
+        end if;
+        if not v_m_ativo then
+          return jsonb_build_object(
+            'ok', false,
+            'error', case
+              when v_m_role = 'visitante' then 'O acesso deste visitante está desativado pelo gestor.'
+              else 'Este acesso está desativado pelo gestor da obra.'
+            end
+          );
+        end if;
+
+        v_token := encode(gen_random_bytes(32), 'hex');
+        v_token_hash := encode(digest(v_token, 'sha256'), 'hex');
+        insert into public.portal_sessions (token_hash, workspace_id, role, obra_id, username, expires_at)
+        values (
+          v_token_hash,
+          v_member.obra_ws_id,
+          v_m_role,
+          v_member.obra_id,
+          coalesce(nullif(v_m_doc, ''), nullif(v_m_user, ''), v_ident),
+          now() + interval '24 hours'
+        );
+
+        return jsonb_build_object(
+          'ok', true,
+          'role', v_m_role,
+          'workspace_id', v_member.obra_ws_id,
+          'project_id', v_member.obra_id,
+          'session_token', v_token,
+          'snapshot', public.maisobra_build_snapshot(v_m_role, v_member.obra_id, v_member.obra_ws_id)
+        );
+      end if;
+    end loop;
+  end if;
 
   if v_mismatched_role is not null then
     return jsonb_build_object(

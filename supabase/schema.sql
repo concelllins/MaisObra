@@ -356,6 +356,7 @@ create table if not exists public.obra_portal_acessos (
   obra_id text not null references public.obras(id) on delete cascade,
   role text not null check (role in ('construtor', 'cliente', 'visitante')),
   username text not null,
+  cpf_cnpj_digits text,
   password_hash text,
   ativo boolean not null default true,
   expira_em date,
@@ -366,7 +367,11 @@ create table if not exists public.obra_portal_acessos (
   primary key (obra_id, role)
 );
 
+alter table public.obra_portal_acessos
+  add column if not exists cpf_cnpj_digits text;
+
 create index if not exists idx_obra_portal_acessos_lookup on public.obra_portal_acessos (lower(username), role);
+create index if not exists idx_obra_portal_acessos_obra_doc on public.obra_portal_acessos (obra_id, cpf_cnpj_digits, role);
 
 -- 6.2 Etapas / Cronograma Físico-Financeiro
 create table if not exists public.obra_etapas (
@@ -864,12 +869,20 @@ begin
         end if;
 
         insert into public.obra_portal_acessos (
-          obra_id, role, username, password_hash, ativo, expira_em, observacoes, profile, updated_at
+          obra_id, role, username, cpf_cnpj_digits, password_hash, ativo, expira_em, observacoes, profile, updated_at
         )
         values (
           new.id,
           v_role,
           coalesce(nullif(btrim(v_acc->>'username'), ''), v_role),
+          nullif(
+            coalesce(
+              nullif(regexp_replace(coalesce(v_acc->>'cpfCnpj', ''), '\D', '', 'g'), ''),
+              nullif(regexp_replace(coalesce(v_prof->>'cpf', ''), '\D', '', 'g'), ''),
+              nullif(regexp_replace(coalesce(v_acc->>'username', ''), '\D', '', 'g'), '')
+            ),
+            ''
+          ),
           v_pass_hash,
           public.safe_boolean(v_acc->>'ativo', v_role <> 'visitante'),
           public.safe_date(v_acc->>'expiraEm'),
@@ -879,6 +892,7 @@ begin
         )
         on conflict (obra_id, role) do update set
           username = excluded.username,
+          cpf_cnpj_digits = coalesce(excluded.cpf_cnpj_digits, public.obra_portal_acessos.cpf_cnpj_digits),
           password_hash = coalesce(excluded.password_hash, public.obra_portal_acessos.password_hash),
           ativo = excluded.ativo,
           expira_em = excluded.expira_em,
@@ -1517,12 +1531,20 @@ begin
       end if;
 
       insert into public.obra_portal_acessos (
-        obra_id, role, username, password_hash, ativo, expira_em, observacoes, profile, updated_at
+        obra_id, role, username, cpf_cnpj_digits, password_hash, ativo, expira_em, observacoes, profile, updated_at
       )
       values (
         v_obra.id,
         v_role,
         coalesce(nullif(btrim(v_acc->>'username'), ''), v_role),
+        nullif(
+          coalesce(
+            nullif(regexp_replace(coalesce(v_acc->>'cpfCnpj', ''), '\D', '', 'g'), ''),
+            nullif(regexp_replace(coalesce(v_prof->>'cpf', ''), '\D', '', 'g'), ''),
+            nullif(regexp_replace(coalesce(v_acc->>'username', ''), '\D', '', 'g'), '')
+          ),
+          ''
+        ),
         v_pass_hash,
         public.safe_boolean(v_acc->>'ativo', v_role <> 'visitante'),
         public.safe_date(v_acc->>'expiraEm'),
@@ -1533,9 +1555,11 @@ begin
       on conflict (obra_id, role) do update set
         password_hash = coalesce(public.obra_portal_acessos.password_hash, excluded.password_hash),
         username = coalesce(nullif(btrim(public.obra_portal_acessos.username), ''), excluded.username),
+        cpf_cnpj_digits = coalesce(public.obra_portal_acessos.cpf_cnpj_digits, excluded.cpf_cnpj_digits),
         updated_at = now()
       where public.obra_portal_acessos.password_hash is null
-         or btrim(public.obra_portal_acessos.username) = '';
+         or btrim(public.obra_portal_acessos.username) = ''
+         or public.obra_portal_acessos.cpf_cnpj_digits is null;
     end loop;
   end loop;
 end $$;
@@ -2191,7 +2215,18 @@ begin
       where o.workspace_id = 'default'
         and a.role = v_r
         and a.password_hash is not null
-        and lower(btrim(a.username)) = v_ident
+        and (
+          lower(btrim(a.username)) = v_ident
+          or (
+            length(v_ident_digits) >= 11
+            and (
+              a.cpf_cnpj_digits = v_ident_digits
+              or regexp_replace(coalesce(public.safe_jsonb_object(o.data)->'projectAccounts'->v_r->>'cpfCnpj', ''), '\D', '', 'g') = v_ident_digits
+              or regexp_replace(coalesce(a.profile->>'cpf', ''), '\D', '', 'g') = v_ident_digits
+              or regexp_replace(coalesce(public.safe_jsonb_object(o.data)->'projectProfiles'->v_r->>'cpf', ''), '\D', '', 'g') = v_ident_digits
+            )
+          )
+        )
       order by o.created_at asc
     loop
       if crypt(v_pass, v_acesso.password_hash) = v_acesso.password_hash

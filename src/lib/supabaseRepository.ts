@@ -1,6 +1,7 @@
 import type { User } from '@supabase/supabase-js';
 import schemaSql from '../../supabase/schema.sql?raw';
 import tenantPartitionSql from '../../supabase/migrations/20261228_tenant_and_obra_partitions.sql?raw';
+import fornecedoresAnunciantesSql from '../../supabase/migrations/20261229_fornecedores_anunciantes.sql?raw';
 import {
   configuredSupabaseAnonKey,
   configuredSupabaseUrl,
@@ -24,6 +25,7 @@ import { rejectEmbeddedPhotoDataUri } from './googleDrive';
 
 export const SUPABASE_SCHEMA_SQL = schemaSql;
 export const SUPABASE_TENANT_PARTITION_SQL = tenantPartitionSql;
+export const SUPABASE_FORNECEDORES_SQL = fornecedoresAnunciantesSql;
 
 export type SupabaseSchemaVersion =
   | 'v3_tenant_partitioned'
@@ -1057,6 +1059,7 @@ interface GlobalClassificadoRow {
   proposta_permuta?: string | null;
   aceita_financiamento?: boolean | null;
   fotos_urls?: unknown;
+  videos_urls?: unknown;
   google_drive_folder_url?: string | null;
   status?: ClassificadoItem['status'] | null;
   criado_em?: string | null;
@@ -1100,6 +1103,9 @@ export async function fetchGlobalClassificados(): Promise<ClassificadoItem[] | n
       fotosUrls: Array.isArray(row.fotos_urls)
         ? row.fotos_urls.map((u) => rejectEmbeddedPhotoDataUri(String(u))).filter(Boolean)
         : [],
+      videosUrls: Array.isArray(row.videos_urls)
+        ? row.videos_urls.map((u) => rejectEmbeddedPhotoDataUri(String(u))).filter(Boolean)
+        : [],
       anuncianteNome: row.anunciante_nome || '',
       anuncianteEmpresa: row.anunciante_empresa || undefined,
       anuncianteTelefone: row.anunciante_telefone || '',
@@ -1124,6 +1130,7 @@ export async function upsertGlobalClassificado(
   if (!supabase || !isSupabaseConfigured || !ownerId) return false;
   try {
     const safePhotos = (item.fotosUrls || []).map(rejectEmbeddedPhotoDataUri).filter(Boolean);
+    const safeVideos = (item.videosUrls || []).map(rejectEmbeddedPhotoDataUri).filter(Boolean);
     const { error } = await supabase.from('classificados_globais').upsert(
       {
         id: item.id,
@@ -1159,6 +1166,7 @@ export async function upsertGlobalClassificado(
         proposta_permuta: item.propostaPermuta || null,
         aceita_financiamento: Boolean(item.aceitaFinanciamento),
         fotos_urls: safePhotos,
+        videos_urls: safeVideos,
         google_drive_folder_url: item.googleDriveFolderUrl || null,
         status: item.status,
         criado_em: item.criadoEm,
@@ -1181,4 +1189,159 @@ export async function deleteGlobalClassificado(id: string): Promise<boolean> {
     return false;
   }
 }
+
+interface GlobalFornecedorRow {
+  id: string;
+  owner_id?: string | null;
+  owner_workspace_id?: string | null;
+  anunciante_id?: string | null;
+  anunciante_perfil?: string | null;
+  nome: string;
+  documento?: string | null;
+  categoria?: string | null;
+  whatsapp?: string | null;
+  email?: string | null;
+  cidade?: string | null;
+  estado?: string | null;
+  regiao?: Fornecedor['regiao'] | null;
+  site_url?: string | null;
+  logo_url?: string | null;
+  foto_tipo?: 'empresa' | 'logo' | 'prestador' | null;
+  google_drive_folder_url?: string | null;
+  especialidades?: unknown;
+  observacoes?: string | null;
+  is_anunciante_pagante?: boolean | null;
+  plano_anunciante?: string | null;
+  destaque?: boolean | null;
+  status_anuncio?: 'ativo' | 'pausado' | null;
+  criado_em?: string | null;
+  atualizado_em?: string | null;
+}
+
+export async function fetchGlobalFornecedorAnunciantes(): Promise<Fornecedor[] | null> {
+  if (!supabase || !isSupabaseConfigured) return null;
+  try {
+    const { data, error } = await supabase
+      .from('fornecedores_anunciantes_globais')
+      .select('*')
+      .order('destaque', { ascending: false })
+      .order('criado_em', { ascending: false })
+      .limit(500);
+    if (error || !Array.isArray(data)) return null;
+    return (data as GlobalFornecedorRow[]).map((row) => ({
+      id: row.id,
+      nome: row.nome || '',
+      documento: row.documento || '',
+      categoria: row.categoria || 'Materiais de Construção',
+      whatsapp: row.whatsapp || '',
+      email: row.email || '',
+      cidade: row.cidade || '',
+      estado: row.estado || undefined,
+      regiao: row.regiao || undefined,
+      siteUrl: row.site_url || undefined,
+      logoUrl: row.logo_url ? rejectEmbeddedPhotoDataUri(String(row.logo_url)) || undefined : undefined,
+      fotoTipo:
+        row.foto_tipo === 'empresa' || row.foto_tipo === 'prestador' || row.foto_tipo === 'logo'
+          ? row.foto_tipo
+          : 'logo',
+      googleDriveFolderUrl: row.google_drive_folder_url || undefined,
+      especialidades: Array.isArray(row.especialidades)
+        ? row.especialidades.map((e) => String(e).trim()).filter(Boolean)
+        : [],
+      observacoes: row.observacoes || '',
+      origem: 'anunciante',
+      isAnunciantePagante: row.is_anunciante_pagante !== false,
+      ownerId: row.owner_id || undefined,
+      ownerWorkspaceId: row.owner_workspace_id || undefined,
+      anuncianteId: row.anunciante_id || row.owner_id || undefined,
+      anunciantePerfil: (row.anunciante_perfil as ClassificadoAuthorRole) || 'anunciante',
+      planoAnunciante: row.plano_anunciante || undefined,
+      destaque: Boolean(row.destaque),
+      statusAnuncio: row.status_anuncio === 'pausado' ? 'pausado' : 'ativo',
+      criadoEm: row.criado_em || new Date().toISOString(),
+      atualizadoEm: row.atualizado_em || undefined,
+    }));
+  } catch {
+    return null;
+  }
+}
+
+export async function upsertGlobalFornecedorAnunciante(
+  item: Fornecedor,
+  ownerId?: string | null
+): Promise<boolean> {
+  if (!supabase || !isSupabaseConfigured || !ownerId) return false;
+  try {
+    const safeLogo = item.logoUrl ? rejectEmbeddedPhotoDataUri(item.logoUrl) || null : null;
+    const { error } = await supabase.from('fornecedores_anunciantes_globais').upsert(
+      {
+        id: item.id,
+        owner_id: ownerId,
+        owner_workspace_id: item.ownerWorkspaceId || ownerId,
+        anunciante_id: item.anuncianteId || ownerId,
+        anunciante_perfil: item.anunciantePerfil || 'anunciante',
+        nome: item.nome,
+        documento: item.documento || '',
+        categoria: item.categoria || 'Materiais de Construção',
+        whatsapp: item.whatsapp || '',
+        email: item.email || '',
+        cidade: item.cidade || '',
+        estado: item.estado || null,
+        regiao: item.regiao || null,
+        site_url: item.siteUrl || null,
+        logo_url: safeLogo,
+        foto_tipo: item.fotoTipo || 'logo',
+        google_drive_folder_url: item.googleDriveFolderUrl || null,
+        especialidades: Array.isArray(item.especialidades) ? item.especialidades : [],
+        observacoes: item.observacoes || '',
+        is_anunciante_pagante: true,
+        plano_anunciante: item.planoAnunciante || null,
+        destaque: Boolean(item.destaque),
+        status_anuncio: item.statusAnuncio === 'pausado' ? 'pausado' : 'ativo',
+        criado_em: item.criadoEm || new Date().toISOString(),
+        atualizado_em: item.atualizadoEm || new Date().toISOString(),
+      },
+      { onConflict: 'id' }
+    );
+    return !error;
+  } catch {
+    return false;
+  }
+}
+
+export async function deleteGlobalFornecedorAnunciante(id: string): Promise<boolean> {
+  if (!supabase || !isSupabaseConfigured) return false;
+  try {
+    const { error } = await supabase
+      .from('fornecedores_anunciantes_globais')
+      .delete()
+      .eq('id', id);
+    return !error;
+  } catch {
+    return false;
+  }
+}
+
+export function subscribeFornecedorAnunciantesRealtime(onChange: () => void): () => void {
+  if (!supabase || !isSupabaseConfigured) return () => {};
+  const client = supabase;
+  const channel = client
+    .channel('maisobra_fornecedores_anunciantes_global')
+    .on(
+      'postgres_changes',
+      {
+        event: '*',
+        schema: 'public',
+        table: 'fornecedores_anunciantes_globais',
+      },
+      () => {
+        onChange();
+      }
+    )
+    .subscribe();
+  return () => {
+    void client.removeChannel(channel);
+  };
+}
+
 

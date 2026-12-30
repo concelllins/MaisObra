@@ -60,7 +60,6 @@ interface ComprasFornecedoresViewProps {
   onAddDocumentoCompra: (doc: Omit<DocumentoCompraAnexo, 'id' | 'adicionadoEm'>) => DocumentoCompraAnexo;
   onDeleteDocumentoCompra: (id: string) => void;
   onAddFornecedor: (forn: Omit<Fornecedor, 'id'>) => void;
-  onDeleteFornecedor: (id: string) => void;
   onOpenWhatsApp: (message: string, phone?: string, label?: string) => void;
   visitorPortalLocked?: boolean;
   onRequestVisitorUpgrade?: () => void;
@@ -101,12 +100,11 @@ export const ComprasFornecedoresView: React.FC<ComprasFornecedoresViewProps> = (
   onAddDocumentoCompra,
   onDeleteDocumentoCompra,
   onAddFornecedor,
-  onDeleteFornecedor,
   onOpenWhatsApp,
   visitorPortalLocked = false,
   onRequestVisitorUpgrade,
 }) => {
-  const [subTab, setSubTab] = useState<'compras' | 'fornecedores' | 'visitantes'>('compras');
+  const [subTab, setSubTab] = useState<'compras' | 'visitantes'>('compras');
   const [searchTerm, setSearchTerm] = useState('');
 
   React.useEffect(() => {
@@ -117,19 +115,17 @@ export const ComprasFornecedoresView: React.FC<ComprasFornecedoresViewProps> = (
     }
     if (
       navSignal.value === 'compras' ||
-      (navSignal.value === 'fornecedores' && canManageSuppliers) ||
       (navSignal.value === 'visitantes' && (activeRole === 'gestor' || activeRole === 'construtor'))
     ) {
       setSubTab(navSignal.value);
     }
-  }, [navSignal?.seq, canManageSuppliers, activeRole, visitorPortalLocked, onRequestVisitorUpgrade]);
+  }, [navSignal?.seq, activeRole, visitorPortalLocked, onRequestVisitorUpgrade]);
 
   React.useEffect(() => {
     onTopicSync?.(`sub:${subTab}`);
   }, [subTab, onTopicSync]);
   const [docFilter, setDocFilter] = useState<'todos' | DocumentoCompraTipo>('todos');
   const [compraModal, setCompraModal] = useState(false);
-  const [fornModal, setFornModal] = useState(false);
   const [docModal, setDocModal] = useState<{
     open: boolean;
     mode: 'nf' | 'sem_nf';
@@ -169,15 +165,6 @@ export const ComprasFornecedoresView: React.FC<ComprasFornecedoresViewProps> = (
   const [dDescricao, setDDescricao] = useState('');
   const [dArquivoNome, setDArquivoNome] = useState('');
   const [dArquivoDataUrl, setDArquivoDataUrl] = useState('');
-
-  // Fornecedor form
-  const [fNome, setFNome] = useState('');
-  const [fDoc, setFDoc] = useState('');
-  const [fCat, setFCat] = useState('');
-  const [fWhatsApp, setFWhatsApp] = useState('');
-  const [fEmail, setFEmail] = useState('');
-  const [fCidade, setFCidade] = useState('');
-  const [fObs, setFObs] = useState('');
 
   const documentosCompra = project.documentosCompra || [];
   const visitanteEnvios = project.visitanteEnvios || [];
@@ -231,17 +218,6 @@ export const ComprasFornecedoresView: React.FC<ComprasFornecedoresViewProps> = (
         c.notaFiscal.toLowerCase().includes(q)
     );
   }, [project.compras, searchTerm, fornecedores]);
-
-  const filteredFornecedores = useMemo(() => {
-    const q = searchTerm.trim().toLowerCase();
-    if (!q) return fornecedores;
-    return fornecedores.filter(
-      (f) =>
-        f.nome.toLowerCase().includes(q) ||
-        f.categoria.toLowerCase().includes(q) ||
-        f.documento.toLowerCase().includes(q)
-    );
-  }, [fornecedores, searchTerm]);
 
   const filteredVisitorEnvios = useMemo(() => {
     const q = searchTerm.trim().toLowerCase();
@@ -392,27 +368,6 @@ export const ComprasFornecedoresView: React.FC<ComprasFornecedoresViewProps> = (
     setCompraModal(false);
   };
 
-  const handleSaveFornecedor = (e: React.FormEvent) => {
-    e.preventDefault();
-    onAddFornecedor({
-      nome: fNome.trim(),
-      documento: fDoc.trim(),
-      categoria: fCat.trim() || 'Materiais Gerais',
-      whatsapp: fWhatsApp.trim(),
-      email: fEmail.trim(),
-      cidade: fCidade.trim(),
-      observacoes: fObs.trim(),
-    });
-    setFNome('');
-    setFDoc('');
-    setFCat('');
-    setFWhatsApp('');
-    setFEmail('');
-    setFCidade('');
-    setFObs('');
-    setFornModal(false);
-  };
-
   const handleExportCompras = () => {
     downloadCSV(
       `relatorio-compras-${project.nome.toLowerCase().replace(/\s+/g, '-')}.csv`,
@@ -448,10 +403,10 @@ export const ComprasFornecedoresView: React.FC<ComprasFornecedoresViewProps> = (
       <div className="flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
         <div>
           <h1 className="text-xl font-bold text-slate-900">
-            Relatórios de Compras & Fornecedores
+            Relatórios de Compras
           </h1>
           <p className="text-xs text-slate-500">
-            Pedidos, notas fiscais, recibos, romaneios e diretório de fornecedores com contato WhatsApp · Acesso ativo: {ROLE_LABELS[activeRole]}
+            Pedidos, notas fiscais, recibos e romaneios da obra · Acesso ativo: {ROLE_LABELS[activeRole]}
           </p>
         </div>
 
@@ -467,17 +422,6 @@ export const ComprasFornecedoresView: React.FC<ComprasFornecedoresViewProps> = (
               }`}
             >
               Relatórios de Compras
-            </button>
-            <button
-              type="button"
-              onClick={() => setSubTab('fornecedores')}
-              className={`rounded-md px-3 py-1.5 text-xs font-medium transition-colors whitespace-nowrap shrink-0 ${
-                subTab === 'fornecedores'
-                  ? 'bg-white text-slate-900 shadow-sm'
-                  : 'text-slate-600 hover:text-slate-900'
-              }`}
-            >
-              Cadastro de Fornecedores ({fornecedores.length})
             </button>
             {canSeeVisitorSubmissions && (
               <button
@@ -516,9 +460,7 @@ export const ComprasFornecedoresView: React.FC<ComprasFornecedoresViewProps> = (
             placeholder={
               subTab === 'compras'
                 ? 'Buscar material, NF, recibo, romaneio ou fornecedor...'
-                : subTab === 'fornecedores'
-                  ? 'Buscar fornecedor, CNPJ ou categoria...'
-                  : 'Buscar proposta, empresa ou CNPJ...'
+                : 'Buscar proposta, empresa ou CNPJ...'
             }
             className="w-full rounded-lg border border-slate-200 bg-white pl-9 pr-3 py-2 text-xs focus:border-blue-600 focus:outline-none"
           />
@@ -561,17 +503,6 @@ export const ComprasFornecedoresView: React.FC<ComprasFornecedoresViewProps> = (
                 Nova Compra
               </button>
             </>
-          )}
-
-          {subTab === 'fornecedores' && canManageSuppliers && (
-            <button
-              type="button"
-              onClick={() => setFornModal(true)}
-              className="inline-flex items-center gap-1.5 rounded-lg bg-blue-700 px-4 py-2 text-xs font-semibold text-white hover:bg-blue-800 whitespace-nowrap shrink-0"
-            >
-              <Plus className="h-3.5 w-3.5" />
-              Cadastrar Fornecedor
-            </button>
           )}
         </div>
       </div>
@@ -953,87 +884,6 @@ export const ComprasFornecedoresView: React.FC<ComprasFornecedoresViewProps> = (
               </div>
             )}
           </section>
-        </>
-      ) : subTab === 'fornecedores' ? (
-        <>
-          {filteredFornecedores.length === 0 ? (
-            <div className="flex flex-col items-center justify-center rounded-xl border border-slate-200 bg-white py-16 px-6 text-center">
-              <Building2 className="h-10 w-10 text-slate-300 mb-3" />
-              <h2 className="text-base font-semibold text-slate-900">
-                Nenhum fornecedor cadastrado
-              </h2>
-              <p className="mt-1 max-w-md text-xs text-slate-500">
-                Cadastre fornecedores de materiais, concretagem, locação de equipamentos e mão de obra para agilizar cotações e pedidos pelo WhatsApp.
-              </p>
-              {canManageSuppliers && (
-                <button
-                  type="button"
-                  onClick={() => setFornModal(true)}
-                  className="mt-5 inline-flex items-center gap-1.5 rounded-lg bg-blue-700 px-4 py-2 text-xs font-semibold text-white hover:bg-blue-800"
-                >
-                  <Plus className="h-3.5 w-3.5" />
-                  Cadastrar Primeiro Fornecedor
-                </button>
-              )}
-            </div>
-          ) : (
-            <div className="grid grid-cols-1 gap-4 md:grid-cols-2 xl:grid-cols-3">
-              {filteredFornecedores.map((f) => (
-                <article
-                  key={f.id}
-                  className="rounded-xl border border-slate-200 bg-white p-5 flex flex-col justify-between space-y-4"
-                >
-                  <div>
-                    <div className="flex items-start justify-between gap-2">
-                      <div>
-                        <span className="text-xs font-medium text-blue-700">{f.categoria}</span>
-                        <h3 className="mt-0.5 text-base font-semibold text-slate-900">{f.nome}</h3>
-                      </div>
-                      {canManageSuppliers && (
-                        <button
-                          type="button"
-                          onClick={() => onDeleteFornecedor(f.id)}
-                          className="rounded p-1 text-slate-400 hover:bg-red-50 hover:text-red-600"
-                          title="Excluir fornecedor"
-                        >
-                          <Trash2 className="h-3.5 w-3.5" />
-                        </button>
-                      )}
-                    </div>
-
-                    <div className="mt-3 space-y-1 text-xs text-slate-600">
-                      <p className="font-mono tabular-nums">
-                        CNPJ/CPF: {f.documento || 'Não informado'}
-                      </p>
-                      <p>WhatsApp: {f.whatsapp || 'Não informado'}</p>
-                      {f.email && <p>E-mail: {f.email}</p>}
-                      {f.cidade && <p>Cidade: {f.cidade}</p>}
-                      {f.observacoes && (
-                        <p className="pt-1 text-slate-500">{f.observacoes}</p>
-                      )}
-                    </div>
-                  </div>
-
-                  <div className="border-t border-slate-100 pt-3">
-                    <button
-                      type="button"
-                      onClick={() =>
-                        onOpenWhatsApp(
-                          `Olá ${f.nome}, estamos entrando em contato referente à obra *${project.nome}* para cotação / pedido de materiais.`,
-                          f.whatsapp,
-                          f.nome
-                        )
-                      }
-                      className="inline-flex w-full items-center justify-center gap-1.5 rounded-lg border border-emerald-200 bg-emerald-50 px-3 py-2 text-xs font-semibold text-emerald-800 hover:bg-emerald-100"
-                    >
-                      <MessageCircle className="h-3.5 w-3.5" />
-                      Chamar no WhatsApp
-                    </button>
-                  </div>
-                </article>
-              ))}
-            </div>
-          )}
         </>
       ) : (
         <div className="space-y-4">
@@ -1775,128 +1625,6 @@ export const ComprasFornecedoresView: React.FC<ComprasFornecedoresViewProps> = (
                   className="rounded-lg bg-blue-700 px-4 py-2 text-xs font-semibold text-white hover:bg-blue-800"
                 >
                   Salvar Compra
-                </button>
-              </div>
-            </form>
-          </div>
-        </div>
-      )}
-
-      {/* Novo Fornecedor Modal */}
-      {fornModal && (
-        <div
-          className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/50 p-4"
-          role="dialog"
-          aria-modal="true"
-        >
-          <div className="w-full max-w-lg rounded-xl border border-slate-200 bg-white shadow-xl">
-            <div className="flex items-center justify-between border-b border-slate-200 px-6 py-4">
-              <h3 className="text-base font-semibold text-slate-900">Cadastrar Fornecedor</h3>
-              <button
-                type="button"
-                onClick={() => setFornModal(false)}
-                className="rounded-lg p-1.5 text-slate-400 hover:bg-slate-100 hover:text-slate-700"
-              >
-                <X className="h-4 w-4" />
-              </button>
-            </div>
-
-            <form onSubmit={handleSaveFornecedor} className="space-y-4 p-6">
-              <div>
-                <label className="mb-1 block text-xs font-medium text-slate-700">
-                  Nome / Razão Social *
-                </label>
-                <input
-                  type="text"
-                  required
-                  value={fNome}
-                  onChange={(e) => setFNome(e.target.value)}
-                  placeholder="Ex: Construluz Materiais Ltda"
-                  className="w-full rounded-lg border border-slate-200 px-3 py-2 text-sm focus:border-blue-600 focus:outline-none"
-                />
-              </div>
-
-              <div className="grid grid-cols-2 gap-3">
-                <div>
-                  <label className="mb-1 block text-xs font-medium text-slate-700">CNPJ / CPF</label>
-                  <input
-                    type="text"
-                    value={fDoc}
-                    onChange={(e) => setFDoc(e.target.value)}
-                    placeholder="00.000.000/0001-00"
-                    className="w-full rounded-lg border border-slate-200 px-3 py-2 text-sm tabular-nums focus:border-blue-600 focus:outline-none"
-                  />
-                </div>
-                <div>
-                  <label className="mb-1 block text-xs font-medium text-slate-700">Categoria</label>
-                  <input
-                    type="text"
-                    value={fCat}
-                    onChange={(e) => setFCat(e.target.value)}
-                    placeholder="Concreteira, Elétrica, Aço..."
-                    className="w-full rounded-lg border border-slate-200 px-3 py-2 text-sm focus:border-blue-600 focus:outline-none"
-                  />
-                </div>
-              </div>
-
-              <div className="grid grid-cols-2 gap-3">
-                <div>
-                  <label className="mb-1 block text-xs font-medium text-slate-700">WhatsApp</label>
-                  <input
-                    type="tel"
-                    value={fWhatsApp}
-                    onChange={(e) => setFWhatsApp(e.target.value)}
-                    placeholder="(00) 00000-0000"
-                    className="w-full rounded-lg border border-slate-200 px-3 py-2 text-sm tabular-nums focus:border-blue-600 focus:outline-none"
-                  />
-                </div>
-                <div>
-                  <label className="mb-1 block text-xs font-medium text-slate-700">E-mail</label>
-                  <input
-                    type="email"
-                    value={fEmail}
-                    onChange={(e) => setFEmail(e.target.value)}
-                    placeholder="vendas@fornecedor.com.br"
-                    className="w-full rounded-lg border border-slate-200 px-3 py-2 text-sm focus:border-blue-600 focus:outline-none"
-                  />
-                </div>
-              </div>
-
-              <div>
-                <label className="mb-1 block text-xs font-medium text-slate-700">Cidade / UF</label>
-                <input
-                  type="text"
-                  value={fCidade}
-                  onChange={(e) => setFCidade(e.target.value)}
-                  className="w-full rounded-lg border border-slate-200 px-3 py-2 text-sm focus:border-blue-600 focus:outline-none"
-                />
-              </div>
-
-              <div>
-                <label className="mb-1 block text-xs font-medium text-slate-700">
-                  Observações / Condições de Pagamento
-                </label>
-                <textarea
-                  rows={2}
-                  value={fObs}
-                  onChange={(e) => setFObs(e.target.value)}
-                  className="w-full rounded-lg border border-slate-200 px-3 py-2 text-sm focus:border-blue-600 focus:outline-none"
-                />
-              </div>
-
-              <div className="flex items-center justify-end gap-2 border-t border-slate-200 pt-4">
-                <button
-                  type="button"
-                  onClick={() => setFornModal(false)}
-                  className="rounded-lg px-4 py-2 text-xs font-medium text-slate-600 hover:bg-slate-100"
-                >
-                  Cancelar
-                </button>
-                <button
-                  type="submit"
-                  className="rounded-lg bg-blue-700 px-4 py-2 text-xs font-semibold text-white hover:bg-blue-800"
-                >
-                  Cadastrar Fornecedor
                 </button>
               </div>
             </form>

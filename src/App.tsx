@@ -30,6 +30,7 @@ import {
   Settings,
   ShoppingCart,
   Smartphone,
+  Store,
   Tag,
   User,
   Users,
@@ -45,6 +46,7 @@ import { CronogramaView } from './components/CronogramaView';
 import { DiarioView } from './components/DiarioView';
 import { ColaboradoresView } from './components/ColaboradoresView';
 import { ComprasFornecedoresView } from './components/ComprasFornecedoresView';
+import { FornecedoresView } from './components/FornecedoresView';
 import { OrcamentosPropostasView } from './components/OrcamentosPropostasView';
 import { RequisicoesView } from './components/RequisicoesView';
 import { EstoqueView } from './components/EstoqueView';
@@ -88,6 +90,7 @@ const NAV_ITEM_DEFS: NavItemDef[] = [
   { id: 'diario', icon: ClipboardList, permission: 'registrarDiario' },
   { id: 'colaboradores', icon: Users, permission: 'gerenciarEquipe' },
   { id: 'compras', icon: ShoppingCart, permission: 'verCompras' },
+  { id: 'fornecedores', icon: Store, permission: 'verDashboard' },
   { id: 'orcamentos', icon: FileSpreadsheet, permission: 'verCompras' },
   { id: 'requisicoes', icon: ClipboardCheck, permission: 'gerenciarEstoque' },
   { id: 'estoque', icon: Package, permission: 'gerenciarEstoque' },
@@ -154,6 +157,7 @@ export function App() {
     pdfAttachment: null,
     pdfAutoDownloaded: false,
   });
+  const [classificadosSearchHint, setClassificadosSearchHint] = useState('');
 
   const navItems = useMemo(() => {
     return NAV_ITEM_DEFS.map((def) => ({
@@ -170,6 +174,7 @@ export function App() {
           (item) =>
             item.id === 'dashboard' ||
             item.id === 'visitante_portal' ||
+            item.id === 'fornecedores' ||
             item.id === 'classificados' ||
             item.id === 'configuracoes'
         )
@@ -186,6 +191,7 @@ export function App() {
         'diario',
         'colaboradores',
         'compras',
+        'fornecedores',
         'orcamentos',
         'requisicoes',
         'estoque',
@@ -205,7 +211,7 @@ export function App() {
       if (item.id === 'orcamentos') {
         return store.hasPermission('verCompras') || store.hasPermission('assinarDocumentos');
       }
-      if (item.id === 'classificados' || item.id === 'configuracoes') {
+      if (item.id === 'fornecedores' || item.id === 'classificados' || item.id === 'configuracoes') {
         return true;
       }
       return store.hasPermission(item.permission);
@@ -228,6 +234,8 @@ export function App() {
         canManagePermissions:
           store.hasPermission('gerenciarPermissoes') || store.activeRole === 'gestor',
         classificados: store.classificados,
+        fornecedores: store.fornecedores,
+        fornecedorAnunciantes: store.fornecedorAnunciantes,
       }),
     [currentTabItem.id, store.activeProject, store.activeRole, store]
   );
@@ -341,6 +349,8 @@ export function App() {
         canManagePermissions:
           store.hasPermission('gerenciarPermissoes') || store.activeRole === 'gestor',
         classificados: store.classificados,
+        fornecedores: store.fornecedores,
+        fornecedorAnunciantes: store.fornecedorAnunciantes,
       }).flatMap((g) => g.items);
       if (nextTopics.length > 0) {
         setMobileDrawerStep('topics');
@@ -584,10 +594,43 @@ export function App() {
             onAddDocumentoCompra={store.addDocumentoCompra}
             onDeleteDocumentoCompra={store.deleteDocumentoCompra}
             onAddFornecedor={store.addFornecedor}
-            onDeleteFornecedor={store.deleteFornecedor}
             onOpenWhatsApp={(msg, phone, label) => openWhatsApp(msg, phone, label)}
             visitorPortalLocked={!store.hasFeature('visitante_portal')}
             onRequestVisitorUpgrade={() => store.openFeatureUpgradeModal('visitante_portal')}
+          />
+        );
+      case 'fornecedores':
+        return (
+          <FornecedoresView
+            project={store.activeProject}
+            activeRole={store.activeRole}
+            userProfile={store.activeUserProfile}
+            fornecedoresManuais={store.fornecedores}
+            fornecedorAnunciantes={store.fornecedorAnunciantes}
+            classificados={store.classificados}
+            canPublishAnunciante={store.canPublishFornecedorAnunciante}
+            activeAdvertiserKey={store.activeAdvertiserKey}
+            supabaseUserId={store.supabaseUserId}
+            fornecedorDriveConfig={store.fornecedorDriveConfig}
+            fornecedorPremium={store.fornecedorPremium}
+            isFornecedorPremiumActive={store.isFornecedorPremiumActive}
+            onUpdateFornecedorDriveConfig={store.updateFornecedorDriveConfig}
+            onActivateFornecedorPremium={store.activateFornecedorPremium}
+            onCancelFornecedorPremium={store.cancelFornecedorPremium}
+            onOpenClassificados={(hint) => {
+              setClassificadosSearchHint(hint || '');
+              setActiveTab('classificados');
+            }}
+            navSignal={activeNavSignal}
+            onTopicSync={topicSyncHandlers.fornecedores}
+            onAddManual={store.addFornecedor}
+            onUpdateManual={store.updateFornecedor}
+            onDeleteManual={store.deleteFornecedor}
+            onAddAnunciante={store.addFornecedorAnunciante}
+            onUpdateAnunciante={store.updateFornecedorAnunciante}
+            onDeleteAnunciante={store.deleteFornecedorAnunciante}
+            onRequestUpgrade={() => store.openFeatureUpgradeModal('classificados')}
+            onOpenWhatsApp={(msg, phone, label) => openWhatsApp(msg, phone, label)}
           />
         );
       case 'orcamentos':
@@ -689,6 +732,7 @@ export function App() {
             onActivateVisitantePremium={store.activateVisitantePremium}
             onCancelVisitantePremium={store.cancelVisitantePremium}
             onRequestPlanUpgrade={() => store.openFeatureUpgradeModal('classificados')}
+            initialSearchTerm={classificadosSearchHint}
             navSignal={activeNavSignal}
             onTopicSync={topicSyncHandlers.classificados}
             onAddClassificado={store.addClassificado}
@@ -1058,7 +1102,12 @@ export function App() {
               );
             })}
 
-            {/* Botão Suporte abaixo da aba Configurações */}
+          </nav>
+        </div>
+
+        {/* Support & Logout */}
+        {!compact ? (
+          <div className="border-t border-slate-800 p-4 space-y-2.5">
             <button
               type="button"
               onClick={() => {
@@ -1066,14 +1115,10 @@ export function App() {
                 setSuporteOpen(true);
               }}
               title="Chat / Suporte · Chat do Gestor, WhatsApp & Chat Offline"
-              className={`group flex w-full items-center ${
-                compact
-                  ? 'justify-center p-2.5'
-                  : 'justify-between gap-2.5 px-3 py-2.5 text-xs'
-              } rounded-xl font-medium transition-all duration-150 whitespace-nowrap ${
+              className={`group flex w-full items-center justify-between gap-2.5 rounded-xl border px-3 py-2.5 text-xs font-medium transition-all duration-150 whitespace-nowrap ${
                 suporteOpen
-                  ? 'bg-emerald-700 text-white font-semibold shadow-sm'
-                  : 'text-slate-200 hover:bg-slate-800/85 hover:text-white'
+                  ? 'border-emerald-600 bg-emerald-700 text-white font-semibold shadow-sm'
+                  : 'maisobra-rail-surface text-slate-200 hover:bg-slate-800 hover:text-white'
               }`}
             >
               <span className="flex items-center gap-2.5 min-w-0">
@@ -1082,56 +1127,26 @@ export function App() {
                     suporteOpen ? 'text-white' : 'text-emerald-400 group-hover:text-white'
                   }`}
                 />
-                {!compact && <span className="truncate">Chat / Suporte</span>}
+                <span className="truncate">Chat / Suporte</span>
               </span>
-              {!compact && (
-                <span className="flex items-center gap-1.5 shrink-0">
-                  {(store.activeProject.suporteMensagens?.length || 0) +
-                    store.offlineChatMessages.length >
-                    0 && (
-                    <span className="font-mono text-[10px] tabular-nums text-slate-300">
-                      {(store.activeProject.suporteMensagens?.length || 0) +
-                        store.offlineChatMessages.length}
-                    </span>
-                  )}
-                  <ChevronRight className="h-3.5 w-3.5 text-slate-400 opacity-60 group-hover:opacity-100" />
-                </span>
-              )}
+              <span className="flex items-center gap-1.5 shrink-0">
+                {(store.activeProject.suporteMensagens?.length || 0) +
+                  store.offlineChatMessages.length >
+                  0 && (
+                  <span className="font-mono text-[10px] tabular-nums text-slate-300">
+                    {(store.activeProject.suporteMensagens?.length || 0) +
+                      store.offlineChatMessages.length}
+                  </span>
+                )}
+                <ChevronRight
+                  className={`h-3.5 w-3.5 transition-opacity ${
+                    suporteOpen
+                      ? 'text-white opacity-100'
+                      : 'text-slate-400 opacity-60 group-hover:opacity-100'
+                  }`}
+                />
+              </span>
             </button>
-          </nav>
-        </div>
-
-        {/* User Footer & Logout */}
-        {!compact ? (
-          <div className="border-t border-slate-800 p-4 space-y-2.5">
-            {store.activeUserProfile.nome && (
-              <button
-                type="button"
-                onClick={() => handleNavigate('configuracoes', { fromDrawer: inDrawer })}
-                className="maisobra-rail-surface flex w-full items-center gap-2.5 rounded-xl border px-2.5 py-2 text-left hover:bg-slate-800 transition-colors"
-              >
-                <div className="h-8 w-8 shrink-0 overflow-hidden rounded-lg bg-slate-800 border border-slate-700 flex items-center justify-center">
-                  {store.activeUserProfile.avatarUrl ? (
-                    <DriveImage
-                      src={store.activeUserProfile.avatarUrl}
-                      alt={store.activeUserProfile.nome}
-                      className="h-full w-full object-cover"
-                      compactFallback
-                    />
-                  ) : (
-                    <User className="h-4 w-4 text-slate-200" />
-                  )}
-                </div>
-                <div className="min-w-0 flex-1">
-                  <p className="truncate text-xs font-semibold text-white">
-                    {store.activeUserProfile.nome}
-                  </p>
-                  <p className="truncate text-[10px] text-slate-300">
-                    {store.activeUserProfile.cargo || roleNames[store.activeRole]}
-                  </p>
-                </div>
-              </button>
-            )}
 
             <PWAInstallButton variant="sidebar" />
 
@@ -1148,20 +1163,19 @@ export function App() {
           <div className="border-t border-slate-800 p-2 flex flex-col items-center gap-2">
             <button
               type="button"
-              onClick={() => handleNavigate('configuracoes')}
-              title={store.activeUserProfile.nome || roleNames[store.activeRole]}
-              className="flex h-9 w-9 items-center justify-center rounded-xl border border-slate-700 bg-slate-800 text-white hover:bg-slate-700 overflow-hidden"
+              onClick={() => {
+                setMobileMenuOpen(false);
+                setSuporteOpen(true);
+              }}
+              title="Chat / Suporte · Chat do Gestor, WhatsApp & Chat Offline"
+              aria-label="Chat / Suporte"
+              className={`flex h-9 w-9 items-center justify-center rounded-xl border transition-colors ${
+                suporteOpen
+                  ? 'border-emerald-600 bg-emerald-700 text-white'
+                  : 'border-slate-700 bg-slate-800 text-emerald-400 hover:bg-slate-700 hover:text-white'
+              }`}
             >
-              {store.activeUserProfile.avatarUrl ? (
-                <DriveImage
-                  src={store.activeUserProfile.avatarUrl}
-                  alt={store.activeUserProfile.nome}
-                  className="h-full w-full object-cover"
-                  compactFallback
-                />
-              ) : (
-                <User className="h-4 w-4" />
-              )}
+              <Headphones className="h-4 w-4" />
             </button>
             <button
               type="button"
@@ -1279,6 +1293,18 @@ export function App() {
           onAddClassificado={store.addClassificado}
           onUpdateClassificado={store.updateClassificado}
           onDeleteClassificado={store.deleteClassificado}
+          fornecedorAnunciantes={store.fornecedorAnunciantes}
+          fornecedorDriveConfig={store.fornecedorDriveConfig}
+          fornecedorPremium={store.fornecedorPremium}
+          isFornecedorPremiumActive={store.isFornecedorPremiumActive}
+          canPublishFornecedorAnunciante={store.canPublishFornecedorAnunciante}
+          supabaseUserId={store.supabaseUserId}
+          onUpdateFornecedorDriveConfig={store.updateFornecedorDriveConfig}
+          onActivateFornecedorPremium={store.activateFornecedorPremium}
+          onCancelFornecedorPremium={store.cancelFornecedorPremium}
+          onAddFornecedorAnunciante={store.addFornecedorAnunciante}
+          onUpdateFornecedorAnunciante={store.updateFornecedorAnunciante}
+          onDeleteFornecedorAnunciante={store.deleteFornecedorAnunciante}
           onOpenWhatsApp={(msg, phone, label) => openWhatsApp(msg, phone, label)}
           onLogout={store.logoutAnunciante}
         />
@@ -1450,6 +1476,67 @@ export function App() {
                 </button>
               )}
 
+              {(resolvedLayout === 'topbar' || effectiveDevice === 'mobile') && (
+                <div
+                  className={`items-center gap-2 mr-0.5 shrink-0 ${
+                    effectiveDevice === 'mobile' ? 'hidden min-[360px]:inline-flex' : 'inline-flex'
+                  }`}
+                >
+                  <BrandMark className="h-7 w-7 shrink-0" inverted />
+                  {effectiveDevice !== 'mobile' && (
+                    <span className="font-display text-lg font-extrabold tracking-tight text-white whitespace-nowrap">
+                      MaisObra
+                    </span>
+                  )}
+                </div>
+              )}
+
+              {/* Logged-in User Indicator (Left side of header, aligned with Reportar Bug) */}
+              {(() => {
+                const loggedRole = store.loggedInRole ?? store.activeRole;
+                const loggedRoleLabel = roleNames[loggedRole];
+                const loggedUserName = store.activeUserProfile.nome?.trim() || '';
+                const showDistinctName =
+                  Boolean(loggedUserName) &&
+                  loggedUserName.toLowerCase() !== loggedRoleLabel.toLowerCase();
+                const fullLabel = showDistinctName
+                  ? `Usuário logado: ${loggedUserName} (${loggedRoleLabel})`
+                  : `Usuário logado: ${loggedRoleLabel}`;
+                return (
+                  <div
+                    data-testid="header-logged-user"
+                    className="inline-flex min-h-[36px] min-w-0 max-w-[165px] sm:max-w-[260px] lg:max-w-[340px] items-center gap-1.5 rounded-lg border border-slate-700 bg-slate-800/90 px-2 sm:px-2.5 py-1 text-slate-100 shrink"
+                    title={fullLabel}
+                    aria-label={fullLabel}
+                  >
+                    <User
+                      className={`h-3.5 w-3.5 shrink-0 ${
+                        loggedRole === 'gestor'
+                          ? 'text-blue-400'
+                          : loggedRole === 'construtor'
+                          ? 'text-amber-400'
+                          : loggedRole === 'cliente'
+                          ? 'text-emerald-400'
+                          : 'text-purple-400'
+                      }`}
+                    />
+                    <div className="flex items-center gap-1.5 min-w-0 text-[11px] leading-tight">
+                      <span className="hidden md:inline shrink-0 text-slate-400 font-medium">
+                        Usuário:
+                      </span>
+                      <span className="truncate font-semibold text-white">
+                        {showDistinctName ? loggedUserName : loggedRoleLabel}
+                      </span>
+                      {showDistinctName && (
+                        <span className="hidden sm:inline-block shrink-0 border-l border-slate-600 pl-1.5 text-[10px] font-semibold uppercase tracking-wide text-slate-300">
+                          {loggedRoleLabel}
+                        </span>
+                      )}
+                    </div>
+                  </div>
+                );
+              })()}
+
               {!mobilePreview &&
                 (resolvedLayout === 'sidebar' || resolvedLayout === 'compact') &&
                 !topicsOpen &&
@@ -1465,21 +1552,6 @@ export function App() {
                     <span className="hidden sm:inline">Tópicos</span>
                   </button>
                 )}
-
-              {(resolvedLayout === 'topbar' || effectiveDevice === 'mobile') && (
-                <div
-                  className={`items-center gap-2 mr-0.5 shrink-0 ${
-                    effectiveDevice === 'mobile' ? 'hidden min-[360px]:inline-flex' : 'inline-flex'
-                  }`}
-                >
-                  <BrandMark className="h-7 w-7 shrink-0" inverted />
-                  {effectiveDevice !== 'mobile' && (
-                    <span className="font-display text-lg font-extrabold tracking-tight text-white whitespace-nowrap">
-                      MaisObra
-                    </span>
-                  )}
-                </div>
-              )}
 
               {resolvedLayout === 'topbar' &&
                 effectiveDevice !== 'mobile' &&

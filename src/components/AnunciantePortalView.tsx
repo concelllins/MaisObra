@@ -3,12 +3,14 @@ import {
   Eye,
   LogOut,
   Sparkles,
+  Store,
   Tag,
   User,
 } from 'lucide-react';
 import {
   AnuncianteAccount,
   ClassificadoItem,
+  Fornecedor,
   GoogleDriveProjectConfig,
   ObraProject,
   UserProfile,
@@ -17,9 +19,10 @@ import {
 import { PAYMENT_ENFORCEMENT_ENABLED } from '../config/plans';
 import { BrandMark } from './BrandMark';
 import { ClassificadosView } from './ClassificadosView';
+import { FornecedoresView } from './FornecedoresView';
 import { AppDemoPreviewView } from './AppDemoPreviewView';
 
-type AnuncianteTab = 'classificados' | 'demo';
+type AnuncianteTab = 'classificados' | 'fornecedores' | 'demo';
 
 interface AnunciantePortalViewProps {
   account: AnuncianteAccount;
@@ -35,6 +38,18 @@ interface AnunciantePortalViewProps {
   onAddClassificado: (item: Omit<ClassificadoItem, 'id' | 'criadoEm'>) => ClassificadoItem;
   onUpdateClassificado: (id: string, patch: Partial<ClassificadoItem>) => void;
   onDeleteClassificado: (id: string) => void;
+  fornecedorAnunciantes: Fornecedor[];
+  fornecedorDriveConfig?: GoogleDriveProjectConfig;
+  fornecedorPremium?: VisitantePremiumSubscription;
+  isFornecedorPremiumActive?: boolean;
+  canPublishFornecedorAnunciante?: boolean;
+  supabaseUserId?: string | null;
+  onUpdateFornecedorDriveConfig?: (config: GoogleDriveProjectConfig | undefined) => void;
+  onActivateFornecedorPremium?: (provider?: VisitantePremiumSubscription['billingProvider']) => void;
+  onCancelFornecedorPremium?: () => void;
+  onAddFornecedorAnunciante: (item: Omit<Fornecedor, 'id'>) => Fornecedor;
+  onUpdateFornecedorAnunciante: (id: string, patch: Partial<Fornecedor>) => void;
+  onDeleteFornecedorAnunciante: (id: string) => void;
   onOpenWhatsApp: (message?: string, phone?: string, label?: string) => void;
   onLogout: () => void;
 }
@@ -53,10 +68,23 @@ export const AnunciantePortalView: React.FC<AnunciantePortalViewProps> = ({
   onAddClassificado,
   onUpdateClassificado,
   onDeleteClassificado,
+  fornecedorAnunciantes,
+  fornecedorDriveConfig,
+  fornecedorPremium,
+  isFornecedorPremiumActive = false,
+  canPublishFornecedorAnunciante,
+  supabaseUserId,
+  onUpdateFornecedorDriveConfig,
+  onActivateFornecedorPremium,
+  onCancelFornecedorPremium,
+  onAddFornecedorAnunciante,
+  onUpdateFornecedorAnunciante,
+  onDeleteFornecedorAnunciante,
   onOpenWhatsApp,
   onLogout,
 }) => {
   const [activeTab, setActiveTab] = useState<AnuncianteTab>('classificados');
+  const [classificadosSearchHint, setClassificadosSearchHint] = useState('');
 
   const advertiserProfile: UserProfile = useMemo(
     () => ({
@@ -87,7 +115,7 @@ export const AnunciantePortalView: React.FC<AnunciantePortalViewProps> = ({
                 </span>
               </div>
               <p className="text-[11px] text-slate-500 truncate">
-                Classificados Globais &amp; Prévia do App
+                Classificados, Fornecedores (independentes) &amp; Prévia do App
               </p>
             </div>
           </div>
@@ -104,6 +132,18 @@ export const AnunciantePortalView: React.FC<AnunciantePortalViewProps> = ({
             >
               <Tag className="h-3.5 w-3.5" />
               Classificados
+            </button>
+            <button
+              type="button"
+              onClick={() => setActiveTab('fornecedores')}
+              className={`inline-flex items-center gap-1.5 rounded-lg px-3.5 py-2 text-xs font-semibold transition-colors whitespace-nowrap ${
+                activeTab === 'fornecedores'
+                  ? 'bg-blue-700 text-white shadow-xs'
+                  : 'text-slate-700 hover:bg-white'
+              }`}
+            >
+              <Store className="h-3.5 w-3.5" />
+              Fornecedores
             </button>
             <button
               type="button"
@@ -182,6 +222,37 @@ export const AnunciantePortalView: React.FC<AnunciantePortalViewProps> = ({
             onDeleteClassificado={onDeleteClassificado}
             onUpdateVisitanteAccount={() => {}}
             onOpenConfigVisitante={() => {}}
+            onOpenWhatsApp={onOpenWhatsApp}
+            initialSearchTerm={classificadosSearchHint}
+          />
+        ) : activeTab === 'fornecedores' ? (
+          <FornecedoresView
+            project={placeholderProject}
+            activeRole="visitante"
+            isAnunciantePortal
+            userProfile={advertiserProfile}
+            fornecedoresManuais={[]}
+            fornecedorAnunciantes={fornecedorAnunciantes}
+            classificados={classificados}
+            canPublishAnunciante={canPublishFornecedorAnunciante ?? isFornecedorPremiumActive}
+            activeAdvertiserKey={activeAdvertiserKey}
+            supabaseUserId={supabaseUserId}
+            fornecedorDriveConfig={fornecedorDriveConfig}
+            fornecedorPremium={fornecedorPremium}
+            isFornecedorPremiumActive={isFornecedorPremiumActive}
+            onUpdateFornecedorDriveConfig={onUpdateFornecedorDriveConfig}
+            onActivateFornecedorPremium={onActivateFornecedorPremium}
+            onCancelFornecedorPremium={onCancelFornecedorPremium}
+            onOpenClassificados={(hint) => {
+              setClassificadosSearchHint(hint || '');
+              setActiveTab('classificados');
+            }}
+            onAddManual={(item) => item as Fornecedor}
+            onUpdateManual={() => {}}
+            onDeleteManual={() => {}}
+            onAddAnunciante={onAddFornecedorAnunciante}
+            onUpdateAnunciante={onUpdateFornecedorAnunciante}
+            onDeleteAnunciante={onDeleteFornecedorAnunciante}
             onOpenWhatsApp={onOpenWhatsApp}
           />
         ) : (

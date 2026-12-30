@@ -128,6 +128,7 @@ const VALID_HELP_TABS = new Set([
   'diario',
   'colaboradores',
   'compras',
+  'fornecedores',
   'orcamentos',
   'requisicoes',
   'estoque',
@@ -177,8 +178,11 @@ MAPA COMPLETO DO MAISOBRA (Abas e Seções):
 5. Equipe / Colaboradores (tab: "colaboradores"):
    - Cadastro e controle de Contratados, Diaristas e Por Empreita.
 
-6. Compras & Fornecedores (tab: "compras"):
-   - Compras e Notas Fiscais, cadastro de Fornecedores e Envios de Visitantes.
+6. Compras (tab: "compras"):
+   - Compras e Notas Fiscais, recibos, romaneios e Envios de Visitantes.
+
+6.1. Fornecedores (tab: "fornecedores"):
+   - Diretório exclusivo de fornecedores com duas modalidades: Anunciantes Pagantes (globais, aparecem para todos os usuários de todas as obras de todos os gestores) e Cadastros Manuais (privados, aparecem apenas para o gestor que cadastrou, em todas as obras desse mesmo gestor).
 
 7. Orçamentos & Propostas (tab: "orcamentos"):
    - Propostas Comerciais, Orçamentos, Fotos de Produtos, Serviços Acabados (filtros Em Análise e Aprovadas).

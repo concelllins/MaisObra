@@ -31,6 +31,7 @@ export type TabId =
   | 'assinaturas'
   | 'financeiro'
   | 'compras'
+  | 'fornecedores'
   | 'orcamentos'
   | 'requisicoes'
   | 'estoque'
@@ -197,6 +198,7 @@ export interface ClassificadoItem {
   propostaPermuta?: string;
   aceitaFinanciamento?: boolean;
   fotosUrls: string[];
+  videosUrls?: string[];
   anuncianteNome: string;
   anuncianteEmpresa?: string;
   anuncianteTelefone: string;
@@ -335,6 +337,8 @@ export interface LancamentoFinanceiro {
   status: 'pago' | 'previsto' | 'atrasado';
 }
 
+export type FornecedorOrigem = 'manual' | 'anunciante';
+
 export interface Fornecedor {
   id: string;
   nome: string;
@@ -344,6 +348,24 @@ export interface Fornecedor {
   email: string;
   cidade: string;
   observacoes: string;
+  origem?: FornecedorOrigem;
+  isAnunciantePagante?: boolean;
+  ownerId?: string;
+  ownerWorkspaceId?: string;
+  anuncianteId?: string;
+  anunciantePerfil?: ClassificadoAuthorRole;
+  estado?: string;
+  regiao?: ClassificadoRegiao;
+  siteUrl?: string;
+  logoUrl?: string;
+  fotoTipo?: 'empresa' | 'logo' | 'prestador';
+  googleDriveFolderUrl?: string;
+  especialidades?: string[];
+  statusAnuncio?: 'ativo' | 'pausado';
+  planoAnunciante?: string;
+  destaque?: boolean;
+  criadoEm?: string;
+  atualizadoEm?: string;
 }
 
 export type DocumentoCompraTipo = 'nota_fiscal' | 'recibo' | 'romaneio';

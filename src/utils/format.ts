@@ -70,7 +70,14 @@ export async function generateSignatureHash(payload: string): Promise<string> {
 
 export function downloadCSV(filename: string, headers: string[], rows: (string | number)[][]): void {
   const escapeCell = (cell: string | number) => {
-    const str = String(cell ?? '');
+    let str = String(cell ?? '');
+    if (
+      typeof cell === 'string' &&
+      /^[=+\-@\t\r]/.test(str) &&
+      !/^-?\d+([.,]\d+)?$/.test(str.trim())
+    ) {
+      str = `'${str}`;
+    }
     if (str.includes(';') || str.includes('"') || str.includes('\n')) {
       return `"${str.replace(/"/g, '""')}"`;
     }

@@ -34,6 +34,14 @@ interface ClassificadosDriveCardProps {
   driveConfig?: GoogleDriveProjectConfig;
   canEdit: boolean;
   onUpdateDriveConfig: (config: GoogleDriveProjectConfig | undefined) => void;
+  sectionId?: string;
+  title?: string;
+  subtitle?: string;
+  defaultFolderPrefix?: string;
+  scopeLabel?: string;
+  emptyHint?: string;
+  createFolderLabel?: string;
+  folderHintLabel?: string;
 }
 
 export const ClassificadosDriveCard: React.FC<ClassificadosDriveCardProps> = ({
@@ -42,6 +50,14 @@ export const ClassificadosDriveCard: React.FC<ClassificadosDriveCardProps> = ({
   driveConfig,
   canEdit,
   onUpdateDriveConfig,
+  sectionId = 'sec-classif-drive',
+  title = 'Meu Google Drive dos Classificados (Independente de Obras e Fornecedores)',
+  subtitle = 'Cada anunciante vincula sua própria pasta para fotos e vídeos de terrenos, reformas, construções, serviços e portfólios',
+  defaultFolderPrefix = 'MaisObra Classificados',
+  scopeLabel = 'catálogo de Classificados',
+  emptyHint = 'Ative a publicação nos Classificados (Gestor Prata+ ou Plano Anunciante Classificados) para vincular seu próprio Google Drive e armazenar fotos e vídeos dos seus anúncios.',
+  createFolderLabel = 'Criar nova pasta para Classificados',
+  folderHintLabel = 'Entre com sua conta Google pessoal ou empresarial para escolher a pasta exclusiva dos seus anúncios de Classificados.',
 }) => {
   const [authSnap, setAuthSnap] = useState<DriveAuthSnapshot>(getDriveAuthSnapshot);
   const [signingIn, setSigningIn] = useState(false);
@@ -50,7 +66,7 @@ export const ClassificadosDriveCard: React.FC<ClassificadosDriveCardProps> = ({
   const [foldersLoaded, setFoldersLoaded] = useState(false);
   const [searchTerm, setSearchTerm] = useState('');
   const [newFolderName, setNewFolderName] = useState(
-    `MaisObra Classificados - ${advertiserLabel || 'Anunciante'}`
+    `${defaultFolderPrefix} - ${advertiserLabel || 'Anunciante'}`
   );
   const [folderUrlInput, setFolderUrlInput] = useState('');
   const [busyAction, setBusyAction] = useState(false);
@@ -127,7 +143,7 @@ export const ClassificadosDriveCard: React.FC<ClassificadosDriveCardProps> = ({
     });
     setShowPicker(false);
     setFolderUrlInput('');
-    setSuccessMsg(`Pasta "${folder.name}" vinculada exclusivamente ao seu catálogo de Classificados.`);
+    setSuccessMsg(`Pasta "${folder.name}" vinculada exclusivamente ao seu ${scopeLabel}.`);
     setErrorMsg(null);
   };
 
@@ -175,7 +191,7 @@ export const ClassificadosDriveCard: React.FC<ClassificadosDriveCardProps> = ({
 
   return (
     <section
-      id="sec-classif-drive"
+      id={sectionId}
       className="rounded-xl border border-slate-200 bg-white overflow-hidden"
     >
       <div className="flex flex-wrap items-center justify-between gap-3 border-b border-slate-200 bg-slate-50 px-5 py-3.5">
@@ -184,12 +200,8 @@ export const ClassificadosDriveCard: React.FC<ClassificadosDriveCardProps> = ({
             <HardDrive className="h-4 w-4" />
           </div>
           <div className="min-w-0">
-            <h2 className="text-xs font-bold text-slate-900">
-              Meu Google Drive dos Classificados (Independente de Obras)
-            </h2>
-            <p className="text-[11px] text-slate-500">
-              Cada anunciante vincula sua própria pasta para fotos de terrenos, reformas, construções, serviços e portfólios
-            </p>
+            <h2 className="text-xs font-bold text-slate-900">{title}</h2>
+            <p className="text-[11px] text-slate-500">{subtitle}</p>
           </div>
         </div>
 
@@ -247,7 +259,7 @@ export const ClassificadosDriveCard: React.FC<ClassificadosDriveCardProps> = ({
                   onClick={() => {
                     onUpdateDriveConfig(undefined);
                     setShowPicker(true);
-                    setSuccessMsg('Google Drive desvinculado do seu catálogo de Classificados.');
+                    setSuccessMsg(`Google Drive desvinculado do seu ${scopeLabel}.`);
                   }}
                   className="inline-flex items-center gap-1 rounded-lg border border-red-200 bg-white px-3 py-1.5 text-[11px] font-semibold text-red-700 hover:bg-red-50"
                 >
@@ -271,9 +283,7 @@ export const ClassificadosDriveCard: React.FC<ClassificadosDriveCardProps> = ({
         )}
 
         {!canEdit && !driveConfig?.enabled && (
-          <p className="text-xs text-slate-500">
-            Ative a publicação nos Classificados (Gestor Prata+ ou Plano Anunciante R$ 39,90/mês) para vincular seu próprio Google Drive e armazenar fotos dos seus anúncios e portfólios.
-          </p>
+          <p className="text-xs text-slate-500">{emptyHint}</p>
         )}
 
         {canEdit && showPicker && (
@@ -286,7 +296,7 @@ export const ClassificadosDriveCard: React.FC<ClassificadosDriveCardProps> = ({
                     <strong className="text-slate-900">{authSnap.userEmail || 'Conta Google'}</strong>
                   </>
                 ) : (
-                  'Entre com sua conta Google pessoal ou empresarial para escolher a pasta exclusiva dos seus anúncios.'
+                  folderHintLabel
                 )}
               </div>
               {authSnap.accessToken ? (
@@ -328,7 +338,7 @@ export const ClassificadosDriveCard: React.FC<ClassificadosDriveCardProps> = ({
                 >
                   <label className="flex items-center gap-1.5 text-xs font-semibold text-slate-800">
                     <FolderPlus className="h-3.5 w-3.5 text-blue-700" />
-                    Criar nova pasta para Classificados
+                    {createFolderLabel}
                   </label>
                   <div className="flex gap-2">
                     <input
@@ -416,7 +426,7 @@ export const ClassificadosDriveCard: React.FC<ClassificadosDriveCardProps> = ({
                 ) : (
                   foldersLoaded && (
                     <p className="text-[11px] text-slate-500">
-                      Nenhuma pasta encontrada. Crie uma nova pasta acima para seus Classificados.
+                      Nenhuma pasta encontrada. Crie uma nova pasta acima para o seu {scopeLabel}.
                     </p>
                   )
                 )}

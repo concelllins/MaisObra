@@ -1,4 +1,4 @@
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import {
   AlertTriangle,
   Archive,
@@ -683,13 +683,42 @@ export const ConfiguracoesView: React.FC<ConfiguracoesViewProps> = ({
   const [showAccessPass, setShowAccessPass] = useState(false);
   const [accessSaved, setAccessSaved] = useState(false);
   const [accessError, setAccessError] = useState('');
+  const [syncingAccess, setSyncingAccess] = useState(false);
+  const [syncingInvite, setSyncingInvite] = useState(false);
   const [copiedInvite, setCopiedInvite] = useState(false);
   const [copiedObraCode, setCopiedObraCode] = useState(false);
 
+  const prevAccessProjectIdRef = useRef<string>(project.id);
+  const skipDraftSyncRef = useRef<boolean>(false);
+
   useEffect(() => {
-    setAccessDrafts(buildRoleAccessDrafts(project));
-    setAccessError('');
-    setAccessSaved(false);
+    if (prevAccessProjectIdRef.current !== project.id) {
+      prevAccessProjectIdRef.current = project.id;
+      skipDraftSyncRef.current = false;
+      setAccessDrafts(buildRoleAccessDrafts(project));
+      setAccessError('');
+      setAccessSaved(false);
+      return;
+    }
+    if (skipDraftSyncRef.current) {
+      skipDraftSyncRef.current = false;
+      return;
+    }
+    const nextDrafts = buildRoleAccessDrafts(project);
+    setAccessDrafts((prev) => ({
+      construtor: {
+        ...nextDrafts.construtor,
+        password: prev.construtor.password || nextDrafts.construtor.password,
+      },
+      cliente: {
+        ...nextDrafts.cliente,
+        password: prev.cliente.password || nextDrafts.cliente.password,
+      },
+      visitante: {
+        ...nextDrafts.visitante,
+        password: prev.visitante.password || nextDrafts.visitante.password,
+      },
+    }));
   }, [project.id, project.projectAccounts, project.projectProfiles]);
 
   const currentDraft = accessDrafts[selectedAccessRole];
@@ -742,7 +771,7 @@ export const ConfiguracoesView: React.FC<ConfiguracoesViewProps> = ({
   const selectedRoleMeta = getRolePlanMeta(selectedAccessRole);
   const selectedRoleLocked = selectedRoleMeta.featureLocked;
 
-  const handleSaveUnifiedAccess = (e: React.FormEvent) => {
+  const handleSaveUnifiedAccess = async (e: React.FormEvent) => {
     e.preventDefault();
     setAccessError('');
     setAccessSaved(false);
@@ -768,8 +797,10 @@ export const ConfiguracoesView: React.FC<ConfiguracoesViewProps> = ({
     }
 
     const formattedDoc = formatCpfCnpjBR(nextDoc);
+    const docDigits = formattedDoc.replace(/\D/g, '');
+    skipDraftSyncRef.current = true;
     const res = onUpdateProjectAuthAccount(selectedAccessRole, {
-      username: project.projectAccounts[selectedAccessRole].username || selectedAccessRole,
+      username: docDigits || project.projectAccounts[selectedAccessRole].username || selectedAccessRole,
       cpfCnpj: formattedDoc,
       ...(nextPass ? { password: nextPass } : {}),
       ativo: currentDraft.ativo,
@@ -777,6 +808,7 @@ export const ConfiguracoesView: React.FC<ConfiguracoesViewProps> = ({
       observacoes: currentDraft.obs.trim(),
     });
     if (res && res.ok === false) {
+      skipDraftSyncRef.current = false;
       updateCurrentDraft({ ativo: project.projectAccounts[selectedAccessRole].ativo });
       return;
     }
@@ -784,8 +816,25 @@ export const ConfiguracoesView: React.FC<ConfiguracoesViewProps> = ({
       nome: currentDraft.displayName.trim() || currentRoleLabel,
       cpf: formattedDoc,
     });
+    updateCurrentDraft({ cpfCnpj: formattedDoc, password: nextPass });
+
+    if (supabaseStatus.configured && supabaseStatus.tablesReady) {
+      setSyncingAccess(true);
+      try {
+        const syncRes = await onSyncSupabaseNow();
+        if (!syncRes.ok) {
+          setAccessError(
+            syncRes.error || 'Não foi possível gravar o acesso no Supabase. Tente novamente.'
+          );
+          return;
+        }
+      } finally {
+        setSyncingAccess(false);
+      }
+    }
+
     setAccessSaved(true);
-    setTimeout(() => setAccessSaved(false), 2500);
+    setTimeout(() => setAccessSaved(false), 3500);
   };
 
   const handleGenerateAccessPassword = () => {
@@ -2739,7 +2788,7 @@ export const ConfiguracoesView: React.FC<ConfiguracoesViewProps> = ({
           {/* Formulário contextual para o perfil escolhido */}
           {activeAddRole && (
             <form
-              onSubmit={(e) => {
+              onSubmit={async (e) => {
                 e.preventDefault();
                 setInviteError(null);
                 setInviteSaved(null);
@@ -2765,9 +2814,23 @@ export const ConfiguracoesView: React.FC<ConfiguracoesViewProps> = ({
                   setInviteError(res.error ?? 'Não foi possível adicionar o usuário.');
                   return;
                 }
+                if (supabaseStatus.configured && supabaseStatus.tablesReady) {
+                  setSyncingInvite(true);
+                  try {
+                    const syncRes = await onSyncSupabaseNow();
+                    if (!syncRes.ok) {
+                      setInviteError(
+                        syncRes.error || 'Usuário salvo localmente, mas falhou ao gravar no Supabase.'
+                      );
+                      return;
+                    }
+                  } finally {
+                    setSyncingInvite(false);
+                  }
+                }
                 resetInviteForm();
                 setActiveAddRole(null);
-                setInviteSaved(`${roleLabel} adicionado com sucesso dentro da cota do plano.`);
+                setInviteSaved(`${roleLabel} adicionado e sincronizado com sucesso dentro da cota do plano.`);
                 setTimeout(() => setInviteSaved(null), 3500);
               }}
               className="rounded-xl border border-blue-200 bg-blue-50/30 p-4 space-y-3"
@@ -2985,17 +3048,21 @@ export const ConfiguracoesView: React.FC<ConfiguracoesViewProps> = ({
               <div className="flex justify-end">
                 <button
                   type="submit"
-                  className="inline-flex items-center gap-1.5 rounded-lg bg-blue-700 px-4 py-2 text-xs font-semibold text-white hover:bg-blue-800 whitespace-nowrap"
+                  disabled={syncingInvite}
+                  className="inline-flex items-center gap-1.5 rounded-lg bg-blue-700 px-4 py-2 text-xs font-semibold text-white hover:bg-blue-800 disabled:opacity-60 whitespace-nowrap"
                 >
                   <UserPlus className="h-3.5 w-3.5" />
-                  Salvar{' '}
-                  {activeAddRole === 'gestor'
-                    ? 'Gestor'
-                    : activeAddRole === 'construtor'
-                      ? 'Construtor'
-                      : activeAddRole === 'visitante'
-                        ? 'Visitante'
-                        : 'Cliente'}
+                  {syncingInvite
+                    ? 'Salvando...'
+                    : `Salvar ${
+                        activeAddRole === 'gestor'
+                          ? 'Gestor'
+                          : activeAddRole === 'construtor'
+                            ? 'Construtor'
+                            : activeAddRole === 'visitante'
+                              ? 'Visitante'
+                              : 'Cliente'
+                      }`}
                 </button>
               </div>
             </form>
@@ -3196,8 +3263,12 @@ export const ConfiguracoesView: React.FC<ConfiguracoesViewProps> = ({
                   checked={currentDraft.ativo}
                   onChange={(e) => {
                     const next = e.target.checked;
+                    skipDraftSyncRef.current = true;
                     const res = onUpdateProjectAuthAccount(selectedAccessRole, { ativo: next });
-                    if (res && res.ok === false) return;
+                    if (res && res.ok === false) {
+                      skipDraftSyncRef.current = false;
+                      return;
+                    }
                     updateCurrentDraft({ ativo: next });
                   }}
                   className="h-4 w-4 rounded border-slate-300 text-blue-700 focus:ring-blue-600"
@@ -3454,8 +3525,11 @@ export const ConfiguracoesView: React.FC<ConfiguracoesViewProps> = ({
                   Enviar Convite via WhatsApp
                 </button>
                 {accessSaved && (
-                  <span className="inline-flex items-center gap-1 text-xs font-medium text-emerald-700">
-                    <Check className="h-3.5 w-3.5" /> {copy.savedFeedback}
+                  <span className={`inline-flex items-center gap-1 text-xs font-medium ${currentDraft.ativo ? 'text-emerald-700' : 'text-amber-700'}`}>
+                    <Check className="h-3.5 w-3.5" />{' '}
+                    {currentDraft.ativo
+                      ? copy.savedFeedback
+                      : 'Salvo! Marque "Acesso Habilitado" acima para liberar o login.'}
                   </span>
                 )}
                 {accessError && (
@@ -3465,8 +3539,9 @@ export const ConfiguracoesView: React.FC<ConfiguracoesViewProps> = ({
 
               <button
                 type={selectedRoleLocked ? 'button' : 'submit'}
+                disabled={syncingAccess}
                 onClick={selectedRoleLocked ? () => onRequestVisitorUpgrade?.() : undefined}
-                className={`inline-flex items-center gap-1.5 rounded-lg px-4 py-2 text-xs font-semibold whitespace-nowrap ${
+                className={`inline-flex items-center gap-1.5 rounded-lg px-4 py-2 text-xs font-semibold whitespace-nowrap disabled:opacity-60 ${
                   selectedRoleLocked
                     ? 'border border-amber-300 bg-amber-50 text-amber-900 hover:bg-amber-100'
                     : 'bg-blue-700 text-white hover:bg-blue-800'
@@ -3475,7 +3550,9 @@ export const ConfiguracoesView: React.FC<ConfiguracoesViewProps> = ({
                 {selectedRoleLocked && <Lock className="h-3.5 w-3.5 text-amber-600" />}
                 {selectedRoleLocked
                   ? `Liberar no Plano Prata (${PLAN_CONFIGS.prata.priceFormatted}/mês)`
-                  : `Salvar Acesso do ${currentRoleLabel}`}
+                  : syncingAccess
+                    ? 'Salvando na nuvem...'
+                    : `Salvar Acesso do ${currentRoleLabel}`}
               </button>
             </div>
           </form>
