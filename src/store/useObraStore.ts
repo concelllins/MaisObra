@@ -8,6 +8,7 @@ import {
   BugReportItem,
   ClassificadoAvaliacao,
   ClassificadoItem,
+  ClassificadosPlanTier,
   ColaboradorFalta,
   ColaboradorItem,
   ColaboradorPagamento,
@@ -59,6 +60,7 @@ import {
   checkCanAddUserRole,
   checkCanArchiveProject,
   checkCanCreateOrActivateProject,
+  CLASSIFICADOS_PLAN_CONFIGS,
   computeUsageCounts,
   createDefaultSubscription,
   getMinimumPlanForFeature,
@@ -89,6 +91,7 @@ import {
   fetchGlobalFornecedorAnunciantes,
   fetchPortalSnapshotFromSupabase,
   fetchWorkspaceFromSupabase,
+  subscribeClassificadosRealtime,
   subscribeFornecedorAnunciantesRealtime,
   upsertGlobalClassificado,
   upsertGlobalClassificadoAvaliacao,
@@ -101,14 +104,17 @@ import {
   RemoteWorkspaceSnapshot,
   saveObraToSupabase,
   saveWorkspaceToSupabase,
+  signInAnuncianteInSupabase,
   signInSupabaseEmail,
   signOutSupabase,
+  signUpAnuncianteInSupabase,
   signUpSupabaseEmail,
   subscribeWorkspaceRealtime,
   SupabaseHealthResult,
   SupabaseSyncResult,
   syncWorkspaceToSupabase,
   updateSupabaseUserPassword,
+  upsertAnuncianteProfileInSupabase,
 } from '../lib/supabaseRepository';
 
 export interface SupabaseCloudStatus {
@@ -713,6 +719,46 @@ export const DEFAULT_APP_SETTINGS: AppSettings = {
     linkUrl: '',
     imageDataUrl: '',
   },
+  propagandaClassificados5: {
+    ativo: true,
+    badgeLabel: 'Publicidade',
+    titulo: 'Banner 5 — Espaço Horizontal (Classificados)',
+    descricao:
+      'Espaço promocional exclusivo da aba Classificados (recomendado: 728×90 px).',
+    ctaLabel: 'Saiba mais',
+    linkUrl: '',
+    imageDataUrl: '',
+  },
+  propagandaClassificados6: {
+    ativo: true,
+    badgeLabel: 'Publicidade',
+    titulo: 'Banner 6 — Espaço Horizontal (Classificados)',
+    descricao:
+      'Segundo espaço promocional exclusivo da aba Classificados (recomendado: 728×90 px).',
+    ctaLabel: 'Saiba mais',
+    linkUrl: '',
+    imageDataUrl: '',
+  },
+  propagandaClassificados7: {
+    ativo: true,
+    badgeLabel: 'Publicidade',
+    titulo: 'Banner 7 — Espaço Horizontal (Classificados)',
+    descricao:
+      'Terceiro espaço promocional exclusivo da aba Classificados (abaixo do Banner 5, recomendado: 728×90 px).',
+    ctaLabel: 'Saiba mais',
+    linkUrl: '',
+    imageDataUrl: '',
+  },
+  propagandaClassificados8: {
+    ativo: true,
+    badgeLabel: 'Publicidade',
+    titulo: 'Banner 8 — Espaço Horizontal (Classificados)',
+    descricao:
+      'Quarto espaço promocional exclusivo da aba Classificados (abaixo do Banner 6, recomendado: 728×90 px).',
+    ctaLabel: 'Saiba mais',
+    linkUrl: '',
+    imageDataUrl: '',
+  },
 };
 
 export const DEFAULT_GESTOR_PROFILE: UserProfile = {
@@ -998,6 +1044,8 @@ function loadInitialState(): PersistedState {
     appSettings: DEFAULT_APP_SETTINGS,
     subscription: createDefaultSubscription(),
     teamMembers: [],
+    classificadosDriveConfigs: {},
+    visitantePremiumByKey: {},
     fornecedorPremiumByKey: {},
     fornecedorDriveConfigs: {},
     pendingSyncObraFields: {},
@@ -1260,6 +1308,30 @@ function sanitizeStateForLocalStorage(
             ? {
                 ...state.appSettings.propagandaVertical4,
                 imageDataUrl: sanitizeImageField(state.appSettings.propagandaVertical4.imageDataUrl, stripHeavyMedia),
+              }
+            : undefined,
+          propagandaClassificados5: state.appSettings.propagandaClassificados5
+            ? {
+                ...state.appSettings.propagandaClassificados5,
+                imageDataUrl: sanitizeImageField(state.appSettings.propagandaClassificados5.imageDataUrl, stripHeavyMedia),
+              }
+            : undefined,
+          propagandaClassificados6: state.appSettings.propagandaClassificados6
+            ? {
+                ...state.appSettings.propagandaClassificados6,
+                imageDataUrl: sanitizeImageField(state.appSettings.propagandaClassificados6.imageDataUrl, stripHeavyMedia),
+              }
+            : undefined,
+          propagandaClassificados7: state.appSettings.propagandaClassificados7
+            ? {
+                ...state.appSettings.propagandaClassificados7,
+                imageDataUrl: sanitizeImageField(state.appSettings.propagandaClassificados7.imageDataUrl, stripHeavyMedia),
+              }
+            : undefined,
+          propagandaClassificados8: state.appSettings.propagandaClassificados8
+            ? {
+                ...state.appSettings.propagandaClassificados8,
+                imageDataUrl: sanitizeImageField(state.appSettings.propagandaClassificados8.imageDataUrl, stripHeavyMedia),
               }
             : undefined,
         }
@@ -4033,6 +4105,75 @@ export function useObraStore() {
         return { ok: false, error: 'A senha deve ter pelo menos 6 caracteres.' };
       }
 
+      if (isSupabaseConfigured) {
+        const res = await signUpAnuncianteInSupabase({
+          nome: cleanNome,
+          empresa: input.empresa?.trim() || undefined,
+          email: cleanEmail,
+          telefone: cleanPhone,
+          password: cleanPass,
+        });
+        if (!res.ok) {
+          return { ok: false, error: res.error || 'Não foi possível criar a conta na nuvem.' };
+        }
+        if (res.needsEmailConfirmation || !res.account) {
+          return {
+            ok: false,
+            error:
+              res.error ||
+              'Conta criada! Confirme o link enviado ao seu e-mail para entrar no Portal do Anunciante.',
+          };
+        }
+        const nowIso = new Date().toISOString();
+        const cloudAcc = res.account;
+        const localMirror: AnuncianteAccount = {
+          id: cloudAcc.id,
+          nome: cloudAcc.nome,
+          empresa: cloudAcc.empresa,
+          email: cloudAcc.email,
+          telefone: cloudAcc.telefone,
+          password: '',
+          criadoEm: cloudAcc.criadoEm,
+        };
+        const advKey = `anunciante:${cloudAcc.id}`;
+        setSupabaseUserId(cloudAcc.id);
+        commitLocalState(
+          (prev) => ({
+            ...prev,
+            loggedInRole: null,
+            loggedInProjectId: null,
+            anuncianteAccounts: [
+              ...(prev.anuncianteAccounts || []).filter((a) => a.id !== cloudAcc.id && a.email.toLowerCase() !== cloudAcc.email),
+              localMirror,
+            ],
+            anuncianteSession: { accountId: cloudAcc.id, loggedInAt: nowIso },
+            visitantePremiumByKey: {
+              ...(prev.visitantePremiumByKey || {}),
+              [advKey]: {
+                ativo: cloudAcc.planoAtivo,
+                status: cloudAcc.planoAtivo ? 'active' : 'canceled',
+                planTier: cloudAcc.planTier,
+                precoMensal: cloudAcc.precoMensal,
+                maxAnuncios: cloudAcc.maxAnuncios,
+                maxDestaques: cloudAcc.maxDestaques,
+                currentPeriodEnd: cloudAcc.currentPeriodEnd,
+                updatedAt: nowIso,
+              },
+            },
+            ...(cloudAcc.googleDriveConfig
+              ? {
+                  classificadosDriveConfigs: {
+                    ...(prev.classificadosDriveConfigs || {}),
+                    [advKey]: cloudAcc.googleDriveConfig,
+                  },
+                }
+              : {}),
+          }),
+          { workspace: false }
+        );
+        return { ok: true };
+      }
+
       const existing = (stateRef.current.anuncianteAccounts || []).find(
         (a) => a.email.trim().toLowerCase() === cleanEmail
       );
@@ -4073,17 +4214,79 @@ export function useObraStore() {
     async (identifier: string, password: string): Promise<{ ok: boolean; error?: string }> => {
       const cleanId = identifier.trim().toLowerCase();
       const digitsId = identifier.replace(/\D/g, '');
+
+      if (isSupabaseConfigured && cleanId.includes('@')) {
+        const res = await signInAnuncianteInSupabase(cleanId, password);
+        if (!res.ok || !res.account) {
+          return {
+            ok: false,
+            error:
+              res.error ||
+              'E-mail ou senha incorretos. Se for seu primeiro acesso, crie sua conta de Anunciante.',
+          };
+        }
+        const nowIso = new Date().toISOString();
+        const cloudAcc = res.account;
+        const localMirror: AnuncianteAccount = {
+          id: cloudAcc.id,
+          nome: cloudAcc.nome,
+          empresa: cloudAcc.empresa,
+          email: cloudAcc.email,
+          telefone: cloudAcc.telefone,
+          password: '',
+          criadoEm: cloudAcc.criadoEm,
+        };
+        const advKey = `anunciante:${cloudAcc.id}`;
+        setSupabaseUserId(cloudAcc.id);
+        commitLocalState(
+          (prev) => ({
+            ...prev,
+            loggedInRole: null,
+            loggedInProjectId: null,
+            anuncianteAccounts: [
+              ...(prev.anuncianteAccounts || []).filter((a) => a.id !== cloudAcc.id && a.email.toLowerCase() !== cloudAcc.email),
+              localMirror,
+            ],
+            anuncianteSession: { accountId: cloudAcc.id, loggedInAt: nowIso },
+            visitantePremiumByKey: {
+              ...(prev.visitantePremiumByKey || {}),
+              [advKey]: {
+                ativo: cloudAcc.planoAtivo,
+                status: cloudAcc.planoAtivo ? 'active' : 'canceled',
+                planTier: cloudAcc.planTier,
+                precoMensal: cloudAcc.precoMensal,
+                maxAnuncios: cloudAcc.maxAnuncios,
+                maxDestaques: cloudAcc.maxDestaques,
+                currentPeriodEnd: cloudAcc.currentPeriodEnd,
+                updatedAt: nowIso,
+              },
+            },
+            ...(cloudAcc.googleDriveConfig
+              ? {
+                  classificadosDriveConfigs: {
+                    ...(prev.classificadosDriveConfigs || {}),
+                    [advKey]: cloudAcc.googleDriveConfig,
+                  },
+                }
+              : {}),
+          }),
+          { workspace: false }
+        );
+        return { ok: true };
+      }
+
       const list = stateRef.current.anuncianteAccounts || [];
       const match = list.find((a) => {
         if (a.email.trim().toLowerCase() === cleanId) return true;
         const phoneDigits = a.telefone.replace(/\D/g, '');
         return digitsId.length >= 10 && phoneDigits === digitsId;
       });
-      if (!match || match.password !== password) {
+      if (!match || !match.password || match.password !== password) {
         return {
           ok: false,
-          error:
-            'E-mail/celular ou senha incorretos. Se for seu primeiro acesso, crie sua conta de Anunciante.',
+          error: isSupabaseConfigured
+            ? 'Para entrar na conta em nuvem, informe seu e-mail cadastrado e senha.'
+            : 'E-mail/celular ou senha incorretos. Se for seu primeiro acesso, crie sua conta de Anunciante.',
         };
       }
       const nowIso = new Date().toISOString();
@@ -4102,6 +4305,7 @@ export function useObraStore() {
   );
 
   const logoutAnunciante = useCallback(() => {
+    const activeId = stateRef.current.anuncianteSession?.accountId;
     commitLocalState(
       (prev) => ({
         ...prev,
@@ -4109,7 +4313,11 @@ export function useObraStore() {
       }),
       { workspace: false }
     );
-  }, [commitLocalState]);
+    if (isSupabaseConfigured && activeId && supabaseUserId === activeId) {
+      setSupabaseUserId(null);
+      void signOutSupabase();
+    }
+  }, [commitLocalState, supabaseUserId]);
 
   const activeAdvertiserKey = useMemo(() => {
     if (isAnunciantePortal && activeAnuncianteAccount) {
@@ -4161,58 +4369,64 @@ export function useObraStore() {
     return isAnunciantePortal ? isVisitantePremiumActive : false;
   }, [isAnunciantePortal, isVisitantePremiumActive]);
 
-  // Fetch global classificados and their ratings/comments shared across all tenants
+  // Fetch global classificados and their ratings/comments shared across all tenants + Realtime
   useEffect(() => {
     if (!isSupabaseConfigured) return;
     let active = true;
-    Promise.all([
-      fetchGlobalClassificados(),
-      fetchGlobalClassificadoAvaliacoes(),
-    ]).then(([remoteAds, remoteReviews]) => {
-      if (!active) return;
-      if ((!remoteAds || remoteAds.length === 0) && !remoteReviews) return;
-      setState((prev) => {
-        const mergedMap = new Map<string, ClassificadoItem>();
-        if (remoteAds && remoteAds.length > 0) {
-          remoteAds.forEach((ad) => mergedMap.set(ad.id, ad));
-        }
-        (prev.classificados || []).forEach((localAd) => {
-          const existing = mergedMap.get(localAd.id);
-          if (!existing) {
-            mergedMap.set(localAd.id, localAd);
-          } else if (
-            Array.isArray(localAd.avaliacoes) &&
-            localAd.avaliacoes.length > 0 &&
-            (!existing.avaliacoes || existing.avaliacoes.length === 0)
-          ) {
-            mergedMap.set(localAd.id, { ...existing, avaliacoes: localAd.avaliacoes });
+    const loadGlobalClassificadosAndReviews = () => {
+      Promise.all([
+        fetchGlobalClassificados(),
+        fetchGlobalClassificadoAvaliacoes(),
+      ]).then(([remoteAds, remoteReviews]) => {
+        if (!active) return;
+        if ((!remoteAds || remoteAds.length === 0) && !remoteReviews) return;
+        setState((prev) => {
+          const mergedMap = new Map<string, ClassificadoItem>();
+          if (remoteAds && remoteAds.length > 0) {
+            remoteAds.forEach((ad) => mergedMap.set(ad.id, ad));
           }
+          (prev.classificados || []).forEach((localAd) => {
+            const existing = mergedMap.get(localAd.id);
+            if (!existing) {
+              mergedMap.set(localAd.id, localAd);
+            } else if (
+              Array.isArray(localAd.avaliacoes) &&
+              localAd.avaliacoes.length > 0 &&
+              (!existing.avaliacoes || existing.avaliacoes.length === 0)
+            ) {
+              mergedMap.set(localAd.id, { ...existing, avaliacoes: localAd.avaliacoes });
+            }
+          });
+          const merged = Array.from(mergedMap.values())
+            .map((ad) => {
+              const fetchedForAd = remoteReviews?.[ad.id];
+              if (!fetchedForAd || fetchedForAd.length === 0) return ad;
+              const revMap = new Map<string, ClassificadoAvaliacao>();
+              fetchedForAd.forEach((r) => revMap.set(`${r.classificadoId}:${r.autorId}`, r));
+              (ad.avaliacoes || []).forEach((localRev) => {
+                const key = `${localRev.classificadoId}:${localRev.autorId}`;
+                if (!revMap.has(key)) {
+                  revMap.set(key, localRev);
+                }
+              });
+              const mergedRevs = Array.from(revMap.values()).sort((a, b) =>
+                (b.atualizadoEm || b.criadoEm || '').localeCompare(
+                  a.atualizadoEm || a.criadoEm || ''
+                )
+              );
+              return { ...ad, avaliacoes: mergedRevs };
+            })
+            .sort((a, b) => (b.criadoEm || '').localeCompare(a.criadoEm || ''));
+          return { ...prev, classificados: merged };
         });
-        const merged = Array.from(mergedMap.values())
-          .map((ad) => {
-            const fetchedForAd = remoteReviews?.[ad.id];
-            if (!fetchedForAd || fetchedForAd.length === 0) return ad;
-            const revMap = new Map<string, ClassificadoAvaliacao>();
-            fetchedForAd.forEach((r) => revMap.set(`${r.classificadoId}:${r.autorId}`, r));
-            (ad.avaliacoes || []).forEach((localRev) => {
-              const key = `${localRev.classificadoId}:${localRev.autorId}`;
-              if (!revMap.has(key)) {
-                revMap.set(key, localRev);
-              }
-            });
-            const mergedRevs = Array.from(revMap.values()).sort((a, b) =>
-              (b.atualizadoEm || b.criadoEm || '').localeCompare(
-                a.atualizadoEm || a.criadoEm || ''
-              )
-            );
-            return { ...ad, avaliacoes: mergedRevs };
-          })
-          .sort((a, b) => (b.criadoEm || '').localeCompare(a.criadoEm || ''));
-        return { ...prev, classificados: merged };
       });
-    });
+    };
+
+    loadGlobalClassificadosAndReviews();
+    const unsubscribe = subscribeClassificadosRealtime(loadGlobalClassificadosAndReviews);
     return () => {
       active = false;
+      unsubscribe();
     };
   }, []);
 
@@ -4358,17 +4572,43 @@ export function useObraStore() {
         },
         { workspace: true }
       );
+      if (
+        isSupabaseConfigured &&
+        isAnunciantePortal &&
+        activeAnuncianteAccount &&
+        supabaseUserId === activeAnuncianteAccount.id
+      ) {
+        void upsertAnuncianteProfileInSupabase({
+          nome: activeAnuncianteAccount.nome,
+          empresa: activeAnuncianteAccount.empresa,
+          telefone: activeAnuncianteAccount.telefone,
+          googleDriveConfig: config ?? ({} as GoogleDriveProjectConfig),
+        });
+      }
     },
-    [activeAdvertiserKey, commitLocalState]
+    [
+      activeAdvertiserKey,
+      activeAnuncianteAccount,
+      commitLocalState,
+      isAnunciantePortal,
+      supabaseUserId,
+    ]
   );
 
   const activateVisitantePremium = useCallback(
-    (provider: VisitantePremiumSubscription['billingProvider'] = 'manual') => {
+    (
+      provider: VisitantePremiumSubscription['billingProvider'] = 'manual',
+      planTier: ClassificadosPlanTier = 'basico'
+    ) => {
+      const rule = CLASSIFICADOS_PLAN_CONFIGS[planTier] || CLASSIFICADOS_PLAN_CONFIGS.basico;
       const nowIso = new Date().toISOString();
       const nextSub: VisitantePremiumSubscription = {
         ativo: true,
         status: 'active',
-        precoMensal: 39.9,
+        planTier: rule.id,
+        precoMensal: rule.priceMonthly,
+        maxAnuncios: rule.maxAnuncios,
+        maxDestaques: rule.maxDestaques,
         currentPeriodEnd: addDaysISO(30),
         billingProvider: provider,
         lastPaymentAt: nowIso,
@@ -4414,12 +4654,21 @@ export function useObraStore() {
   // Classificados (Terrenos, Reformas, Construções e Serviços — vitrine global)
   const addClassificado = useCallback(
     (item: Omit<ClassificadoItem, 'id' | 'criadoEm'>) => {
+      const advertiserId = item.anuncianteId || activeAdvertiserKey;
+      const rule =
+        CLASSIFICADOS_PLAN_CONFIGS[visitantePremium?.planTier === 'destaque' ? 'destaque' : 'basico'];
+      const effectiveDestaque = PAYMENT_ENFORCEMENT_ENABLED
+        ? Boolean(item.destaque) && rule.maxDestaques > 0
+        : Boolean(item.destaque);
+
       const created: ClassificadoItem = {
         ...item,
         anunciantePerfil: 'anunciante',
-        anuncianteId: item.anuncianteId || activeAdvertiserKey,
+        anuncianteId: advertiserId,
         ownerWorkspaceId: item.ownerWorkspaceId || supabaseUserId || 'local',
         googleDriveFolderUrl: item.googleDriveFolderUrl || classificadosDriveConfig?.folderUrl,
+        destaque: effectiveDestaque,
+        emAlta: false,
         fotosUrls: (item.fotosUrls || []).map(rejectEmbeddedPhotoDataUri).filter(Boolean),
         videosUrls: (item.videosUrls || []).map(rejectEmbeddedPhotoDataUri).filter(Boolean),
         id: `cls_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
@@ -4427,6 +4676,21 @@ export function useObraStore() {
       };
       if (!canPublishClassificados) {
         return created;
+      }
+      if (PAYMENT_ENFORCEMENT_ENABLED) {
+        const myAds = (state.classificados || []).filter(
+          (c) => c.anunciantePerfil === 'anunciante' && c.anuncianteId === advertiserId
+        );
+        const myRegularAds = myAds.filter((c) => !c.destaque).length;
+        const myDestaques = myAds.filter((c) => Boolean(c.destaque)).length;
+        if (created.destaque) {
+          if (myDestaques >= rule.maxDestaques) {
+            if (myRegularAds >= rule.maxAnuncios) return created;
+            created.destaque = false;
+          }
+        } else if (myRegularAds >= rule.maxAnuncios) {
+          return created;
+        }
       }
       commitLocalState(
         (prev) => ({
@@ -4445,15 +4709,20 @@ export function useObraStore() {
       canPublishClassificados,
       classificadosDriveConfig?.folderUrl,
       commitLocalState,
+      state.classificados,
       supabaseUserId,
+      visitantePremium?.planTier,
     ]
   );
 
   const updateClassificado = useCallback(
     (id: string, patch: Partial<ClassificadoItem>) => {
       if (!canPublishClassificados) return;
+      const rule =
+        CLASSIFICADOS_PLAN_CONFIGS[visitantePremium?.planTier === 'destaque' ? 'destaque' : 'basico'];
       const safePatch: Partial<ClassificadoItem> = {
         ...patch,
+        emAlta: false,
         ...(patch.fotosUrls !== undefined
           ? { fotosUrls: patch.fotosUrls.map(rejectEmbeddedPhotoDataUri).filter(Boolean) }
           : {}),
@@ -4461,6 +4730,20 @@ export function useObraStore() {
           ? { videosUrls: patch.videosUrls.map(rejectEmbeddedPhotoDataUri).filter(Boolean) }
           : {}),
       };
+      if (PAYMENT_ENFORCEMENT_ENABLED && safePatch.destaque) {
+        const existingTarget = (state.classificados || []).find((c) => c.id === id);
+        const ownerKey = existingTarget?.anuncianteId || activeAdvertiserKey;
+        const otherDestaques = (state.classificados || []).filter(
+          (c) =>
+            c.id !== id &&
+            c.anunciantePerfil === 'anunciante' &&
+            c.anuncianteId === ownerKey &&
+            Boolean(c.destaque)
+        ).length;
+        if (rule.maxDestaques === 0 || otherDestaques >= rule.maxDestaques) {
+          safePatch.destaque = false;
+        }
+      }
       let updatedForSync: ClassificadoItem | null = null;
       commitLocalState(
         (prev) => ({
@@ -4477,7 +4760,14 @@ export function useObraStore() {
         void upsertGlobalClassificado(updatedForSync, supabaseUserId);
       }
     },
-    [canPublishClassificados, commitLocalState, supabaseUserId]
+    [
+      activeAdvertiserKey,
+      canPublishClassificados,
+      commitLocalState,
+      state.classificados,
+      supabaseUserId,
+      visitantePremium?.planTier,
+    ]
   );
 
   const deleteClassificado = useCallback(
@@ -4557,7 +4847,7 @@ export function useObraStore() {
             return { ...c, avaliacoes: nextList };
           }),
         }),
-        { workspace: true }
+        { workspace: false }
       );
       if (isSupabaseConfigured) {
         void upsertGlobalClassificadoAvaliacao(savedRecord);
@@ -4569,21 +4859,24 @@ export function useObraStore() {
 
   const deleteClassificadoAvaliacao = useCallback(
     (classificadoId: string, avaliacaoId: string) => {
+      let autorId: string | undefined;
       commitLocalState(
         (prev) => ({
           ...prev,
           classificados: (prev.classificados || []).map((c) => {
             if (c.id !== classificadoId) return c;
+            const target = (c.avaliacoes || []).find((av) => av.id === avaliacaoId);
+            if (target) autorId = target.autorId;
             return {
               ...c,
               avaliacoes: (c.avaliacoes || []).filter((av) => av.id !== avaliacaoId),
             };
           }),
         }),
-        { workspace: true }
+        { workspace: false }
       );
       if (isSupabaseConfigured) {
-        void deleteGlobalClassificadoAvaliacao(avaliacaoId);
+        void deleteGlobalClassificadoAvaliacao(avaliacaoId, autorId);
       }
     },
     [commitLocalState]
@@ -4779,6 +5072,38 @@ export function useObraStore() {
               propagandaVertical4: {
                 ...patch.propagandaVertical4,
                 imageDataUrl: rejectEmbeddedPhotoDataUri(patch.propagandaVertical4.imageDataUrl),
+              },
+            }
+          : {}),
+        ...(patch.propagandaClassificados5
+          ? {
+              propagandaClassificados5: {
+                ...patch.propagandaClassificados5,
+                imageDataUrl: rejectEmbeddedPhotoDataUri(patch.propagandaClassificados5.imageDataUrl),
+              },
+            }
+          : {}),
+        ...(patch.propagandaClassificados6
+          ? {
+              propagandaClassificados6: {
+                ...patch.propagandaClassificados6,
+                imageDataUrl: rejectEmbeddedPhotoDataUri(patch.propagandaClassificados6.imageDataUrl),
+              },
+            }
+          : {}),
+        ...(patch.propagandaClassificados7
+          ? {
+              propagandaClassificados7: {
+                ...patch.propagandaClassificados7,
+                imageDataUrl: rejectEmbeddedPhotoDataUri(patch.propagandaClassificados7.imageDataUrl),
+              },
+            }
+          : {}),
+        ...(patch.propagandaClassificados8
+          ? {
+              propagandaClassificados8: {
+                ...patch.propagandaClassificados8,
+                imageDataUrl: rejectEmbeddedPhotoDataUri(patch.propagandaClassificados8.imageDataUrl),
               },
             }
           : {}),

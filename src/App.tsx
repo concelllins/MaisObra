@@ -808,6 +808,22 @@ export function App() {
             onOpenWhatsApp={(msg, phone, label) => openWhatsApp(msg, phone, label)}
             visitorPortalLocked={!store.hasFeature('visitante_portal')}
             onRequestVisitorUpgrade={() => store.openFeatureUpgradeModal('visitante_portal')}
+            bannerAd5={store.appSettings.propagandaClassificados5}
+            bannerAd6={store.appSettings.propagandaClassificados6}
+            bannerAd7={store.appSettings.propagandaClassificados7}
+            bannerAd8={store.appSettings.propagandaClassificados8}
+            onSaveBannerAd5={(propagandaClassificados5) =>
+              store.updateAppSettings({ propagandaClassificados5 })
+            }
+            onSaveBannerAd6={(propagandaClassificados6) =>
+              store.updateAppSettings({ propagandaClassificados6 })
+            }
+            onSaveBannerAd7={(propagandaClassificados7) =>
+              store.updateAppSettings({ propagandaClassificados7 })
+            }
+            onSaveBannerAd8={(propagandaClassificados8) =>
+              store.updateAppSettings({ propagandaClassificados8 })
+            }
           />
         );
       case 'planos':
@@ -1424,6 +1440,10 @@ export function App() {
           onDeleteFornecedorAnunciante={store.deleteFornecedorAnunciante}
           onOpenWhatsApp={(msg, phone, label) => openWhatsApp(msg, phone, label)}
           onLogout={store.logoutAnunciante}
+          classificadosBanner5={store.appSettings.propagandaClassificados5}
+          classificadosBanner6={store.appSettings.propagandaClassificados6}
+          classificadosBanner7={store.appSettings.propagandaClassificados7}
+          classificadosBanner8={store.appSettings.propagandaClassificados8}
         />
         <WhatsAppModal
           isOpen={waModal.open}
@@ -2036,10 +2056,11 @@ export function App() {
                   : 'w-full min-w-0 space-y-4'
               }
             >
-              {/* Top Advertising Banners on non-dashboard/non-fornecedores tabs for Cliente, Construtor and Visitante */}
+              {/* Top Advertising Banners on non-dashboard/non-fornecedores/non-classificados tabs for Cliente, Construtor and Visitante */}
               {store.activeRole !== 'gestor' &&
                 currentTabItem.id !== 'dashboard' &&
                 currentTabItem.id !== 'fornecedores' &&
+                currentTabItem.id !== 'classificados' &&
                 (store.appSettings.propagandaHorizontal?.ativo !== false ||
                   store.appSettings.propagandaHorizontal2?.ativo !== false) && (
                   <section
@@ -2067,8 +2088,9 @@ export function App() {
 
               {renderContent()}
 
-              {/* Bottom Advertising Banners (all non-fornecedores tabs for Cliente/Construtor/Visitante; Painel Geral for Gestor to edit) */}
+              {/* Bottom Advertising Banners (all non-fornecedores/non-classificados tabs for Cliente/Construtor/Visitante; Painel Geral for Gestor to edit) */}
               {currentTabItem.id !== 'fornecedores' &&
+                currentTabItem.id !== 'classificados' &&
                 (store.activeRole !== 'gestor'
                   ? store.appSettings.propagandaHorizontal3?.ativo !== false ||
                     store.appSettings.propagandaHorizontal4?.ativo !== false

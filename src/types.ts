@@ -223,15 +223,22 @@ export interface ClassificadoItem {
   obraOrigemId?: string;
   obraOrigemNome?: string;
   status: ClassificadoStatus;
+  destaque?: boolean;
+  emAlta?: boolean;
   avaliacoes?: ClassificadoAvaliacao[];
   criadoEm: string;
   atualizadoEm?: string;
 }
 
+export type ClassificadosPlanTier = 'basico' | 'destaque';
+
 export interface VisitantePremiumSubscription {
   ativo: boolean;
   status: SubscriptionStatus;
+  planTier?: ClassificadosPlanTier;
   precoMensal: number;
+  maxAnuncios?: number;
+  maxDestaques?: number;
   currentPeriodEnd?: string;
   billingProvider?: 'asaas' | 'mercadopago' | 'stripe' | 'manual';
   lastPaymentAt?: string;
@@ -299,6 +306,10 @@ export interface AppSettings {
   propagandaFornecedores2?: AdSlotConfig;
   propagandaVertical3?: AdSlotConfig;
   propagandaVertical4?: AdSlotConfig;
+  propagandaClassificados5?: AdSlotConfig;
+  propagandaClassificados6?: AdSlotConfig;
+  propagandaClassificados7?: AdSlotConfig;
+  propagandaClassificados8?: AdSlotConfig;
 }
 
 export type UnitMeasure = 'm²' | 'm³' | 'm' | 'un' | 'vb' | 'kg' | 'sc' | 'L';

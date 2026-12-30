@@ -14,7 +14,9 @@ import {
   ClassificadoAuthorRole,
   ClassificadoAvaliacao,
   ClassificadoItem,
+  ClassificadosPlanTier,
   Fornecedor,
+  GoogleDriveProjectConfig,
   ObraProject,
   RolePermissions,
   SubscriptionState,
@@ -162,6 +164,7 @@ function stripEmbeddedPhotosFromWorkspacePayload<
           classificados: payload.classificados.map((c) => ({
             ...c,
             fotosUrls: (c.fotosUrls || []).map(rejectEmbeddedPhotoDataUri).filter(Boolean),
+            videosUrls: (c.videosUrls || []).map(rejectEmbeddedPhotoDataUri).filter(Boolean),
           })),
         }
       : {}),
@@ -235,6 +238,30 @@ function stripEmbeddedPhotosFromWorkspacePayload<
               ? {
                   ...payload.appSettings.propagandaVertical4,
                   imageDataUrl: rejectEmbeddedPhotoDataUri(payload.appSettings.propagandaVertical4.imageDataUrl),
+                }
+              : undefined,
+            propagandaClassificados5: payload.appSettings.propagandaClassificados5
+              ? {
+                  ...payload.appSettings.propagandaClassificados5,
+                  imageDataUrl: rejectEmbeddedPhotoDataUri(payload.appSettings.propagandaClassificados5.imageDataUrl),
+                }
+              : undefined,
+            propagandaClassificados6: payload.appSettings.propagandaClassificados6
+              ? {
+                  ...payload.appSettings.propagandaClassificados6,
+                  imageDataUrl: rejectEmbeddedPhotoDataUri(payload.appSettings.propagandaClassificados6.imageDataUrl),
+                }
+              : undefined,
+            propagandaClassificados7: payload.appSettings.propagandaClassificados7
+              ? {
+                  ...payload.appSettings.propagandaClassificados7,
+                  imageDataUrl: rejectEmbeddedPhotoDataUri(payload.appSettings.propagandaClassificados7.imageDataUrl),
+                }
+              : undefined,
+            propagandaClassificados8: payload.appSettings.propagandaClassificados8
+              ? {
+                  ...payload.appSettings.propagandaClassificados8,
+                  imageDataUrl: rejectEmbeddedPhotoDataUri(payload.appSettings.propagandaClassificados8.imageDataUrl),
                 }
               : undefined,
           },
@@ -838,9 +865,10 @@ export function flushWorkspaceKeepaliveToSupabase(
 ): void {
   if (!isSupabaseConfigured || !configuredSupabaseUrl || !configuredSupabaseAnonKey) return;
   try {
+    const safePayload = stripEmbeddedPhotosFromWorkspacePayload(payload);
     const bodyStr = JSON.stringify({
       p_session_token: sessionToken ?? null,
-      p_payload: payload,
+      p_payload: safePayload,
     });
     void fetch(`${configuredSupabaseUrl}/rest/v1/rpc/maisobra_save_workspace`, {
       method: 'POST',
@@ -1109,6 +1137,8 @@ interface GlobalClassificadoRow {
   videos_urls?: unknown;
   google_drive_folder_url?: string | null;
   status?: ClassificadoItem['status'] | null;
+  destaque?: boolean | null;
+  em_alta?: boolean | null;
   avaliacoes?: unknown;
   criado_em?: string | null;
   atualizado_em?: string | null;
@@ -1163,6 +1193,8 @@ export async function fetchGlobalClassificados(): Promise<ClassificadoItem[] | n
       ownerWorkspaceId: row.owner_workspace_id || undefined,
       googleDriveFolderUrl: row.google_drive_folder_url || undefined,
       status: row.status || 'disponivel',
+      destaque: Boolean(row.destaque),
+      emAlta: Boolean(row.em_alta),
       avaliacoes: Array.isArray(row.avaliacoes)
         ? (row.avaliacoes as ClassificadoAvaliacao[])
         : undefined,
@@ -1220,6 +1252,8 @@ export async function upsertGlobalClassificado(
         videos_urls: safeVideos,
         google_drive_folder_url: item.googleDriveFolderUrl || null,
         status: item.status,
+        destaque: Boolean(item.destaque),
+        em_alta: Boolean(item.emAlta),
         criado_em: item.criadoEm,
         atualizado_em: item.atualizadoEm || new Date().toISOString(),
       },
@@ -1305,6 +1339,22 @@ export async function upsertGlobalClassificadoAvaliacao(
       | 3
       | 4
       | 5;
+    const rpcRes = await supabase.rpc('maisobra_save_classificado_avaliacao', {
+      p_id: avaliacao.id,
+      p_classificado_id: avaliacao.classificadoId,
+      p_autor_id: avaliacao.autorId,
+      p_autor_nome: avaliacao.autorNome,
+      p_autor_perfil: avaliacao.autorPerfil,
+      p_estrelas: clamped,
+      p_comentario: avaliacao.comentario,
+    });
+    if (!rpcRes.error) {
+      const resObj = (rpcRes.data ?? {}) as Record<string, unknown>;
+      return Boolean(resObj.ok !== false);
+    }
+    if (!isMissingRpcError(rpcRes.error)) {
+      return false;
+    }
     const { error } = await supabase.from('classificados_avaliacoes').upsert(
       {
         id: avaliacao.id,
@@ -1325,14 +1375,63 @@ export async function upsertGlobalClassificadoAvaliacao(
   }
 }
 
-export async function deleteGlobalClassificadoAvaliacao(id: string): Promise<boolean> {
+export async function deleteGlobalClassificadoAvaliacao(
+  id: string,
+  autorId?: string
+): Promise<boolean> {
   if (!supabase || !isSupabaseConfigured) return false;
   try {
+    if (autorId) {
+      const rpcRes = await supabase.rpc('maisobra_delete_classificado_avaliacao', {
+        p_id: id,
+        p_autor_id: autorId,
+      });
+      if (!rpcRes.error) {
+        const resObj = (rpcRes.data ?? {}) as Record<string, unknown>;
+        return Boolean(resObj.ok !== false);
+      }
+      if (!isMissingRpcError(rpcRes.error)) {
+        return false;
+      }
+    }
     const { error } = await supabase.from('classificados_avaliacoes').delete().eq('id', id);
     return !error;
   } catch {
     return false;
   }
+}
+
+export function subscribeClassificadosRealtime(onChange: () => void): () => void {
+  if (!supabase || !isSupabaseConfigured) return () => {};
+  const client = supabase;
+  const channel = client
+    .channel('maisobra_classificados_global_realtime')
+    .on(
+      'postgres_changes',
+      {
+        event: '*',
+        schema: 'public',
+        table: 'classificados_globais',
+      },
+      () => {
+        onChange();
+      }
+    )
+    .on(
+      'postgres_changes',
+      {
+        event: '*',
+        schema: 'public',
+        table: 'classificados_avaliacoes',
+      },
+      () => {
+        onChange();
+      }
+    )
+    .subscribe();
+  return () => {
+    void client.removeChannel(channel);
+  };
 }
 
 interface GlobalFornecedorRow {
@@ -1486,6 +1585,210 @@ export function subscribeFornecedorAnunciantesRealtime(onChange: () => void): ()
     .subscribe();
   return () => {
     void client.removeChannel(channel);
+  };
+}
+
+export interface CloudAnuncianteAccount {
+  id: string;
+  nome: string;
+  empresa?: string;
+  email: string;
+  telefone: string;
+  planoAtivo: boolean;
+  status: string;
+  planTier: ClassificadosPlanTier;
+  precoMensal: number;
+  maxAnuncios: number;
+  maxDestaques: number;
+  currentPeriodEnd?: string;
+  googleDriveConfig?: GoogleDriveProjectConfig;
+  criadoEm: string;
+}
+
+function mapCloudAnuncianteRow(row: Record<string, unknown>): CloudAnuncianteAccount {
+  const driveRaw = row.google_drive_config ?? row.googleDriveConfig;
+  const driveCfg =
+    driveRaw && typeof driveRaw === 'object' && Object.keys(driveRaw as object).length > 0
+      ? (driveRaw as GoogleDriveProjectConfig)
+      : undefined;
+  return {
+    id: String(row.id || ''),
+    nome: String(row.nome || ''),
+    empresa: row.empresa ? String(row.empresa) : undefined,
+    email: String(row.email || '').toLowerCase(),
+    telefone: row.telefone ? String(row.telefone) : '',
+    planoAtivo: Boolean(row.plano_ativo ?? row.planoAtivo),
+    status: String(row.status || 'inactive'),
+    planTier: (row.plan_tier ?? row.planTier) === 'destaque' ? 'destaque' : 'basico',
+    precoMensal: Number(row.preco_mensal ?? row.precoMensal ?? 29.9) || 29.9,
+    maxAnuncios: Number(row.max_anuncios ?? row.maxAnuncios ?? 2) || 2,
+    maxDestaques: Number(row.max_destaques ?? row.maxDestaques ?? 0) || 0,
+    currentPeriodEnd:
+      row.current_period_end || row.currentPeriodEnd
+        ? String(row.current_period_end ?? row.currentPeriodEnd)
+        : undefined,
+    googleDriveConfig: driveCfg,
+    criadoEm: String(row.created_at ?? row.criadoEm ?? new Date().toISOString()),
+  };
+}
+
+export async function fetchAnuncianteAccountFromSupabase(
+  userId: string
+): Promise<CloudAnuncianteAccount | null> {
+  if (!supabase || !isSupabaseConfigured || !userId) return null;
+  try {
+    const { data, error } = await supabase
+      .from('anunciante_accounts')
+      .select('*')
+      .eq('id', userId)
+      .maybeSingle();
+    if (error || !data) return null;
+    return mapCloudAnuncianteRow(data as Record<string, unknown>);
+  } catch {
+    return null;
+  }
+}
+
+export async function upsertAnuncianteProfileInSupabase(input: {
+  nome: string;
+  empresa?: string;
+  telefone?: string;
+  googleDriveConfig?: GoogleDriveProjectConfig;
+}): Promise<CloudAnuncianteAccount | null> {
+  if (!supabase || !isSupabaseConfigured) return null;
+  try {
+    const { data, error } = await supabase.rpc('maisobra_upsert_anunciante_profile', {
+      p_nome: input.nome,
+      p_empresa: input.empresa ?? null,
+      p_telefone: input.telefone ?? null,
+      p_google_drive_config: input.googleDriveConfig ?? null,
+    });
+    if (!error && data && typeof data === 'object' && (data as { ok?: boolean }).ok) {
+      const acc = (data as { account?: Record<string, unknown> }).account;
+      if (acc) return mapCloudAnuncianteRow(acc);
+    }
+    return null;
+  } catch {
+    return null;
+  }
+}
+
+export async function signUpAnuncianteInSupabase(input: {
+  nome: string;
+  empresa?: string;
+  email: string;
+  telefone: string;
+  password: string;
+}): Promise<{
+  ok: boolean;
+  account?: CloudAnuncianteAccount;
+  needsEmailConfirmation?: boolean;
+  error?: string;
+}> {
+  if (!supabase || !isSupabaseConfigured) {
+    return { ok: false, error: 'Supabase não configurado.' };
+  }
+  const cleanEmail = input.email.trim().toLowerCase();
+  const { data, error } = await supabase.auth.signUp({
+    email: cleanEmail,
+    password: input.password,
+    options: {
+      data: {
+        portal: 'anunciante',
+        nome: input.nome.trim(),
+        empresa: input.empresa?.trim() || '',
+        telefone: input.telefone.trim(),
+      },
+    },
+  });
+  if (error) {
+    return { ok: false, error: error.message };
+  }
+  const user = data.user;
+  if (!user) {
+    return { ok: false, error: 'Não foi possível criar a conta de anunciante.' };
+  }
+  if (!data.session) {
+    return {
+      ok: true,
+      needsEmailConfirmation: true,
+      error: 'Conta criada! Confirme o link enviado ao seu e-mail antes de entrar.',
+    };
+  }
+  const rpcAccount = await upsertAnuncianteProfileInSupabase({
+    nome: input.nome.trim(),
+    empresa: input.empresa?.trim(),
+    telefone: input.telefone.trim(),
+  });
+  return {
+    ok: true,
+    account: rpcAccount || {
+      id: user.id,
+      nome: input.nome.trim(),
+      empresa: input.empresa?.trim() || undefined,
+      email: cleanEmail,
+      telefone: input.telefone.trim(),
+      planoAtivo: false,
+      status: 'inactive',
+      planTier: 'basico',
+      precoMensal: 29.9,
+      maxAnuncios: 2,
+      maxDestaques: 0,
+      criadoEm: new Date().toISOString(),
+    },
+  };
+}
+
+export async function signInAnuncianteInSupabase(
+  email: string,
+  password: string
+): Promise<{
+  ok: boolean;
+  account?: CloudAnuncianteAccount;
+  error?: string;
+}> {
+  if (!supabase || !isSupabaseConfigured) {
+    return { ok: false, error: 'Supabase não configurado.' };
+  }
+  const cleanEmail = email.trim().toLowerCase();
+  const { data, error } = await supabase.auth.signInWithPassword({
+    email: cleanEmail,
+    password,
+  });
+  if (error || !data.user) {
+    return {
+      ok: false,
+      error:
+        error?.message ||
+        'E-mail ou senha incorretos. Se for seu primeiro acesso, crie sua conta de Anunciante.',
+    };
+  }
+  const existing = await fetchAnuncianteAccountFromSupabase(data.user.id);
+  if (existing) {
+    return { ok: true, account: existing };
+  }
+  const meta = (data.user.user_metadata || {}) as Record<string, unknown>;
+  const created = await upsertAnuncianteProfileInSupabase({
+    nome: String(meta.nome || data.user.email?.split('@')[0] || 'Anunciante'),
+    empresa: meta.empresa ? String(meta.empresa) : undefined,
+    telefone: meta.telefone ? String(meta.telefone) : '',
+  });
+  return {
+    ok: true,
+    account: created || {
+      id: data.user.id,
+      nome: String(meta.nome || data.user.email?.split('@')[0] || 'Anunciante'),
+      empresa: meta.empresa ? String(meta.empresa) : undefined,
+      email: cleanEmail,
+      telefone: meta.telefone ? String(meta.telefone) : '',
+      planoAtivo: false,
+      status: 'inactive',
+      planTier: 'basico',
+      precoMensal: 29.9,
+      maxAnuncios: 2,
+      maxDestaques: 0,
+      criadoEm: new Date().toISOString(),
+    },
   };
 }
 

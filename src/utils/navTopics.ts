@@ -1,4 +1,5 @@
 import { ClassificadoItem, Fornecedor, ObraProject, TabId, UserRole } from '../types';
+import { getEmAltaTopAdvertisers } from './classificadosRanking';
 import { formatNumber } from './format';
 import {
   computePhysicalProgress,
@@ -931,6 +932,9 @@ export function getTabTopics(params: {
     }
 
     case 'classificados': {
+      const catalogAds = classificados.filter((c) => c.anunciantePerfil === 'anunciante');
+      const destaquesCount = catalogAds.filter((c) => Boolean(c.destaque)).length;
+      const emAltaCount = getEmAltaTopAdvertisers(classificados, 5).length;
       const terrenosCount = classificados.filter((c) => c.categoria === 'terreno').length;
       const reformaCount = classificados.filter((c) => c.categoria === 'casa_reforma').length;
       const construcaoCount = classificados.filter(
@@ -949,6 +953,24 @@ export function getTabTopics(params: {
           metaTone: 'slate',
           actionType: 'view',
           actionValue: 'todos',
+        },
+        {
+          id: 'view:destaques',
+          label: 'Destaques',
+          shortLabel: 'Destaques',
+          meta: `${destaquesCount}`,
+          metaTone: destaquesCount > 0 ? 'amber' : 'slate',
+          actionType: 'view',
+          actionValue: 'destaques',
+        },
+        {
+          id: 'view:em_alta',
+          label: 'Em Alta',
+          shortLabel: 'Em Alta',
+          meta: `${emAltaCount}`,
+          metaTone: emAltaCount > 0 ? 'emerald' : 'slate',
+          actionType: 'view',
+          actionValue: 'em_alta',
         },
         {
           id: 'view:terreno',

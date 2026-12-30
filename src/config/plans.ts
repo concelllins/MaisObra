@@ -165,26 +165,79 @@ export const FEATURE_META: Record<
     label: 'Classificados',
     shortLabel: 'Classificados',
     description:
-      'Vitrine compartilhada entre todos os Gestores, Portais de Clientes e o Portal do Anunciante (independente do Portal do Visitante da obra). Publicação exclusiva para assinantes dos Classificados (R$ 39,90/mês).',
+      'Vitrine compartilhada entre todos os Gestores, Portais de Clientes e o Portal do Anunciante (independente do Portal do Visitante da obra). Regras de cobrança salvas (ainda inativas): Anunciante Comum R$ 29,90/mês (2 anúncios sem Destaque) ou Pacote Destaque R$ 69,90/mês (3 anúncios + 1 anúncio Destaque).',
     minPlan: 'prata',
+  },
+};
+
+export interface ClassificadosPlanDefinition {
+  id: 'basico' | 'destaque';
+  checkoutId: 'classificados_basico' | 'classificados_destaque';
+  name: string;
+  shortName: string;
+  priceMonthly: number;
+  priceCents: number;
+  priceFormatted: string;
+  maxAnuncios: number;
+  maxDestaques: number;
+  description: string;
+  highlights: string[];
+}
+
+export const CLASSIFICADOS_PLAN_CONFIGS: Record<'basico' | 'destaque', ClassificadosPlanDefinition> = {
+  basico: {
+    id: 'basico',
+    checkoutId: 'classificados_basico',
+    name: 'Plano Anunciante (Comum)',
+    shortName: 'Comum',
+    priceMonthly: 29.9,
+    priceCents: 2990,
+    priceFormatted: 'R$ 29,90',
+    maxAnuncios: 2,
+    maxDestaques: 0,
+    description:
+      'Direito a até 2 anúncios ativos nos Classificados (sem inclusão na vitrine Destaques), com fotos no próprio Google Drive.',
+    highlights: [
+      'Até 2 anúncios ativos nos Classificados',
+      'Sem espaço na vitrine Destaques',
+      'Google Drive próprio independente de qualquer obra',
+      'Elegível ao Top 5 Em Alta via avaliações positivas',
+    ],
+  },
+  destaque: {
+    id: 'destaque',
+    checkoutId: 'classificados_destaque',
+    name: 'Pacote Destaque (Classificados)',
+    shortName: 'Destaque',
+    priceMonthly: 69.9,
+    priceCents: 6990,
+    priceFormatted: 'R$ 69,90',
+    maxAnuncios: 3,
+    maxDestaques: 1,
+    description:
+      'Direito a até 3 anúncios comuns nos Classificados + 1 anúncio na vitrine Destaques, com fotos no próprio Google Drive.',
+    highlights: [
+      'Até 3 anúncios comuns nos Classificados',
+      '+ 1 anúncio garantido na vitrine Destaques',
+      'Selo Destaque nos cards e detalhes do anúncio',
+      'Elegível ao Top 5 Em Alta via avaliações positivas',
+    ],
   },
 };
 
 export const VISITANTE_PREMIUM_PLAN = {
   id: 'visitante_premium' as const,
-  name: 'Plano Anunciante (Classificados)',
-  priceMonthly: 39.9,
-  priceCents: 3990,
-  priceFormatted: 'R$ 39,90',
-  description:
-    'Portal exclusivo para anunciantes divulgarem terrenos, reformas, construções e serviços com fotos no próprio Google Drive, além de uma aba de prévia demonstrativa do app.',
-  highlights: [
-    'Publique terrenos, reformas, construções e serviços',
-    'Google Drive próprio independente de qualquer obra',
-    'Portfólio, fotos e contato direto via WhatsApp',
-    'Acesso exclusivo aos Classificados e à Prévia do App',
-  ],
+  name: CLASSIFICADOS_PLAN_CONFIGS.basico.name,
+  priceMonthly: CLASSIFICADOS_PLAN_CONFIGS.basico.priceMonthly,
+  priceCents: CLASSIFICADOS_PLAN_CONFIGS.basico.priceCents,
+  priceFormatted: CLASSIFICADOS_PLAN_CONFIGS.basico.priceFormatted,
+  maxAnuncios: CLASSIFICADOS_PLAN_CONFIGS.basico.maxAnuncios,
+  maxDestaques: CLASSIFICADOS_PLAN_CONFIGS.basico.maxDestaques,
+  description: CLASSIFICADOS_PLAN_CONFIGS.basico.description,
+  highlights: CLASSIFICADOS_PLAN_CONFIGS.basico.highlights,
 };
+
+export const CLASSIFICADOS_DESTAQUE_PLAN = CLASSIFICADOS_PLAN_CONFIGS.destaque;
 
 export const ANUNCIANTE_CLASSIFICADOS_PLAN = VISITANTE_PREMIUM_PLAN;
 

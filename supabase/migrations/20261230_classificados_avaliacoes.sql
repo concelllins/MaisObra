@@ -1,7 +1,5 @@
 -- Tabela global de avaliações (1 a 5 estrelas) e comentários dos Classificados
--- Permite que qualquer usuário autenticado avalie e comente anúncios publicados
--- nos Classificados (serviços, terrenos, obras e casas), mantendo edição/exclusão
--- restritas ao próprio autor da avaliação.
+-- Permite leitura global e escrita segura via RPCs que validam campos e autoria.
 
 create table if not exists public.classificados_avaliacoes (
   id text primary key,
@@ -27,26 +25,31 @@ drop policy if exists "classificados_avaliacoes_select_all" on public.classifica
 create policy "classificados_avaliacoes_select_all"
   on public.classificados_avaliacoes
   for select
+  to anon, authenticated
   using (true);
 
 drop policy if exists "classificados_avaliacoes_insert_auth" on public.classificados_avaliacoes;
-create policy "classificados_avaliacoes_insert_auth"
+drop policy if exists "classificados_avaliacoes_update_own" on public.classificados_avaliacoes;
+drop policy if exists "classificados_avaliacoes_delete_own" on public.classificados_avaliacoes;
+drop policy if exists "classificados_avaliacoes_no_direct_insert" on public.classificados_avaliacoes;
+drop policy if exists "classificados_avaliacoes_no_direct_update" on public.classificados_avaliacoes;
+drop policy if exists "classificados_avaliacoes_no_direct_delete" on public.classificados_avaliacoes;
+
+create policy "classificados_avaliacoes_no_direct_insert"
   on public.classificados_avaliacoes
   for insert
-  to authenticated, anon
-  with check (estrelas >= 1 and estrelas <= 5);
+  to anon, authenticated
+  with check (false);
 
-drop policy if exists "classificados_avaliacoes_update_own" on public.classificados_avaliacoes;
-create policy "classificados_avaliacoes_update_own"
+create policy "classificados_avaliacoes_no_direct_update"
   on public.classificados_avaliacoes
   for update
-  to authenticated, anon
-  using (true)
-  with check (estrelas >= 1 and estrelas <= 5);
+  to anon, authenticated
+  using (false)
+  with check (false);
 
-drop policy if exists "classificados_avaliacoes_delete_own" on public.classificados_avaliacoes;
-create policy "classificados_avaliacoes_delete_own"
+create policy "classificados_avaliacoes_no_direct_delete"
   on public.classificados_avaliacoes
   for delete
-  to authenticated, anon
-  using (true);
+  to anon, authenticated
+  using (false);

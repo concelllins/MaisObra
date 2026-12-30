@@ -1,5 +1,6 @@
 import React, { useEffect, useMemo, useState } from 'react';
 import {
+  Award,
   Briefcase,
   Building2,
   Camera,
@@ -7,6 +8,7 @@ import {
   Edit3,
   ExternalLink,
   Eye,
+  Flame,
   Hammer,
   Home,
   LandPlot,
@@ -29,11 +31,13 @@ import {
   X,
 } from 'lucide-react';
 import {
+  AdSlotConfig,
   AuthAccount,
   ClassificadoAvaliacao,
   ClassificadoCategoria,
   ClassificadoItem,
   ClassificadoRegiao,
+  ClassificadosPlanTier,
   ClassificadoStatus,
   GoogleDriveProjectConfig,
   ObraProject,
@@ -41,7 +45,11 @@ import {
   UserRole,
   VisitantePremiumSubscription,
 } from '../types';
-import { PAYMENT_ENFORCEMENT_ENABLED, VISITANTE_PREMIUM_PLAN } from '../config/plans';
+import {
+  CLASSIFICADOS_PLAN_CONFIGS,
+  PAYMENT_ENFORCEMENT_ENABLED,
+} from '../config/plans';
+import { getEmAltaTopAdvertisers } from '../utils/classificadosRanking';
 import { formatCurrency, formatDateBR, formatNumber } from '../utils/format';
 import { NavSignal } from '../utils/navTopics';
 import { useDrivePhotoUpload } from '../hooks/useDrivePhotoUpload';
@@ -56,6 +64,7 @@ import {
 import { ClassificadosDriveCard } from './ClassificadosDriveCard';
 import { DriveImage } from './DriveImage';
 import { DriveAuthPromptModal, DriveDeleteConfirmModal } from './DrivePhotoDialogs';
+import { PropagandaSlot } from './PropagandaSlot';
 
 interface ClassificadosViewProps {
   project: ObraProject;
@@ -69,7 +78,10 @@ interface ClassificadosViewProps {
   visitantePremium?: VisitantePremiumSubscription;
   isVisitantePremiumActive?: boolean;
   onUpdateClassificadosDriveConfig?: (config: GoogleDriveProjectConfig | undefined) => void;
-  onActivateVisitantePremium?: (provider?: VisitantePremiumSubscription['billingProvider']) => void;
+  onActivateVisitantePremium?: (
+    provider?: VisitantePremiumSubscription['billingProvider'],
+    planTier?: ClassificadosPlanTier
+  ) => void;
   onCancelVisitantePremium?: () => void;
   onRequestPlanUpgrade?: () => void;
   navSignal?: NavSignal | null;
@@ -95,6 +107,14 @@ interface ClassificadosViewProps {
   visitorPortalLocked?: boolean;
   onRequestVisitorUpgrade?: () => void;
   initialSearchTerm?: string;
+  bannerAd5?: AdSlotConfig;
+  bannerAd6?: AdSlotConfig;
+  bannerAd7?: AdSlotConfig;
+  bannerAd8?: AdSlotConfig;
+  onSaveBannerAd5?: (next: AdSlotConfig) => void;
+  onSaveBannerAd6?: (next: AdSlotConfig) => void;
+  onSaveBannerAd7?: (next: AdSlotConfig) => void;
+  onSaveBannerAd8?: (next: AdSlotConfig) => void;
 }
 
 const STAR_LABELS: Record<1 | 2 | 3 | 4 | 5, string> = {
@@ -134,6 +154,14 @@ function getAvaliacoesStats(avaliacoes?: ClassificadoAvaliacao[]) {
 
 function formatStarAvg(value: number) {
   return value.toFixed(1).replace('.', ',');
+}
+
+function isCatalogAdvertiserAd(item: ClassificadoItem): boolean {
+  return item.anunciantePerfil === 'anunciante';
+}
+
+function isDestaqueAd(item: ClassificadoItem): boolean {
+  return isCatalogAdvertiserAd(item) && Boolean(item.destaque);
 }
 
 const REGIOES: ClassificadoRegiao[] = ['Norte', 'Nordeste', 'Centro-Oeste', 'Sudeste', 'Sul'];
@@ -281,6 +309,8 @@ interface ClassificadoFormState {
   anuncianteTelefone: string;
   anuncianteEmail: string;
   status: ClassificadoStatus;
+  destaque: boolean;
+  emAlta: boolean;
 }
 
 type ParsedVideoSource =
@@ -446,8 +476,19 @@ export const ClassificadosView: React.FC<ClassificadosViewProps> = ({
   visitorPortalLocked = false,
   onRequestVisitorUpgrade,
   initialSearchTerm,
+  bannerAd5,
+  bannerAd6,
+  bannerAd7,
+  bannerAd8,
+  onSaveBannerAd5,
+  onSaveBannerAd6,
+  onSaveBannerAd7,
+  onSaveBannerAd8,
 }) => {
-  const [categoriaFilter, setCategoriaFilter] = useState<'todos' | ClassificadoCategoria>('todos');
+  const canEditBanners = activeRole === 'gestor' && !isAnunciantePortal;
+  const [categoriaFilter, setCategoriaFilter] = useState<
+    'todos' | 'destaques' | 'em_alta' | ClassificadoCategoria
+  >('todos');
   const [statusFilter, setStatusFilter] = useState<'todos' | ClassificadoStatus>('todos');
   const [regiaoFilter, setRegiaoFilter] = useState<'todas' | ClassificadoRegiao>('todas');
   const [cidadeFilter, setCidadeFilter] = useState('todas');
@@ -618,6 +659,8 @@ export const ClassificadosView: React.FC<ClassificadosViewProps> = ({
     anuncianteTelefone: defaultAdvertiserPhone,
     anuncianteEmail: defaultAdvertiserEmail,
     status: 'disponivel',
+    destaque: false,
+    emAlta: false,
   });
 
   const [form, setForm] = useState<ClassificadoFormState>(() => createEmptyForm('terreno'));
@@ -634,6 +677,8 @@ export const ClassificadosView: React.FC<ClassificadosViewProps> = ({
       const val = navSignal.value;
       if (
         val === 'todos' ||
+        val === 'destaques' ||
+        val === 'em_alta' ||
         val === 'terreno' ||
         val === 'casa_reforma' ||
         val === 'casa_construcao' ||
@@ -645,7 +690,9 @@ export const ClassificadosView: React.FC<ClassificadosViewProps> = ({
     }
   }, [navSignal]);
 
-  const handleSelectCategoria = (cat: 'todos' | ClassificadoCategoria) => {
+  const handleSelectCategoria = (
+    cat: 'todos' | 'destaques' | 'em_alta' | ClassificadoCategoria
+  ) => {
     setCategoriaFilter(cat);
     onTopicSync?.(`view:${cat}`);
   };
@@ -696,7 +743,10 @@ export const ClassificadosView: React.FC<ClassificadosViewProps> = ({
     }
   };
 
-  const handleSubscribeVisitantePremium = async () => {
+  const handleSubscribeVisitantePremium = async (
+    tier: ClassificadosPlanTier = 'basico'
+  ) => {
+    const planRule = CLASSIFICADOS_PLAN_CONFIGS[tier];
     setCheckoutBusy(true);
     setCheckoutNotice(null);
     try {
@@ -704,7 +754,7 @@ export const ClassificadosView: React.FC<ClassificadosViewProps> = ({
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
-          planTier: 'visitante_premium',
+          planTier: planRule.checkoutId,
           workspaceId: activeAdvertiserKey || project.id,
           customerEmail: userProfile.email || project.visitanteEmpresa?.email || '',
         }),
@@ -727,14 +777,14 @@ export const ClassificadosView: React.FC<ClassificadosViewProps> = ({
         }
       }
       // Gateway keys pending: activate cleanly for testing/local usage
-      onActivateVisitantePremium?.('manual');
+      onActivateVisitantePremium?.('manual', tier);
       setCheckoutNotice(
-        'Plano Anunciante (R$ 39,90/mês) ativado para esta sessão! Agora você já pode vincular seu Google Drive e publicar anúncios.'
+        `${planRule.name} (${planRule.priceFormatted}/mês) ativado para esta sessão! Agora você já pode vincular seu Google Drive e publicar.`
       );
     } catch {
-      onActivateVisitantePremium?.('manual');
+      onActivateVisitantePremium?.('manual', tier);
       setCheckoutNotice(
-        'Plano Anunciante (R$ 39,90/mês) ativado localmente. Configure as chaves de pagamento no servidor para cobrança real.'
+        `${planRule.name} (${planRule.priceFormatted}/mês) ativado localmente. Configure as chaves de pagamento no servidor para cobrança real.`
       );
     } finally {
       setCheckoutBusy(false);
@@ -749,6 +799,70 @@ export const ClassificadosView: React.FC<ClassificadosViewProps> = ({
     return Array.from(set).sort((a, b) => a.localeCompare(b, 'pt-BR'));
   }, [classificados]);
 
+  const destaquesItems = useMemo(
+    () =>
+      classificados
+        .filter(isDestaqueAd)
+        .sort((a, b) => (b.criadoEm || '').localeCompare(a.criadoEm || '')),
+    [classificados]
+  );
+
+  const emAltaRanking = useMemo(
+    () => getEmAltaTopAdvertisers(classificados, 5),
+    [classificados]
+  );
+
+  const emAltaRankByItemId = useMemo(() => {
+    const map = new Map<string, { rank: number; positiveVotes: number; avg: number }>();
+    for (const entry of emAltaRanking) {
+      map.set(entry.bestItem.id, {
+        rank: entry.rank,
+        positiveVotes: entry.positiveVotes,
+        avg: entry.avg,
+      });
+    }
+    return map;
+  }, [emAltaRanking]);
+
+  const emAltaItems = useMemo(
+    () => emAltaRanking.map((entry) => entry.bestItem),
+    [emAltaRanking]
+  );
+
+  const activePlanRule = useMemo(
+    () =>
+      CLASSIFICADOS_PLAN_CONFIGS[
+        visitantePremium?.planTier === 'destaque' ? 'destaque' : 'basico'
+      ],
+    [visitantePremium?.planTier]
+  );
+
+  const myAdsCount = useMemo(() => {
+    if (!isAnunciantePortal || !activeAdvertiserKey) return 0;
+    return classificados.filter(
+      (c) => c.anunciantePerfil === 'anunciante' && c.anuncianteId === activeAdvertiserKey
+    ).length;
+  }, [activeAdvertiserKey, classificados, isAnunciantePortal]);
+
+  const myOtherDestaquesCount = useMemo(() => {
+    if (!isAnunciantePortal || !activeAdvertiserKey) return 0;
+    return classificados.filter(
+      (c) =>
+        c.id !== editingItem?.id &&
+        c.anunciantePerfil === 'anunciante' &&
+        c.anuncianteId === activeAdvertiserKey &&
+        Boolean(c.destaque)
+    ).length;
+  }, [activeAdvertiserKey, classificados, editingItem?.id, isAnunciantePortal]);
+
+  const canSelectDestaque =
+    !PAYMENT_ENFORCEMENT_ENABLED ||
+    (activePlanRule.maxDestaques > 0 && myOtherDestaquesCount < activePlanRule.maxDestaques);
+
+  const canCreateMoreAds =
+    !PAYMENT_ENFORCEMENT_ENABLED ||
+    myAdsCount < activePlanRule.maxAnuncios + activePlanRule.maxDestaques;
+
   const stats = useMemo(() => {
     const ativos = classificados.filter((c) => c.status === 'disponivel').length;
     const terrenos = classificados.filter((c) => c.categoria === 'terreno').length;
@@ -756,8 +870,17 @@ export const ClassificadosView: React.FC<ClassificadosViewProps> = ({
     const construcoes = classificados.filter((c) => c.categoria === 'casa_construcao').length;
     const servicos = classificados.filter((c) => c.categoria === 'servico').length;
     const compraContrato = classificados.filter((c) => c.categoria === 'compra_contrato').length;
-    return { ativos, terrenos, reformas, construcoes, servicos, compraContrato };
-  }, [classificados]);
+    return {
+      ativos,
+      terrenos,
+      reformas,
+      construcoes,
+      servicos,
+      compraContrato,
+      destaques: destaquesItems.length,
+      emAlta: emAltaItems.length,
+    };
+  }, [classificados, destaquesItems.length, emAltaItems.length]);
 
   const distanceById = useMemo(() => {
     const map = new Map<string, number>();
@@ -773,7 +896,13 @@ export const ClassificadosView: React.FC<ClassificadosViewProps> = ({
   const filteredItems = useMemo(() => {
     const q = searchTerm.trim().toLowerCase();
     const list = classificados.filter((item) => {
-      if (categoriaFilter !== 'todos' && item.categoria !== categoriaFilter) return false;
+      if (categoriaFilter === 'destaques') {
+        if (!isDestaqueAd(item)) return false;
+      } else if (categoriaFilter === 'em_alta') {
+        if (!emAltaRankByItemId.has(item.id)) return false;
+      } else if (categoriaFilter !== 'todos' && item.categoria !== categoriaFilter) {
+        return false;
+      }
       if (statusFilter !== 'todos' && item.status !== statusFilter) return false;
       if (regiaoFilter !== 'todas') {
         const effReg = item.regiao || inferRegiaoFromUF(item.estado);
@@ -825,6 +954,11 @@ export const ClassificadosView: React.FC<ClassificadosViewProps> = ({
       if (sortBy === 'menor_preco') return (a.preco || 0) - (b.preco || 0);
       if (sortBy === 'maior_preco') return (b.preco || 0) - (a.preco || 0);
       if (sortBy === 'maior_area') return (b.areaTerrenoM2 || 0) - (a.areaTerrenoM2 || 0);
+      if (categoriaFilter === 'em_alta' && sortBy === 'recentes') {
+        const ra = emAltaRankByItemId.get(a.id)?.rank ?? 99;
+        const rb = emAltaRankByItemId.get(b.id)?.rank ?? 99;
+        if (ra !== rb) return ra - rb;
+      }
       return (b.criadoEm || '').localeCompare(a.criadoEm || '');
     });
   }, [
@@ -836,13 +970,18 @@ export const ClassificadosView: React.FC<ClassificadosViewProps> = ({
     searchTerm,
     sortBy,
     distanceById,
+    emAltaRankByItemId,
   ]);
 
   const openCreateModal = (initialCat?: ClassificadoCategoria) => {
-    if (!isAnunciantePortal || !canPublish) return;
+    if (!isAnunciantePortal || !canPublish || !canCreateMoreAds) return;
     const fallbackCat =
       initialCat ??
-      (categoriaFilter !== 'todos' ? categoriaFilter : 'terreno');
+      (categoriaFilter !== 'todos' &&
+      categoriaFilter !== 'destaques' &&
+      categoriaFilter !== 'em_alta'
+        ? categoriaFilter
+        : 'terreno');
     setEditingItem(null);
     setForm(createEmptyForm(fallbackCat));
     setVideoUrlInput('');
@@ -885,6 +1024,8 @@ export const ClassificadosView: React.FC<ClassificadosViewProps> = ({
       anuncianteTelefone: item.anuncianteTelefone,
       anuncianteEmail: item.anuncianteEmail || '',
       status: item.status,
+      destaque: Boolean(item.destaque),
+      emAlta: Boolean(item.emAlta),
     });
     setVideoUrlInput('');
     setVideoError(null);
@@ -1080,6 +1221,8 @@ export const ClassificadosView: React.FC<ClassificadosViewProps> = ({
       obraOrigemId: editingItem ? editingItem.obraOrigemId : project.id,
       obraOrigemNome: editingItem ? editingItem.obraOrigemNome : project.nome,
       status: form.status,
+      destaque: isAnunciantePortal && canSelectDestaque ? Boolean(form.destaque) : false,
+      emAlta: false,
     };
 
     if (editingItem) {
@@ -1109,7 +1252,7 @@ export const ClassificadosView: React.FC<ClassificadosViewProps> = ({
           </p>
         </div>
 
-        {isAnunciantePortal && canPublish ? (
+        {isAnunciantePortal && canPublish && canCreateMoreAds ? (
           <button
             type="button"
             onClick={() => openCreateModal()}
@@ -1118,10 +1261,10 @@ export const ClassificadosView: React.FC<ClassificadosViewProps> = ({
             <Plus className="h-4 w-4" />
             Publicar Anúncio
           </button>
-        ) : isAnunciantePortal && PAYMENT_ENFORCEMENT_ENABLED ? (
+        ) : isAnunciantePortal && PAYMENT_ENFORCEMENT_ENABLED && !canPublish ? (
           <button
             type="button"
-            onClick={handleSubscribeVisitantePremium}
+            onClick={() => handleSubscribeVisitantePremium('basico')}
             disabled={checkoutBusy}
             className="inline-flex items-center justify-center gap-2 rounded-xl bg-violet-700 px-4 py-2.5 text-xs font-semibold text-white hover:bg-violet-800 shadow-xs whitespace-nowrap shrink-0 transition-colors disabled:opacity-60"
           >
@@ -1130,10 +1273,57 @@ export const ClassificadosView: React.FC<ClassificadosViewProps> = ({
             ) : (
               <Sparkles className="h-4 w-4" />
             )}
-            Assinar e Anunciar · {formatCurrency(VISITANTE_PREMIUM_PLAN.priceMonthly)}/mês
+            Planos a partir de {CLASSIFICADOS_PLAN_CONFIGS.basico.priceFormatted}/mês
           </button>
         ) : null}
       </div>
+
+      {/* Banners 5, 6, 7 e 8 — Exclusivos dos Classificados (7 e 8 abaixo de 5 e 6) */}
+      {(canEditBanners ||
+        bannerAd5?.ativo !== false ||
+        bannerAd6?.ativo !== false ||
+        bannerAd7?.ativo !== false ||
+        bannerAd8?.ativo !== false) && (
+        <section
+          aria-label="Banners 5, 6, 7 e 8 dos Classificados"
+          className="maisobra-rail border-b-accent no-print overflow-hidden rounded-2xl border border-slate-800 p-3 sm:p-4 shadow-sm"
+        >
+          <div className="grid grid-cols-1 gap-3 lg:grid-cols-2">
+            <PropagandaSlot
+              variant="horizontal"
+              project={project}
+              slotLabel="Banner 5"
+              ad={bannerAd5}
+              canEdit={canEditBanners}
+              onSave={onSaveBannerAd5}
+            />
+            <PropagandaSlot
+              variant="horizontal"
+              project={project}
+              slotLabel="Banner 6"
+              ad={bannerAd6}
+              canEdit={canEditBanners}
+              onSave={onSaveBannerAd6}
+            />
+            <PropagandaSlot
+              variant="horizontal"
+              project={project}
+              slotLabel="Banner 7"
+              ad={bannerAd7}
+              canEdit={canEditBanners}
+              onSave={onSaveBannerAd7}
+            />
+            <PropagandaSlot
+              variant="horizontal"
+              project={project}
+              slotLabel="Banner 8"
+              ad={bannerAd8}
+              canEdit={canEditBanners}
+              onSave={onSaveBannerAd8}
+            />
+          </div>
+        </section>
+      )}
 
       {/* View-only notice for Gestor, Cliente and Construtor (publishing is exclusive to Classificados subscribers) */}
       {!isAnunciantePortal && (
@@ -1151,7 +1341,7 @@ export const ClassificadosView: React.FC<ClassificadosViewProps> = ({
           <div className="flex items-start gap-2.5 text-xs text-emerald-950">
             <Sparkles className="h-4 w-4 text-emerald-700 mt-0.5 shrink-0" />
             <div>
-              <span className="font-bold">Acesso liberado temporariamente:</span> você pode vincular seu Google Drive e publicar anúncios gratuitamente.
+              <span className="font-bold">Cobrança ainda desativada:</span> você pode vincular seu Google Drive e publicar gratuitamente por enquanto. Regras salvas para ativação futura: <strong>Comum {CLASSIFICADOS_PLAN_CONFIGS.basico.priceFormatted}/mês</strong> (2 anúncios sem Destaque) e <strong>Pacote Destaque {CLASSIFICADOS_PLAN_CONFIGS.destaque.priceFormatted}/mês</strong> (3 anúncios + 1 anúncio Destaque).
             </div>
           </div>
           <button
@@ -1165,50 +1355,80 @@ export const ClassificadosView: React.FC<ClassificadosViewProps> = ({
         </div>
       )}
 
-      {/* Paid Plan Banner strictly inside the separate Portal do Anunciante */}
+      {/* Paid Plan Cards strictly inside the separate Portal do Anunciante (shown when billing is enabled) */}
       {PAYMENT_ENFORCEMENT_ENABLED && isAnunciantePortal && !isVisitantePremiumActive && (
-        <section className="rounded-xl border border-violet-200 bg-violet-50/70 p-4 sm:p-5 space-y-3">
-          <div className="flex flex-col gap-3 lg:flex-row lg:items-center lg:justify-between">
-            <div className="flex items-start gap-3">
-              <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-violet-100 text-violet-700 border border-violet-200">
-                <Sparkles className="h-5 w-5" />
-              </div>
-              <div className="space-y-1">
-                <div className="flex flex-wrap items-center gap-2">
-                  <h2 className="text-sm font-bold text-slate-900">
-                    {VISITANTE_PREMIUM_PLAN.name} — {formatCurrency(VISITANTE_PREMIUM_PLAN.priceMonthly)}/mês
-                  </h2>
-                  <span className="rounded-md border border-violet-200 bg-white px-2 py-0.5 text-[10px] font-bold uppercase text-violet-700">
-                    Portal do Anunciante
-                  </span>
-                </div>
-                <p className="text-xs text-slate-700 max-w-2xl">
-                  {VISITANTE_PREMIUM_PLAN.description}
-                </p>
-                <div className="flex flex-wrap gap-x-4 gap-y-1 pt-1 text-[11px] font-medium text-violet-900">
-                  {VISITANTE_PREMIUM_PLAN.highlights.map((h) => (
-                    <span key={h} className="inline-flex items-center gap-1">
-                      <Check className="h-3 w-3 text-violet-700 shrink-0" />
-                      {h}
-                    </span>
-                  ))}
-                </div>
-              </div>
+        <section className="rounded-xl border border-violet-200 bg-violet-50/60 p-4 sm:p-5 space-y-4">
+          <div className="space-y-0.5">
+            <div className="flex flex-wrap items-center gap-2">
+              <h2 className="text-sm font-bold text-slate-900">
+                Escolha seu plano de Anunciante dos Classificados
+              </h2>
+              <span className="rounded-md border border-violet-200 bg-white px-2 py-0.5 text-[10px] font-bold uppercase text-violet-700">
+                Portal do Anunciante
+              </span>
             </div>
-
-            <button
-              type="button"
-              onClick={handleSubscribeVisitantePremium}
-              disabled={checkoutBusy}
-              className="inline-flex items-center justify-center gap-2 rounded-xl bg-violet-700 px-4 py-2.5 text-xs font-semibold text-white hover:bg-violet-800 whitespace-nowrap shrink-0 self-start lg:self-auto disabled:opacity-60"
-            >
-              {checkoutBusy ? (
-                <Loader2 className="h-4 w-4 animate-spin" />
-              ) : (
-                <Sparkles className="h-4 w-4" />
-              )}
-              Assinar por {formatCurrency(VISITANTE_PREMIUM_PLAN.priceMonthly)}/mês
-            </button>
+            <p className="text-xs text-slate-600">
+              O ranking <strong>Em Alta</strong> é automático e gratuito para os 5 anunciantes com maior votação positiva em estrelas.
+            </p>
+          </div>
+          <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+            {(['basico', 'destaque'] as const).map((tierKey) => {
+              const plan = CLASSIFICADOS_PLAN_CONFIGS[tierKey];
+              const isDestaqueTier = tierKey === 'destaque';
+              return (
+                <div
+                  key={tierKey}
+                  className={`flex flex-col justify-between gap-4 rounded-xl border p-4 bg-white ${
+                    isDestaqueTier ? 'border-amber-300 shadow-xs' : 'border-slate-200'
+                  }`}
+                >
+                  <div className="space-y-2">
+                    <div className="flex items-center justify-between gap-2">
+                      <h3 className="text-sm font-bold text-slate-900 flex items-center gap-1.5">
+                        {isDestaqueTier && <Award className="h-4 w-4 text-amber-600" />}
+                        {plan.name}
+                      </h3>
+                      <span className="font-mono text-base font-extrabold text-slate-900 tabular-nums">
+                        {plan.priceFormatted}
+                        <span className="text-[11px] font-normal text-slate-500">/mês</span>
+                      </span>
+                    </div>
+                    <p className="text-xs text-slate-600">{plan.description}</p>
+                    <ul className="space-y-1 text-[11px] text-slate-700 pt-1">
+                      {plan.highlights.map((h) => (
+                        <li key={h} className="inline-flex items-center gap-1.5 w-full">
+                          <Check
+                            className={`h-3 w-3 shrink-0 ${
+                              isDestaqueTier ? 'text-amber-600' : 'text-violet-700'
+                            }`}
+                          />
+                          <span>{h}</span>
+                        </li>
+                      ))}
+                    </ul>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => handleSubscribeVisitantePremium(tierKey)}
+                    disabled={checkoutBusy}
+                    className={`inline-flex items-center justify-center gap-2 rounded-xl px-4 py-2.5 text-xs font-semibold text-white whitespace-nowrap disabled:opacity-60 ${
+                      isDestaqueTier
+                        ? 'bg-amber-600 hover:bg-amber-700'
+                        : 'bg-violet-700 hover:bg-violet-800'
+                    }`}
+                  >
+                    {checkoutBusy ? (
+                      <Loader2 className="h-4 w-4 animate-spin" />
+                    ) : isDestaqueTier ? (
+                      <Award className="h-4 w-4" />
+                    ) : (
+                      <Sparkles className="h-4 w-4" />
+                    )}
+                    Assinar {plan.shortName} · {plan.priceFormatted}/mês
+                  </button>
+                </div>
+              );
+            })}
           </div>
           {checkoutNotice && (
             <div className="rounded-lg border border-violet-200 bg-white px-3 py-2 text-xs font-medium text-violet-900">
@@ -1223,7 +1443,12 @@ export const ClassificadosView: React.FC<ClassificadosViewProps> = ({
           <div className="flex items-start gap-2.5 text-xs text-emerald-950">
             <UserCheck className="h-4 w-4 text-emerald-700 mt-0.5 shrink-0" />
             <div>
-              <span className="font-bold">Plano Anunciante ativo:</span> você pode publicar terrenos, reformas, construções e serviços usando seu próprio Google Drive.
+              <span className="font-bold">
+                {activePlanRule.name} ({activePlanRule.priceFormatted}/mês) ativo:
+              </span>{' '}
+              {activePlanRule.maxDestaques > 0
+                ? 'até 3 anúncios comuns + 1 anúncio na vitrine Destaques.'
+                : 'até 2 anúncios nos Classificados (sem Destaque).'}
               {visitantePremium?.currentPeriodEnd && (
                 <span className="ml-1 text-emerald-800">
                   (Renovação até {formatDateBR(visitantePremium.currentPeriodEnd)})
@@ -1232,6 +1457,17 @@ export const ClassificadosView: React.FC<ClassificadosViewProps> = ({
             </div>
           </div>
           <div className="flex flex-wrap items-center gap-2 shrink-0 self-start sm:self-auto">
+            {activePlanRule.id === 'basico' && (
+              <button
+                type="button"
+                onClick={() => handleSubscribeVisitantePremium('destaque')}
+                disabled={checkoutBusy}
+                className="inline-flex items-center gap-1 rounded-lg bg-amber-600 px-3 py-1.5 text-xs font-semibold text-white hover:bg-amber-700 whitespace-nowrap"
+              >
+                <Award className="h-3.5 w-3.5" />
+                Upgrade Destaque ({CLASSIFICADOS_PLAN_CONFIGS.destaque.priceFormatted}/mês)
+              </button>
+            )}
             {onCancelVisitantePremium && (
               <button
                 type="button"
@@ -1241,14 +1477,16 @@ export const ClassificadosView: React.FC<ClassificadosViewProps> = ({
                 Gerenciar / Cancelar
               </button>
             )}
-            <button
-              type="button"
-              onClick={() => openCreateModal()}
-              className="inline-flex items-center gap-1.5 rounded-lg bg-emerald-700 px-3 py-1.5 text-xs font-semibold text-white hover:bg-emerald-800 whitespace-nowrap"
-            >
-              <Plus className="h-3.5 w-3.5" />
-              Publicar Anúncio
-            </button>
+            {canCreateMoreAds && (
+              <button
+                type="button"
+                onClick={() => openCreateModal()}
+                className="inline-flex items-center gap-1.5 rounded-lg bg-emerald-700 px-3 py-1.5 text-xs font-semibold text-white hover:bg-emerald-800 whitespace-nowrap"
+              >
+                <Plus className="h-3.5 w-3.5" />
+                Publicar Anúncio
+              </button>
+            )}
           </div>
         </div>
       )}
@@ -1333,30 +1571,44 @@ export const ClassificadosView: React.FC<ClassificadosViewProps> = ({
         <div className="flex flex-wrap items-center gap-1.5">
           {(
             [
-              { id: 'todos', label: 'Todos', count: classificados.length },
-              { id: 'terreno', label: 'Terrenos', count: stats.terrenos },
-              { id: 'casa_reforma', label: 'Reformas', count: stats.reformas },
-              { id: 'casa_construcao', label: 'Construções', count: stats.construcoes },
-              { id: 'servico', label: 'Serviços', count: stats.servicos },
-              { id: 'compra_contrato', label: 'Compra / Contrato', count: stats.compraContrato },
+              { id: 'todos', label: 'Todos', count: classificados.length, accent: 'default' },
+              { id: 'destaques', label: 'Destaques', count: stats.destaques, accent: 'amber' },
+              { id: 'em_alta', label: 'Em Alta', count: stats.emAlta, accent: 'rose' },
+              { id: 'terreno', label: 'Terrenos', count: stats.terrenos, accent: 'default' },
+              { id: 'casa_reforma', label: 'Reformas', count: stats.reformas, accent: 'default' },
+              { id: 'casa_construcao', label: 'Construções', count: stats.construcoes, accent: 'default' },
+              { id: 'servico', label: 'Serviços', count: stats.servicos, accent: 'default' },
+              { id: 'compra_contrato', label: 'Compra / Contrato', count: stats.compraContrato, accent: 'default' },
             ] as const
           ).map((tab) => {
             const active = categoriaFilter === tab.id;
+            const activeClass =
+              tab.accent === 'amber'
+                ? 'bg-amber-600 text-white shadow-xs'
+                : tab.accent === 'rose'
+                  ? 'bg-rose-600 text-white shadow-xs'
+                  : 'bg-blue-700 text-white shadow-xs';
+            const idleClass =
+              tab.accent === 'amber'
+                ? 'bg-amber-50 text-amber-800 border border-amber-200 hover:bg-amber-100'
+                : tab.accent === 'rose'
+                  ? 'bg-rose-50 text-rose-800 border border-rose-200 hover:bg-rose-100'
+                  : 'bg-slate-100 text-slate-700 hover:bg-slate-200/80';
             return (
               <button
                 key={tab.id}
                 type="button"
                 onClick={() => handleSelectCategoria(tab.id)}
                 className={`inline-flex items-center gap-1.5 rounded-lg px-3 py-1.5 text-xs font-semibold transition-colors whitespace-nowrap ${
-                  active
-                    ? 'bg-blue-700 text-white shadow-xs'
-                    : 'bg-slate-100 text-slate-700 hover:bg-slate-200/80'
+                  active ? activeClass : idleClass
                 }`}
               >
+                {tab.id === 'destaques' && <Award className="h-3.5 w-3.5 shrink-0" />}
+                {tab.id === 'em_alta' && <Flame className="h-3.5 w-3.5 shrink-0" />}
                 <span>{tab.label}</span>
                 <span
                   className={`font-mono text-[11px] tabular-nums ${
-                    active ? 'text-blue-100' : 'text-slate-500'
+                    active ? 'text-white/85' : 'text-slate-500'
                   }`}
                 >
                   {tab.count}
@@ -1479,6 +1731,171 @@ export const ClassificadosView: React.FC<ClassificadosViewProps> = ({
           </div>
         )}
       </div>
+
+      {/* Destaques & Em Alta Showcases (exclusivos de anunciantes dos catálogos) */}
+      {categoriaFilter === 'todos' && (destaquesItems.length > 0 || emAltaItems.length > 0) && (
+        <div className="space-y-4">
+          {destaquesItems.length > 0 && (
+            <section
+              aria-label="Destaques dos Anunciantes"
+              className="rounded-2xl border border-amber-200 bg-gradient-to-br from-amber-50/80 via-white to-white p-4 sm:p-5 space-y-3"
+            >
+              <div className="flex items-center justify-between gap-2">
+                <div className="flex items-center gap-2 min-w-0">
+                  <div className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg bg-amber-100 text-amber-700">
+                    <Award className="h-4 w-4" />
+                  </div>
+                  <div className="min-w-0">
+                    <h2 className="font-display text-sm sm:text-base font-bold text-slate-900 truncate">
+                      Destaques dos Anunciantes
+                    </h2>
+                    <p className="text-[11px] text-slate-600 truncate">
+                      Exclusivo para anúncios de assinantes dos catálogos
+                    </p>
+                  </div>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => handleSelectCategoria('destaques')}
+                  className="text-xs font-semibold text-amber-800 hover:text-amber-900 whitespace-nowrap shrink-0"
+                >
+                  Ver todos ({destaquesItems.length})
+                </button>
+              </div>
+              <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3">
+                {destaquesItems.slice(0, 3).map((item) => {
+                  const mainPhoto = item.fotosUrls?.[0];
+                  const rev = getAvaliacoesStats(item.avaliacoes);
+                  return (
+                    <button
+                      key={`destaque-${item.id}`}
+                      type="button"
+                      onClick={() => handleOpenDetail(item)}
+                      className="flex items-center gap-3 rounded-xl border border-amber-200/80 bg-white p-2.5 text-left transition-shadow hover:shadow-sm min-w-0"
+                    >
+                      <div className="h-16 w-20 shrink-0 overflow-hidden rounded-lg bg-slate-100">
+                        {mainPhoto && !brokenImages[item.id] ? (
+                          <DriveImage
+                            src={mainPhoto}
+                            alt={item.titulo}
+                            onError={() =>
+                              setBrokenImages((prev) => ({ ...prev, [item.id]: true }))
+                            }
+                            className="h-full w-full object-cover"
+                          />
+                        ) : (
+                          <div className="flex h-full w-full items-center justify-center bg-slate-900 text-amber-400">
+                            <Award className="h-5 w-5" />
+                          </div>
+                        )}
+                      </div>
+                      <div className="min-w-0 flex-1 space-y-0.5">
+                        <span className="inline-flex items-center gap-1 text-[10px] font-bold uppercase tracking-wide text-amber-700">
+                          <Award className="h-3 w-3" />
+                          Destaque
+                        </span>
+                        <p className="text-xs font-bold text-slate-900 truncate">{item.titulo}</p>
+                        <div className="flex items-center justify-between gap-2">
+                          <span className="font-mono text-xs font-bold text-slate-800 tabular-nums">
+                            {item.preco > 0 ? formatCurrency(item.preco) : 'Sob consulta'}
+                          </span>
+                          {rev.count > 0 && (
+                            <span className="inline-flex items-center gap-0.5 text-[11px] font-semibold text-amber-700">
+                              <Star className="h-3 w-3 fill-amber-400 text-amber-500" />
+                              {formatStarAvg(rev.avg)}
+                            </span>
+                          )}
+                        </div>
+                      </div>
+                    </button>
+                  );
+                })}
+              </div>
+            </section>
+          )}
+
+          {emAltaRanking.length > 0 && (
+            <section
+              aria-label="Em Alta nos Classificados"
+              className="rounded-2xl border border-rose-200 bg-gradient-to-br from-rose-50/80 via-white to-white p-4 sm:p-5 space-y-3"
+            >
+              <div className="flex items-center justify-between gap-2">
+                <div className="flex items-center gap-2 min-w-0">
+                  <div className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg bg-rose-100 text-rose-700">
+                    <Flame className="h-4 w-4" />
+                  </div>
+                  <div className="min-w-0">
+                    <h2 className="font-display text-sm sm:text-base font-bold text-slate-900 truncate">
+                      Em Alta · Top 5 Anunciantes
+                    </h2>
+                    <p className="text-[11px] text-slate-600 truncate">
+                      Os 5 anunciantes com maior votação positiva em avaliações de estrelas (4★ e 5★)
+                    </p>
+                  </div>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => handleSelectCategoria('em_alta')}
+                  className="text-xs font-semibold text-rose-800 hover:text-rose-900 whitespace-nowrap shrink-0"
+                >
+                  Ver ranking ({emAltaRanking.length})
+                </button>
+              </div>
+              <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3">
+                {emAltaRanking.map((entry) => {
+                  const item = entry.bestItem;
+                  const mainPhoto = item.fotosUrls?.[0];
+                  return (
+                    <button
+                      key={`emalta-${entry.advertiserKey}`}
+                      type="button"
+                      onClick={() => handleOpenDetail(item)}
+                      className="flex items-center gap-3 rounded-xl border border-rose-200/80 bg-white p-2.5 text-left transition-shadow hover:shadow-sm min-w-0"
+                    >
+                      <div className="relative h-16 w-20 shrink-0 overflow-hidden rounded-lg bg-slate-100">
+                        {mainPhoto && !brokenImages[item.id] ? (
+                          <DriveImage
+                            src={mainPhoto}
+                            alt={item.titulo}
+                            onError={() =>
+                              setBrokenImages((prev) => ({ ...prev, [item.id]: true }))
+                            }
+                            className="h-full w-full object-cover"
+                          />
+                        ) : (
+                          <div className="flex h-full w-full items-center justify-center bg-slate-900 text-rose-400">
+                            <Flame className="h-5 w-5" />
+                          </div>
+                        )}
+                        <span className="absolute left-1 top-1 rounded bg-rose-600 px-1.5 py-0.5 font-mono text-[10px] font-bold text-white">
+                          #{entry.rank}
+                        </span>
+                      </div>
+                      <div className="min-w-0 flex-1 space-y-0.5">
+                        <span className="inline-flex items-center gap-1 text-[10px] font-bold uppercase tracking-wide text-rose-700">
+                          <Flame className="h-3 w-3" />
+                          Em Alta · {entry.positiveVotes}{' '}
+                          {entry.positiveVotes === 1 ? 'positiva' : 'positivas'}
+                        </span>
+                        <p className="text-xs font-bold text-slate-900 truncate">{item.titulo}</p>
+                        <div className="flex items-center justify-between gap-2">
+                          <span className="text-[11px] text-slate-600 truncate">
+                            {entry.advertiserName}
+                          </span>
+                          <span className="inline-flex items-center gap-0.5 text-[11px] font-semibold text-amber-700 shrink-0">
+                            <Star className="h-3 w-3 fill-amber-400 text-amber-500" />
+                            {formatStarAvg(entry.avg)}
+                          </span>
+                        </div>
+                      </div>
+                    </button>
+                  );
+                })}
+              </div>
+            </section>
+          )}
+        </div>
+      )}
 
       {/* Listings Grid or Empty State */}
       {filteredItems.length === 0 ? (
@@ -1606,8 +2023,8 @@ export const ClassificadosView: React.FC<ClassificadosViewProps> = ({
                 <div className="flex flex-1 flex-col justify-between p-4 space-y-3.5">
                   <div className="space-y-2">
                     {/* Single unboxed metadata kicker + status */}
-                    <div className="flex items-center justify-between gap-2">
-                      <span className={`inline-flex items-center gap-1.5 text-[11px] font-bold uppercase tracking-wide ${catMeta.textClass}`}>
+                    <div className="flex flex-wrap items-center justify-between gap-1.5">
+                      <span className={`inline-flex flex-wrap items-center gap-1.5 text-[11px] font-bold uppercase tracking-wide ${catMeta.textClass}`}>
                         <span className={`h-1.5 w-1.5 rounded-full ${catMeta.dotClass}`} />
                         {catMeta.label}
                         {item.categoria === 'casa_construcao' &&
@@ -1616,6 +2033,18 @@ export const ClassificadosView: React.FC<ClassificadosViewProps> = ({
                               · {item.percentualObra}% obra
                             </span>
                           )}
+                        {isDestaqueAd(item) && (
+                          <span className="inline-flex items-center gap-0.5 rounded bg-amber-100 px-1.5 py-0.5 text-[10px] font-bold text-amber-800">
+                            <Award className="h-2.5 w-2.5" />
+                            Destaque
+                          </span>
+                        )}
+                        {emAltaRankByItemId.has(item.id) && (
+                          <span className="inline-flex items-center gap-0.5 rounded bg-rose-100 px-1.5 py-0.5 text-[10px] font-bold text-rose-800">
+                            <Flame className="h-2.5 w-2.5" />
+                            #{emAltaRankByItemId.get(item.id)?.rank} Em Alta
+                          </span>
+                        )}
                       </span>
                       <span
                         className={`rounded-md border px-2 py-0.5 text-[10px] font-semibold ${statusMeta.badgeClass}`}
@@ -1867,6 +2296,18 @@ export const ClassificadosView: React.FC<ClassificadosViewProps> = ({
                   >
                     {CATEGORIA_META[detailItem.categoria].label}
                   </span>
+                  {isDestaqueAd(detailItem) && (
+                    <span className="inline-flex items-center gap-1 rounded-md border border-amber-200 bg-amber-100 px-2 py-0.5 text-[10px] font-bold uppercase text-amber-800">
+                      <Award className="h-3 w-3" />
+                      Destaque
+                    </span>
+                  )}
+                  {emAltaRankByItemId.has(detailItem.id) && (
+                    <span className="inline-flex items-center gap-1 rounded-md border border-rose-200 bg-rose-100 px-2 py-0.5 text-[10px] font-bold uppercase text-rose-800">
+                      <Flame className="h-3 w-3" />
+                      #{emAltaRankByItemId.get(detailItem.id)?.rank} Em Alta
+                    </span>
+                  )}
                   {(() => {
                     const stats = getAvaliacoesStats(detailItem.avaliacoes);
                     return (
@@ -3023,6 +3464,54 @@ export const ClassificadosView: React.FC<ClassificadosViewProps> = ({
                       />
                     </div>
                   )}
+                </div>
+              )}
+
+              {/* Destaque (Pacote Destaque R$ 69,90/mês — cobrança ainda inativa) */}
+              {isAnunciantePortal && (
+                <div className="rounded-xl border border-amber-200 bg-amber-50/50 p-3.5 space-y-2.5">
+                  <div className="space-y-0.5">
+                    <span className="text-xs font-bold text-slate-900">
+                      Visibilidade no Catálogo de Anunciantes
+                    </span>
+                    <p className="text-[11px] text-slate-600">
+                      Regras salvas (cobrança ainda desativada): <strong>Comum ({CLASSIFICADOS_PLAN_CONFIGS.basico.priceFormatted}/mês)</strong> = até 2 anúncios sem Destaque · <strong>Pacote Destaque ({CLASSIFICADOS_PLAN_CONFIGS.destaque.priceFormatted}/mês)</strong> = até 3 anúncios + 1 anúncio Destaque.
+                    </p>
+                  </div>
+                  <div className="flex flex-col gap-2">
+                    <label
+                      className={`inline-flex items-center gap-2 text-xs font-semibold ${
+                        canSelectDestaque
+                          ? 'text-amber-900 cursor-pointer'
+                          : 'text-slate-400 cursor-not-allowed'
+                      }`}
+                    >
+                      <input
+                        type="checkbox"
+                        checked={canSelectDestaque ? form.destaque : false}
+                        disabled={!canSelectDestaque}
+                        onChange={(e) =>
+                          setForm((f) => ({ ...f, destaque: e.target.checked }))
+                        }
+                        className="h-4 w-4 rounded border-amber-300 text-amber-600 disabled:opacity-50"
+                      />
+                      <Award className="h-3.5 w-3.5 text-amber-600" />
+                      <span>
+                        Incluir na vitrine <strong>Destaque</strong>
+                        {!PAYMENT_ENFORCEMENT_ENABLED
+                          ? ' (liberado enquanto a cobrança estiver desativada)'
+                          : !canSelectDestaque
+                            ? ` (disponível no Pacote Destaque ${CLASSIFICADOS_PLAN_CONFIGS.destaque.priceFormatted}/mês)`
+                            : ''}
+                      </span>
+                    </label>
+                    <p className="inline-flex items-start gap-1.5 text-[11px] text-rose-800">
+                      <Flame className="h-3.5 w-3.5 shrink-0 mt-0.5 text-rose-600" />
+                      <span>
+                        <strong>Em Alta automático:</strong> os 5 anunciantes com maior votação positiva em avaliações de estrelas (4★ e 5★) entram automaticamente no Top 5.
+                      </span>
+                    </p>
+                  </div>
                 </div>
               )}
 

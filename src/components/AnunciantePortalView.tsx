@@ -8,9 +8,11 @@ import {
   User,
 } from 'lucide-react';
 import {
+  AdSlotConfig,
   AnuncianteAccount,
   ClassificadoAvaliacao,
   ClassificadoItem,
+  ClassificadosPlanTier,
   Fornecedor,
   GoogleDriveProjectConfig,
   ObraProject,
@@ -34,7 +36,10 @@ interface AnunciantePortalViewProps {
   visitantePremium?: VisitantePremiumSubscription;
   isPremiumActive: boolean;
   onUpdateClassificadosDriveConfig: (config: GoogleDriveProjectConfig | undefined) => void;
-  onActivatePremium: (provider?: VisitantePremiumSubscription['billingProvider']) => void;
+  onActivatePremium: (
+    provider?: VisitantePremiumSubscription['billingProvider'],
+    planTier?: ClassificadosPlanTier
+  ) => void;
   onCancelPremium: () => void;
   onAddClassificado: (item: Omit<ClassificadoItem, 'id' | 'criadoEm'>) => ClassificadoItem;
   onUpdateClassificado: (id: string, patch: Partial<ClassificadoItem>) => void;
@@ -64,6 +69,10 @@ interface AnunciantePortalViewProps {
   onDeleteFornecedorAnunciante: (id: string) => void;
   onOpenWhatsApp: (message?: string, phone?: string, label?: string) => void;
   onLogout: () => void;
+  classificadosBanner5?: AdSlotConfig;
+  classificadosBanner6?: AdSlotConfig;
+  classificadosBanner7?: AdSlotConfig;
+  classificadosBanner8?: AdSlotConfig;
 }
 
 export const AnunciantePortalView: React.FC<AnunciantePortalViewProps> = ({
@@ -96,6 +105,10 @@ export const AnunciantePortalView: React.FC<AnunciantePortalViewProps> = ({
   onDeleteFornecedorAnunciante,
   onOpenWhatsApp,
   onLogout,
+  classificadosBanner5,
+  classificadosBanner6,
+  classificadosBanner7,
+  classificadosBanner8,
 }) => {
   const [activeTab, setActiveTab] = useState<AnuncianteTab>('classificados');
   const [classificadosSearchHint, setClassificadosSearchHint] = useState('');
@@ -241,6 +254,10 @@ export const AnunciantePortalView: React.FC<AnunciantePortalViewProps> = ({
             onOpenConfigVisitante={() => {}}
             onOpenWhatsApp={onOpenWhatsApp}
             initialSearchTerm={classificadosSearchHint}
+            bannerAd5={classificadosBanner5}
+            bannerAd6={classificadosBanner6}
+            bannerAd7={classificadosBanner7}
+            bannerAd8={classificadosBanner8}
           />
         ) : activeTab === 'fornecedores' ? (
           <FornecedoresView

@@ -3790,14 +3790,23 @@ create table if not exists public.classificados_globais (
   proposta_permuta text,
   aceita_financiamento boolean not null default false,
   fotos_urls jsonb not null default '[]'::jsonb,
+  videos_urls jsonb not null default '[]'::jsonb,
   google_drive_folder_url text,
   status text not null default 'disponivel' check (status in ('disponivel', 'reservado', 'vendido', 'pausado')),
+  destaque boolean not null default false,
+  em_alta boolean not null default false,
   criado_em timestamptz not null default now(),
   atualizado_em timestamptz not null default now()
 );
 
 alter table public.classificados_globais
   add column if not exists proposta_permuta text;
+alter table public.classificados_globais
+  add column if not exists videos_urls jsonb not null default '[]'::jsonb;
+alter table public.classificados_globais
+  add column if not exists destaque boolean not null default false;
+alter table public.classificados_globais
+  add column if not exists em_alta boolean not null default false;
 alter table public.classificados_globais
   drop constraint if exists classificados_globais_categoria_check;
 alter table public.classificados_globais
@@ -3812,7 +3821,7 @@ create index if not exists idx_classificados_globais_owner on public.classificad
 alter table public.visitante_premium_subscriptions enable row level security;
 alter table public.classificados_globais enable row level security;
 
--- Helper: verifica se o usuário autenticado pode publicar nos Classificados
+-- Helper: verifica se o usuário autenticado é assinante dos Classificados
 create or replace function public.can_publish_classificados(p_uid uuid)
 returns boolean
 language plpgsql
@@ -3825,19 +3834,7 @@ begin
     return false;
   end if;
 
-  -- Gestor com plano Prata, Ouro ou Platinum ativo
-  if exists (
-    select 1
-    from public.workspace_state ws
-    where ws.owner_id = p_uid
-      and ws.plan_tier in ('prata', 'ouro', 'platinum')
-      and ws.subscription_status = 'active'
-      and (ws.current_period_end is null or ws.current_period_end >= now())
-  ) then
-    return true;
-  end if;
-
-  -- Visitante Premium ativo (R$ 39,90/mês)
+  -- Somente assinantes dos Classificados (Portal do Anunciante / Plano Anunciante R$ 39,90/mês)
   if exists (
     select 1
     from public.visitante_premium_subscriptions vp
@@ -3906,7 +3903,10 @@ create table if not exists public.anunciante_accounts (
   telefone text,
   plano_ativo boolean not null default false,
   status text not null default 'inactive',
-  preco_mensal numeric(10, 2) not null default 39.90,
+  plan_tier text not null default 'basico' check (plan_tier in ('basico', 'destaque')),
+  preco_mensal numeric(10, 2) not null default 29.90,
+  max_anuncios integer not null default 2,
+  max_destaques integer not null default 0,
   current_period_end timestamptz,
   google_drive_config jsonb not null default '{}'::jsonb,
   created_at timestamptz not null default now(),
@@ -3927,7 +3927,7 @@ drop policy if exists "anunciante_accounts_own_update" on public.anunciante_acco
 create policy "anunciante_accounts_own_update" on public.anunciante_accounts
   for update to authenticated using (auth.uid() = id) with check (auth.uid() = id);
 
--- Anunciantes pagos também podem publicar nos Classificados globais (sem acesso às obras de gestores)
+-- Somente assinantes dos Classificados (Portal do Anunciante) podem publicar nos Classificados globais
 create or replace function public.can_publish_classificados(p_uid uuid)
 returns boolean
 language plpgsql
@@ -3938,15 +3938,6 @@ as $$
 begin
   if p_uid is null then
     return false;
-  end if;
-
-  if exists (
-    select 1 from public.workspace_state w
-    where w.owner_id = p_uid
-      and (w.subscription->>'planTier') in ('prata', 'ouro', 'platinum')
-      and coalesce(w.subscription->>'subscriptionStatus', 'active') = 'active'
-  ) then
-    return true;
   end if;
 
   if exists (
@@ -3961,8 +3952,7 @@ begin
 
   if exists (
     select 1 from public.visitante_premium_subscriptions v
-    where v.user_id = p_uid
-      and v.ativo = true
+    where v.owner_id = p_uid
       and v.status = 'active'
       and (v.current_period_end is null or v.current_period_end >= now())
   ) then
