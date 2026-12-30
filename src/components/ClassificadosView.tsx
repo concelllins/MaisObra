@@ -4,18 +4,14 @@ import {
   Building2,
   Camera,
   Check,
-  Copy,
   Edit3,
   ExternalLink,
   Eye,
-  EyeOff,
   Hammer,
   Home,
-  KeyRound,
   LandPlot,
   Loader2,
   LocateFixed,
-  Lock,
   MapPin,
   MessageCircle,
   Navigation,
@@ -23,9 +19,10 @@ import {
   PlayCircle,
   Plus,
   Search,
-  Settings,
+  Send,
   ShoppingBag,
   Sparkles,
+  Star,
   Trash2,
   UserCheck,
   Video,
@@ -33,6 +30,7 @@ import {
 } from 'lucide-react';
 import {
   AuthAccount,
+  ClassificadoAvaliacao,
   ClassificadoCategoria,
   ClassificadoItem,
   ClassificadoRegiao,
@@ -79,12 +77,63 @@ interface ClassificadosViewProps {
   onAddClassificado: (item: Omit<ClassificadoItem, 'id' | 'criadoEm'>) => ClassificadoItem;
   onUpdateClassificado: (id: string, patch: Partial<ClassificadoItem>) => void;
   onDeleteClassificado: (id: string) => void;
+  currentReviewerId?: string;
+  onSaveAvaliacao?: (
+    classificadoId: string,
+    input: {
+      autorId: string;
+      autorNome: string;
+      autorPerfil: ClassificadoAvaliacao['autorPerfil'];
+      estrelas: 1 | 2 | 3 | 4 | 5;
+      comentario: string;
+    }
+  ) => ClassificadoAvaliacao;
+  onDeleteAvaliacao?: (classificadoId: string, avaliacaoId: string) => void;
   onUpdateVisitanteAccount: (patch: Partial<AuthAccount>) => void;
   onOpenConfigVisitante: () => void;
   onOpenWhatsApp: (message?: string, phone?: string, label?: string) => void;
   visitorPortalLocked?: boolean;
   onRequestVisitorUpgrade?: () => void;
   initialSearchTerm?: string;
+}
+
+const STAR_LABELS: Record<1 | 2 | 3 | 4 | 5, string> = {
+  1: '1 · Ruim',
+  2: '2 · Regular',
+  3: '3 · Bom',
+  4: '4 · Muito bom',
+  5: '5 · Excelente',
+};
+
+const REVIEW_ROLE_LABELS: Record<ClassificadoAvaliacao['autorPerfil'], string> = {
+  gestor: 'Gestor',
+  cliente: 'Cliente',
+  construtor: 'Construtor',
+  visitante: 'Visitante',
+  anunciante: 'Anunciante',
+};
+
+function getAvaliacoesStats(avaliacoes?: ClassificadoAvaliacao[]) {
+  const list = Array.isArray(avaliacoes) ? avaliacoes : [];
+  const countsByStar: [number, number, number, number, number] = [0, 0, 0, 0, 0];
+  if (list.length === 0) {
+    return { avg: 0, count: 0, countsByStar };
+  }
+  let sum = 0;
+  for (const av of list) {
+    const s = Math.min(5, Math.max(1, Math.round(av.estrelas || 0)));
+    sum += s;
+    countsByStar[s - 1] += 1;
+  }
+  return {
+    avg: sum / list.length,
+    count: list.length,
+    countsByStar,
+  };
+}
+
+function formatStarAvg(value: number) {
+  return value.toFixed(1).replace('.', ',');
 }
 
 const REGIOES: ClassificadoRegiao[] = ['Norte', 'Nordeste', 'Centro-Oeste', 'Sudeste', 'Sul'];
@@ -388,6 +437,9 @@ export const ClassificadosView: React.FC<ClassificadosViewProps> = ({
   onAddClassificado,
   onUpdateClassificado,
   onDeleteClassificado,
+  currentReviewerId,
+  onSaveAvaliacao,
+  onDeleteAvaliacao,
   onUpdateVisitanteAccount,
   onOpenConfigVisitante,
   onOpenWhatsApp,
@@ -395,9 +447,6 @@ export const ClassificadosView: React.FC<ClassificadosViewProps> = ({
   onRequestVisitorUpgrade,
   initialSearchTerm,
 }) => {
-  const isGestor = !isAnunciantePortal && activeRole === 'gestor';
-  const isVisitante = !isAnunciantePortal && activeRole === 'visitante';
-
   const [categoriaFilter, setCategoriaFilter] = useState<'todos' | ClassificadoCategoria>('todos');
   const [statusFilter, setStatusFilter] = useState<'todos' | ClassificadoStatus>('todos');
   const [regiaoFilter, setRegiaoFilter] = useState<'todas' | ClassificadoRegiao>('todas');
@@ -406,7 +455,7 @@ export const ClassificadosView: React.FC<ClassificadosViewProps> = ({
   const [videoUrlInput, setVideoUrlInput] = useState('');
   const [videoError, setVideoError] = useState<string | null>(null);
   const [sortBy, setSortBy] = useState<
-    'recentes' | 'proximos' | 'menor_preco' | 'maior_preco' | 'maior_area'
+    'recentes' | 'melhor_avaliado' | 'proximos' | 'menor_preco' | 'maior_preco' | 'maior_area'
   >('recentes');
   const [userCoords, setUserCoords] = useState<{ lat: number; lng: number } | null>(null);
   const [geoBusy, setGeoBusy] = useState(false);
@@ -415,13 +464,15 @@ export const ClassificadosView: React.FC<ClassificadosViewProps> = ({
   const [checkoutBusy, setCheckoutBusy] = useState(false);
   const [checkoutNotice, setCheckoutNotice] = useState<string | null>(null);
 
-  const [showVisitorPass, setShowVisitorPass] = useState(false);
-  const [copiedInvite, setCopiedInvite] = useState(false);
-
   const [formOpen, setFormOpen] = useState(false);
   const [editingItem, setEditingItem] = useState<ClassificadoItem | null>(null);
-  const [detailItem, setDetailItem] = useState<ClassificadoItem | null>(null);
+  const [detailItemId, setDetailItemId] = useState<string | null>(null);
   const [detailPhotoIdx, setDetailPhotoIdx] = useState(0);
+  const [reviewStars, setReviewStars] = useState<number>(0);
+  const [hoverStars, setHoverStars] = useState<number>(0);
+  const [reviewComment, setReviewComment] = useState('');
+  const [reviewNotice, setReviewNotice] = useState<string | null>(null);
+  const [reviewError, setReviewError] = useState<string | null>(null);
   const [brokenImages, setBrokenImages] = useState<Record<string, boolean>>({});
   const [deleteTarget, setDeleteTarget] = useState<
     | { kind: 'draftPhoto'; index: number; url: string }
@@ -429,6 +480,86 @@ export const ClassificadosView: React.FC<ClassificadosViewProps> = ({
     | { kind: 'listing'; item: ClassificadoItem }
     | null
   >(null);
+
+  const detailItem = useMemo(
+    () => (detailItemId ? classificados.find((c) => c.id === detailItemId) ?? null : null),
+    [classificados, detailItemId]
+  );
+
+  const effectiveReviewerId = useMemo(() => {
+    if (currentReviewerId) return currentReviewerId;
+    if (activeAdvertiserKey) return activeAdvertiserKey;
+    return `${project.id}:${activeRole}:${(userProfile.email || userProfile.nome || activeRole).toLowerCase().trim()}`;
+  }, [activeAdvertiserKey, activeRole, currentReviewerId, project.id, userProfile.email, userProfile.nome]);
+
+  const effectiveReviewerRole: ClassificadoAvaliacao['autorPerfil'] = isAnunciantePortal
+    ? 'anunciante'
+    : activeRole;
+
+  const effectiveReviewerName =
+    userProfile.nome?.trim() ||
+    (isAnunciantePortal ? 'Anunciante' : REVIEW_ROLE_LABELS[activeRole]);
+
+  const existingUserReview = useMemo(() => {
+    if (!detailItem?.avaliacoes) return undefined;
+    return detailItem.avaliacoes.find((av) => av.autorId === effectiveReviewerId);
+  }, [detailItem, effectiveReviewerId]);
+
+  useEffect(() => {
+    if (!detailItemId) {
+      setReviewStars(0);
+      setHoverStars(0);
+      setReviewComment('');
+      setReviewNotice(null);
+      setReviewError(null);
+      return;
+    }
+    if (existingUserReview) {
+      setReviewStars(existingUserReview.estrelas);
+      setReviewComment(existingUserReview.comentario || '');
+    } else {
+      setReviewStars(0);
+      setReviewComment('');
+    }
+    setHoverStars(0);
+    setReviewError(null);
+  }, [detailItemId, existingUserReview?.id, existingUserReview?.estrelas, existingUserReview?.comentario]);
+
+  const handleOpenDetail = (item: ClassificadoItem, scrollToReviews = false) => {
+    setDetailItemId(item.id);
+    setDetailPhotoIdx(0);
+    setReviewNotice(null);
+    setReviewError(null);
+    if (scrollToReviews) {
+      window.setTimeout(() => {
+        document
+          .getElementById('sec-classif-avaliacoes')
+          ?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+      }, 120);
+    }
+  };
+
+  const handleSubmitReview = (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!detailItem || !onSaveAvaliacao) return;
+    if (reviewStars < 1 || reviewStars > 5) {
+      setReviewError('Selecione uma nota de 1 a 5 estrelas para enviar sua avaliação.');
+      return;
+    }
+    setReviewError(null);
+    const isUpdate = Boolean(existingUserReview);
+    onSaveAvaliacao(detailItem.id, {
+      autorId: effectiveReviewerId,
+      autorNome: effectiveReviewerName,
+      autorPerfil: effectiveReviewerRole,
+      estrelas: reviewStars as 1 | 2 | 3 | 4 | 5,
+      comentario: reviewComment,
+    });
+    setReviewNotice(
+      isUpdate ? 'Sua avaliação foi atualizada!' : 'Avaliação publicada com sucesso!'
+    );
+    window.setTimeout(() => setReviewNotice(null), 3500);
+  };
   const [deleteBusy, setDeleteBusy] = useState(false);
 
   // Independent Google Drive for Classificados (NOT tied to any ObraProject!)
@@ -520,23 +651,8 @@ export const ClassificadosView: React.FC<ClassificadosViewProps> = ({
   };
 
   const canManageItem = (item: ClassificadoItem) => {
-    if (!canPublish) return false;
-    if (isAnunciantePortal) {
-      return Boolean(activeAdvertiserKey && item.anuncianteId === activeAdvertiserKey);
-    }
-    if (item.anuncianteId && activeAdvertiserKey) {
-      return item.anuncianteId === activeAdvertiserKey;
-    }
-    if (activeRole === 'gestor') {
-      return item.anunciantePerfil === 'gestor' || !item.anuncianteId;
-    }
-    if (activeRole === 'visitante') {
-      return (
-        item.anunciantePerfil === 'visitante' &&
-        (!item.obraOrigemId || item.obraOrigemId === project.id)
-      );
-    }
-    return false;
+    if (!isAnunciantePortal || !canPublish) return false;
+    return Boolean(activeAdvertiserKey && item.anuncianteId === activeAdvertiserKey);
   };
 
   const requestUserLocation = (onSuccess?: (coords: { lat: number; lng: number }) => void) => {
@@ -566,7 +682,13 @@ export const ClassificadosView: React.FC<ClassificadosViewProps> = ({
   };
 
   const handleSortChange = (
-    nextSort: 'recentes' | 'proximos' | 'menor_preco' | 'maior_preco' | 'maior_area'
+    nextSort:
+      | 'recentes'
+      | 'melhor_avaliado'
+      | 'proximos'
+      | 'menor_preco'
+      | 'maior_preco'
+      | 'maior_area'
   ) => {
     setSortBy(nextSort);
     if (nextSort === 'proximos' && !userCoords) {
@@ -685,6 +807,13 @@ export const ClassificadosView: React.FC<ClassificadosViewProps> = ({
     });
 
     return [...list].sort((a, b) => {
+      if (sortBy === 'melhor_avaliado') {
+        const sa = getAvaliacoesStats(a.avaliacoes);
+        const sb = getAvaliacoesStats(b.avaliacoes);
+        if (sb.avg !== sa.avg) return sb.avg - sa.avg;
+        if (sb.count !== sa.count) return sb.count - sa.count;
+        return (b.criadoEm || '').localeCompare(a.criadoEm || '');
+      }
       if (sortBy === 'proximos') {
         const da = distanceById.get(a.id);
         const db = distanceById.get(b.id);
@@ -709,38 +838,8 @@ export const ClassificadosView: React.FC<ClassificadosViewProps> = ({
     distanceById,
   ]);
 
-  const visitanteAcc = project.projectAccounts?.visitante ?? {
-    role: 'visitante' as const,
-    username: 'visitante',
-    password: '',
-    ativo: false,
-  };
-
-  const buildInviteText = () => {
-    const passText = visitanteAcc.password.trim() || '(defina a senha em Configurações)';
-    const docText = visitanteAcc.cpfCnpj?.trim() || '(informe o CPF/CNPJ em Configurações)';
-    const obraCode = project.codigoObra || '-----';
-    return (
-      `Convite para acessar os *Classificados MaisObra* (Obra: ${project.nome})\n` +
-      `• Perfil de login: *Visitante*\n` +
-      `• Código da Obra: *${obraCode}*\n` +
-      `• CPF / CNPJ: *${docText}*\n` +
-      `• Senha: *${passText}*`
-    );
-  };
-
-  const handleCopyInvite = async () => {
-    try {
-      await navigator.clipboard.writeText(buildInviteText());
-      setCopiedInvite(true);
-      window.setTimeout(() => setCopiedInvite(false), 2200);
-    } catch {
-      // Fallback ignored if clipboard blocked
-    }
-  };
-
   const openCreateModal = (initialCat?: ClassificadoCategoria) => {
-    if (!canPublish) return;
+    if (!isAnunciantePortal || !canPublish) return;
     const fallbackCat =
       initialCat ??
       (categoriaFilter !== 'todos' ? categoriaFilter : 'terreno');
@@ -752,7 +851,7 @@ export const ClassificadosView: React.FC<ClassificadosViewProps> = ({
   };
 
   const openEditModal = (item: ClassificadoItem) => {
-    if (!canPublish) return;
+    if (!isAnunciantePortal || !canPublish) return;
     setEditingItem(item);
     setForm({
       categoria: item.categoria,
@@ -919,6 +1018,7 @@ export const ClassificadosView: React.FC<ClassificadosViewProps> = ({
 
   const handleSaveForm = (e: React.FormEvent) => {
     e.preventDefault();
+    if (!isAnunciantePortal || !canPublish) return;
     const parseNum = (v: string) => {
       const n = Number(v.replace(',', '.'));
       return Number.isFinite(n) && n >= 0 ? n : 0;
@@ -972,11 +1072,7 @@ export const ClassificadosView: React.FC<ClassificadosViewProps> = ({
       anuncianteEmpresa: form.anuncianteEmpresa.trim() || undefined,
       anuncianteTelefone: form.anuncianteTelefone.trim(),
       anuncianteEmail: form.anuncianteEmail.trim() || undefined,
-      anunciantePerfil: editingItem
-        ? editingItem.anunciantePerfil
-        : isAnunciantePortal
-          ? 'anunciante'
-          : activeRole,
+      anunciantePerfil: editingItem ? editingItem.anunciantePerfil : 'anunciante',
       anuncianteId: editingItem ? editingItem.anuncianteId : activeAdvertiserKey,
       googleDriveFolderUrl: editingItem
         ? editingItem.googleDriveFolderUrl || classificadosDriveConfig?.folderUrl
@@ -1007,11 +1103,13 @@ export const ClassificadosView: React.FC<ClassificadosViewProps> = ({
             Classificados de Obras, Terrenos &amp; Serviços
           </h1>
           <p className="mt-1 text-xs sm:text-sm text-slate-600 max-w-2xl">
-            Anúncios de todos os gestores e anunciantes visíveis para toda a rede. Publique terrenos, reformas, construções ou serviços com portfólio usando seu próprio Google Drive.
+            {isAnunciantePortal
+              ? 'Portal independente do acesso de Visitante da obra. Publique terrenos, reformas, construções ou serviços usando seu próprio Google Drive — seus anúncios ficam visíveis para todos os Gestores e Portais de Clientes.'
+              : 'Vitrine compartilhada entre todos os Gestores, Portais de Clientes e o Portal do Anunciante (independente do Portal do Visitante da obra). Apenas assinantes dos Classificados podem publicar, editar ou excluir anúncios.'}
           </p>
         </div>
 
-        {canPublish ? (
+        {isAnunciantePortal && canPublish ? (
           <button
             type="button"
             onClick={() => openCreateModal()}
@@ -1019,15 +1117,6 @@ export const ClassificadosView: React.FC<ClassificadosViewProps> = ({
           >
             <Plus className="h-4 w-4" />
             Publicar Anúncio
-          </button>
-        ) : isGestor && onRequestPlanUpgrade ? (
-          <button
-            type="button"
-            onClick={onRequestPlanUpgrade}
-            className="inline-flex items-center justify-center gap-2 rounded-xl border border-amber-300 bg-amber-50 px-4 py-2.5 text-xs font-semibold text-amber-900 hover:bg-amber-100 whitespace-nowrap shrink-0 transition-colors"
-          >
-            <Lock className="h-3.5 w-3.5 text-amber-700" />
-            Publicar (Plano Prata+)
           </button>
         ) : isAnunciantePortal && PAYMENT_ENFORCEMENT_ENABLED ? (
           <button
@@ -1046,167 +1135,12 @@ export const ClassificadosView: React.FC<ClassificadosViewProps> = ({
         ) : null}
       </div>
 
-      {/* Gestor Onboarding Strip: Visitor Login Management */}
-      {isGestor && (
-        <section
-          id="sec-classif-acesso"
-          className="rounded-xl border border-slate-200 bg-white p-4 sm:p-5 space-y-4 scroll-mt-20"
-        >
-          <div className="flex flex-col gap-3 lg:flex-row lg:items-center lg:justify-between">
-            <div className="flex items-start gap-3">
-              <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-blue-50 text-blue-700 border border-blue-100">
-                <KeyRound className="h-5 w-5" />
-              </div>
-              <div>
-                <div className="flex flex-wrap items-center gap-2">
-                  <h2 className="text-sm font-bold text-slate-900">
-                    Login de Visitante para Anunciantes
-                  </h2>
-                  <span
-                    className={`rounded-md border px-2 py-0.5 text-[11px] font-semibold ${
-                      visitanteAcc.ativo
-                        ? 'border-emerald-200 bg-emerald-50 text-emerald-700'
-                        : 'border-amber-200 bg-amber-50 text-amber-800'
-                    }`}
-                  >
-                    {visitanteAcc.ativo ? 'Portal Visitante Ativo' : 'Portal Visitante Desativado'}
-                  </span>
-                </div>
-                <p className="mt-0.5 text-xs text-slate-600">
-                  Habilite e compartilhe o acesso de Visitante desta obra ({project.nome}) para que parceiros ou proprietários postem terrenos e imóveis aqui.
-                </p>
-              </div>
-            </div>
-
-            <div className="flex flex-wrap items-center gap-2 shrink-0">
-              <label
-                onClick={(e) => {
-                  if (visitorPortalLocked) {
-                    e.preventDefault();
-                    onRequestVisitorUpgrade?.();
-                  }
-                }}
-                className={`inline-flex items-center gap-2 rounded-lg border px-3 py-2 text-xs font-semibold cursor-pointer ${
-                  visitorPortalLocked
-                    ? 'border-amber-300 bg-amber-50 text-amber-800'
-                    : 'border-slate-200 bg-slate-50 text-slate-800'
-                }`}
-              >
-                {visitorPortalLocked ? (
-                  <Lock className="h-3.5 w-3.5 text-amber-600" />
-                ) : (
-                  <input
-                    type="checkbox"
-                    checked={Boolean(visitanteAcc.ativo)}
-                    onChange={(e) => onUpdateVisitanteAccount({ ativo: e.target.checked })}
-                    className="h-4 w-4 rounded border-slate-300 text-blue-700 focus:ring-blue-600"
-                  />
-                )}
-                {visitorPortalLocked
-                  ? 'Plano Prata+'
-                  : visitanteAcc.ativo
-                    ? 'Acesso Liberado'
-                    : 'Liberar Acesso'}
-              </label>
-
-              <button
-                type="button"
-                onClick={handleCopyInvite}
-                className="inline-flex items-center gap-1.5 rounded-lg border border-slate-200 bg-white px-3 py-2 text-xs font-semibold text-slate-700 hover:bg-slate-50 whitespace-nowrap"
-              >
-                {copiedInvite ? <Check className="h-3.5 w-3.5 text-emerald-600" /> : <Copy className="h-3.5 w-3.5" />}
-                {copiedInvite ? 'Convite copiado' : 'Copiar Convite'}
-              </button>
-
-              <button
-                type="button"
-                onClick={() =>
-                  onOpenWhatsApp(buildInviteText(), '', 'Convidado Visitante')
-                }
-                className="inline-flex items-center gap-1.5 rounded-lg bg-emerald-700 px-3 py-2 text-xs font-semibold text-white hover:bg-emerald-800 whitespace-nowrap"
-              >
-                <MessageCircle className="h-3.5 w-3.5" />
-                Enviar Convite
-              </button>
-
-              <button
-                type="button"
-                onClick={onOpenConfigVisitante}
-                className="inline-flex items-center gap-1.5 rounded-lg border border-slate-200 bg-slate-50 px-3 py-2 text-xs font-semibold text-slate-700 hover:bg-slate-100 whitespace-nowrap"
-              >
-                <Settings className="h-3.5 w-3.5" />
-                Editar Usuário/Senha
-              </button>
-            </div>
-          </div>
-
-          <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 border-t border-slate-100 pt-3 text-xs">
-            <div className="rounded-lg border border-blue-100 bg-blue-50/60 px-3 py-2">
-              <span className="text-[11px] font-medium text-blue-700 block">Código da Obra (5 dígitos)</span>
-              <span className="font-mono font-bold tracking-[0.2em] text-blue-900">
-                {project.codigoObra || '-----'}
-              </span>
-            </div>
-            <div className="rounded-lg border border-slate-100 bg-slate-50/70 px-3 py-2">
-              <span className="text-[11px] font-medium text-slate-500 block">CPF / CNPJ do Visitante</span>
-              <span className="font-mono font-semibold text-slate-900">
-                {visitanteAcc.cpfCnpj?.trim() || 'Não informado'}
-              </span>
-            </div>
-            <div className="rounded-lg border border-slate-100 bg-slate-50/70 px-3 py-2 flex items-center justify-between gap-2">
-              <div className="min-w-0">
-                <span className="text-[11px] font-medium text-slate-500 block">Senha Atual</span>
-                <span className="font-mono font-semibold text-slate-900">
-                  {showVisitorPass
-                    ? visitanteAcc.password.trim() || 'Não definida'
-                    : visitanteAcc.password.trim()
-                      ? '••••••'
-                      : 'Não definida'}
-                </span>
-              </div>
-              <button
-                type="button"
-                onClick={() => setShowVisitorPass((v) => !v)}
-                className="rounded-md p-1.5 text-slate-500 hover:bg-slate-200/70 hover:text-slate-900"
-                title={showVisitorPass ? 'Ocultar senha' : 'Mostrar senha'}
-              >
-                {showVisitorPass ? <EyeOff className="h-3.5 w-3.5" /> : <Eye className="h-3.5 w-3.5" />}
-              </button>
-            </div>
-          </div>
-        </section>
-      )}
-
-      {/* Publishing Gating Banners */}
-      {isGestor && !canPublish && (
-        <div className="rounded-xl border border-amber-200 bg-amber-50/70 px-4 py-3.5 flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
-          <div className="flex items-start gap-2.5 text-xs text-amber-950">
-            <Lock className="h-4 w-4 text-amber-700 mt-0.5 shrink-0" />
-            <div>
-              <span className="font-bold">Visualização liberada no seu plano atual.</span>{' '}
-              Você pode pesquisar e entrar em contato com todos os anúncios da rede. Para publicar seus próprios terrenos, reformas, construções ou serviços, faça upgrade para o{' '}
-              <span className="font-semibold">Plano Prata ou superior</span>.
-            </div>
-          </div>
-          {onRequestPlanUpgrade && (
-            <button
-              type="button"
-              onClick={onRequestPlanUpgrade}
-              className="inline-flex items-center gap-1.5 rounded-lg bg-amber-700 px-3.5 py-2 text-xs font-semibold text-white hover:bg-amber-800 whitespace-nowrap shrink-0 self-start sm:self-auto"
-            >
-              <Sparkles className="h-3.5 w-3.5" />
-              Fazer Upgrade p/ Prata+
-            </button>
-          )}
-        </div>
-      )}
-
-      {/* View-only notice for Construtor, Cliente and Visitante */}
-      {!isAnunciantePortal && !canPublish && !isGestor && (
-        <div className="rounded-xl border border-slate-200 bg-slate-50 px-4 py-3 flex items-center gap-2.5 text-xs text-slate-700">
-          <Eye className="h-4 w-4 text-slate-500 shrink-0" />
+      {/* View-only notice for Gestor, Cliente and Construtor (publishing is exclusive to Classificados subscribers) */}
+      {!isAnunciantePortal && (
+        <div className="rounded-xl border border-slate-200 bg-slate-50 px-4 py-3 flex items-start gap-2.5 text-xs text-slate-700">
+          <Eye className="h-4 w-4 text-slate-500 shrink-0 mt-0.5" />
           <span>
-            <strong className="text-slate-900">Modo visualização:</strong> seu perfil pode consultar os anúncios publicados na rede, sem permissão para criar, editar ou excluir anúncios.
+            <strong className="text-slate-900">Modo visualização:</strong> os Classificados são um portal independente do Portal do Visitante da obra e são compartilhados entre todos os Gestores, Portais de Clientes e Anunciantes. Somente assinantes dos Classificados (via <strong className="text-slate-900">Portal do Anunciante</strong>) podem publicar, editar ou excluir anúncios.
           </span>
         </div>
       )}
@@ -1325,11 +1259,11 @@ export const ClassificadosView: React.FC<ClassificadosViewProps> = ({
         </div>
       )}
 
-      {/* Independent Google Drive for Classificados */}
-      {(canPublish || isGestor || isAnunciantePortal) && (
+      {/* Independent Google Drive for Classificados (Anunciante Portal only) */}
+      {isAnunciantePortal && (
         <ClassificadosDriveCard
           activeRole={activeRole}
-          advertiserLabel={defaultAdvertiserName || activeRole}
+          advertiserLabel={defaultAdvertiserName || 'Anunciante'}
           driveConfig={classificadosDriveConfig}
           canEdit={canPublish}
           onUpdateDriveConfig={onUpdateClassificadosDriveConfig || (() => {})}
@@ -1498,6 +1432,7 @@ export const ClassificadosView: React.FC<ClassificadosViewProps> = ({
                 handleSortChange(
                   e.target.value as
                     | 'recentes'
+                    | 'melhor_avaliado'
                     | 'proximos'
                     | 'menor_preco'
                     | 'maior_preco'
@@ -1508,6 +1443,7 @@ export const ClassificadosView: React.FC<ClassificadosViewProps> = ({
               aria-label="Ordenar anúncios"
             >
               <option value="recentes">Mais recentes</option>
+              <option value="melhor_avaliado">Melhor avaliados</option>
               <option value="proximos">Mais próximos</option>
               <option value="menor_preco">Menor preço</option>
               <option value="maior_preco">Maior preço</option>
@@ -1557,12 +1493,12 @@ export const ClassificadosView: React.FC<ClassificadosViewProps> = ({
                 : 'Nenhum anúncio encontrado para os filtros aplicados'}
             </h3>
             <p className="text-xs text-slate-500 max-w-md mx-auto">
-              {canPublish
+              {isAnunciantePortal && canPublish
                 ? 'Publique terrenos, reformas, construções ou serviços com portfólio, fotos no seu Google Drive e contato direto via WhatsApp.'
-                : 'Aguarde gestores com plano Prata+ ou Visitantes Premium publicarem oportunidades nesta vitrine global.'}
+                : 'Aguarde assinantes dos Classificados publicarem oportunidades nesta vitrine compartilhada.'}
             </p>
           </div>
-          {canPublish && (
+          {isAnunciantePortal && canPublish && (
             <div className="flex flex-wrap items-center justify-center gap-2 pt-1">
               <button
                 type="button"
@@ -1626,10 +1562,7 @@ export const ClassificadosView: React.FC<ClassificadosViewProps> = ({
                 {/* Media Frame */}
                 <button
                   type="button"
-                  onClick={() => {
-                    setDetailItem(item);
-                    setDetailPhotoIdx(0);
-                  }}
+                  onClick={() => handleOpenDetail(item)}
                   className="relative aspect-[4/3] w-full overflow-hidden bg-slate-100 text-left focus:outline-none"
                 >
                   {mainPhoto && !imgFailed ? (
@@ -1693,10 +1626,7 @@ export const ClassificadosView: React.FC<ClassificadosViewProps> = ({
 
                     <button
                       type="button"
-                      onClick={() => {
-                        setDetailItem(item);
-                        setDetailPhotoIdx(0);
-                      }}
+                      onClick={() => handleOpenDetail(item)}
                       className="block text-left"
                     >
                       <h3 className="font-display text-base font-bold text-slate-900 leading-snug line-clamp-2 hover:text-blue-700 transition-colors">
@@ -1823,6 +1753,46 @@ export const ClassificadosView: React.FC<ClassificadosViewProps> = ({
                           </div>
                         </div>
                       )}
+
+                    {/* Star Rating Summary Strip */}
+                    {(() => {
+                      const stats = getAvaliacoesStats(item.avaliacoes);
+                      return (
+                        <button
+                          type="button"
+                          onClick={() => handleOpenDetail(item, true)}
+                          className="flex w-full items-center justify-between gap-2 rounded-lg border border-slate-100 bg-slate-50/80 px-2.5 py-1.5 text-left text-[11px] hover:border-amber-200 hover:bg-amber-50/60 transition-colors"
+                          title="Ver avaliações e comentar neste anúncio"
+                        >
+                          <span className="inline-flex items-center gap-1.5 min-w-0">
+                            <span className="inline-flex items-center gap-0.5 shrink-0">
+                              {[1, 2, 3, 4, 5].map((n) => (
+                                <Star
+                                  key={n}
+                                  className={`h-3 w-3 ${
+                                    stats.count > 0 && n <= Math.round(stats.avg)
+                                      ? 'fill-amber-400 text-amber-400'
+                                      : 'text-slate-300'
+                                  }`}
+                                />
+                              ))}
+                            </span>
+                            {stats.count > 0 ? (
+                              <span className="font-mono font-bold text-slate-800 tabular-nums">
+                                {formatStarAvg(stats.avg)}
+                              </span>
+                            ) : (
+                              <span className="font-medium text-slate-500">Sem avaliações</span>
+                            )}
+                          </span>
+                          <span className="font-semibold text-blue-700 whitespace-nowrap shrink-0">
+                            {stats.count > 0
+                              ? `${stats.count} ${stats.count === 1 ? 'avaliação' : 'avaliações'}`
+                              : 'Avaliar'}
+                          </span>
+                        </button>
+                      );
+                    })()}
                   </div>
 
                   {/* Footer Advertiser + Actions */}
@@ -1833,11 +1803,9 @@ export const ClassificadosView: React.FC<ClassificadosViewProps> = ({
                       </p>
                       <p className="text-[11px] text-slate-500 truncate">
                         {item.anuncianteEmpresa ? `${item.anuncianteNome} · ` : ''}
-                        {item.anunciantePerfil === 'anunciante'
+                        {item.anunciantePerfil === 'anunciante' || item.anunciantePerfil === 'visitante'
                           ? 'Anunciante'
-                          : item.anunciantePerfil === 'visitante'
-                            ? 'Visitante'
-                            : 'Gestor'}{' '}
+                          : 'Gestor'}{' '}
                         · {formatDateBR(item.criadoEm)}
                       </p>
                     </div>
@@ -1891,20 +1859,41 @@ export const ClassificadosView: React.FC<ClassificadosViewProps> = ({
           <div className="flex max-h-[92vh] w-full max-w-3xl flex-col overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-2xl">
             <div className="flex items-center justify-between gap-3 border-b border-slate-100 px-5 py-4">
               <div className="min-w-0">
-                <span
-                  className={`text-[11px] font-bold uppercase tracking-wide ${
-                    CATEGORIA_META[detailItem.categoria].textClass
-                  }`}
-                >
-                  {CATEGORIA_META[detailItem.categoria].label}
-                </span>
+                <div className="flex flex-wrap items-center gap-2">
+                  <span
+                    className={`text-[11px] font-bold uppercase tracking-wide ${
+                      CATEGORIA_META[detailItem.categoria].textClass
+                    }`}
+                  >
+                    {CATEGORIA_META[detailItem.categoria].label}
+                  </span>
+                  {(() => {
+                    const stats = getAvaliacoesStats(detailItem.avaliacoes);
+                    return (
+                      <button
+                        type="button"
+                        onClick={() =>
+                          document
+                            .getElementById('sec-classif-avaliacoes')
+                            ?.scrollIntoView({ behavior: 'smooth', block: 'start' })
+                        }
+                        className="inline-flex items-center gap-1 rounded-md border border-amber-200 bg-amber-50 px-2 py-0.5 text-[11px] font-semibold text-amber-900 hover:bg-amber-100"
+                      >
+                        <Star className="h-3 w-3 fill-amber-400 text-amber-500" />
+                        {stats.count > 0
+                          ? `${formatStarAvg(stats.avg)} (${stats.count})`
+                          : 'Avaliar'}
+                      </button>
+                    );
+                  })()}
+                </div>
                 <h2 className="font-display text-lg font-bold text-slate-900 truncate">
                   {detailItem.titulo}
                 </h2>
               </div>
               <button
                 type="button"
-                onClick={() => setDetailItem(null)}
+                onClick={() => setDetailItemId(null)}
                 className="rounded-lg p-1.5 text-slate-500 hover:bg-slate-100 hover:text-slate-900"
                 aria-label="Fechar detalhes"
               >
@@ -2180,11 +2169,9 @@ export const ClassificadosView: React.FC<ClassificadosViewProps> = ({
                 <div className="space-y-0.5 text-xs">
                   <span className="text-[11px] font-semibold uppercase tracking-wider text-slate-500">
                     Anunciante (
-                    {detailItem.anunciantePerfil === 'anunciante'
+                    {detailItem.anunciantePerfil === 'anunciante' || detailItem.anunciantePerfil === 'visitante'
                       ? 'Anunciante Classificados'
-                      : detailItem.anunciantePerfil === 'visitante'
-                        ? 'Visitante'
-                        : 'Gestor'}
+                      : 'Gestor'}
                     )
                   </span>
                   <p className="text-sm font-bold text-slate-900">
@@ -2215,6 +2202,277 @@ export const ClassificadosView: React.FC<ClassificadosViewProps> = ({
                   Chamar no WhatsApp
                 </button>
               </div>
+
+              {/* Ratings (1-5 Stars) & Comments Section */}
+              {(() => {
+                const reviews = [...(detailItem.avaliacoes || [])].sort((a, b) =>
+                  (b.atualizadoEm || b.criadoEm || '').localeCompare(
+                    a.atualizadoEm || a.criadoEm || ''
+                  )
+                );
+                const stats = getAvaliacoesStats(reviews);
+                const isOwnListing = canManageItem(detailItem);
+                const activeStarPreview = hoverStars || reviewStars;
+
+                return (
+                  <section
+                    id="sec-classif-avaliacoes"
+                    className="rounded-xl border border-slate-200 bg-white p-4 sm:p-5 space-y-4 scroll-mt-4"
+                  >
+                    <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between border-b border-slate-100 pb-3">
+                      <div>
+                        <h3 className="font-display text-sm font-bold text-slate-900">
+                          Avaliações e Comentários
+                        </h3>
+                        <p className="text-xs text-slate-500">
+                          Opinião dos usuários que visualizaram ou contrataram este anúncio.
+                        </p>
+                      </div>
+                      <span className="inline-flex items-center gap-1.5 rounded-lg border border-amber-200 bg-amber-50 px-3 py-1.5 text-xs font-bold text-amber-900 self-start sm:self-auto">
+                        <Star className="h-3.5 w-3.5 fill-amber-400 text-amber-500" />
+                        {stats.count > 0
+                          ? `${formatStarAvg(stats.avg)} de 5 · ${stats.count} ${stats.count === 1 ? 'avaliação' : 'avaliações'}`
+                          : 'Sem avaliações ainda'}
+                      </span>
+                    </div>
+
+                    {/* Score Summary + Distribution Bars */}
+                    <div className="grid grid-cols-1 sm:grid-cols-[160px_1fr] gap-4 rounded-xl border border-slate-100 bg-slate-50/70 p-4">
+                      <div className="flex flex-col items-center justify-center text-center sm:border-r sm:border-slate-200 sm:pr-4">
+                        <span className="font-mono text-3xl font-bold text-slate-900 tabular-nums leading-none">
+                          {stats.count > 0 ? formatStarAvg(stats.avg) : '—'}
+                        </span>
+                        <div className="mt-1.5 flex items-center gap-0.5">
+                          {[1, 2, 3, 4, 5].map((n) => (
+                            <Star
+                              key={n}
+                              className={`h-4 w-4 ${
+                                stats.count > 0 && n <= Math.round(stats.avg)
+                                  ? 'fill-amber-400 text-amber-400'
+                                  : 'text-slate-300'
+                              }`}
+                            />
+                          ))}
+                        </div>
+                        <span className="mt-1 text-[11px] font-medium text-slate-500">
+                          {stats.count} {stats.count === 1 ? 'opinião' : 'opiniões'}
+                        </span>
+                      </div>
+
+                      <div className="space-y-1.5 justify-center flex flex-col">
+                        {[5, 4, 3, 2, 1].map((star) => {
+                          const qty = stats.countsByStar[star - 1];
+                          const pct = stats.count > 0 ? Math.round((qty / stats.count) * 100) : 0;
+                          return (
+                            <div key={star} className="flex items-center gap-2 text-[11px]">
+                              <span className="inline-flex w-8 items-center justify-end gap-0.5 font-mono font-semibold text-slate-700 shrink-0">
+                                {star}
+                                <Star className="h-3 w-3 fill-amber-400 text-amber-400" />
+                              </span>
+                              <div className="h-2 flex-1 overflow-hidden rounded-full bg-slate-200">
+                                <div
+                                  className="h-full rounded-full bg-amber-400 transition-all"
+                                  style={{ width: `${pct}%` }}
+                                />
+                              </div>
+                              <span className="w-8 font-mono text-slate-500 text-right tabular-nums shrink-0">
+                                {qty}
+                              </span>
+                            </div>
+                          );
+                        })}
+                      </div>
+                    </div>
+
+                    {/* Interactive Rating & Comment Form */}
+                    {isOwnListing ? (
+                      <div className="rounded-lg border border-blue-100 bg-blue-50/60 px-3.5 py-2.5 text-xs text-blue-900">
+                        Você é o anunciante responsável por este anúncio. Acompanhe aqui as notas e comentários enviados pelos usuários.
+                      </div>
+                    ) : onSaveAvaliacao ? (
+                      <form
+                        onSubmit={handleSubmitReview}
+                        className="rounded-xl border border-slate-200 bg-slate-50/50 p-4 space-y-3"
+                      >
+                        <div className="flex flex-wrap items-center justify-between gap-2">
+                          <span className="text-xs font-bold text-slate-800">
+                            {existingUserReview
+                              ? 'Atualizar sua avaliação'
+                              : 'Avalie este anúncio'}
+                          </span>
+                          <span className="text-[11px] text-slate-500">
+                            Avaliando como <strong className="text-slate-700">{effectiveReviewerName}</strong> ({REVIEW_ROLE_LABELS[effectiveReviewerRole]})
+                          </span>
+                        </div>
+
+                        <div className="flex flex-wrap items-center gap-3">
+                          <div
+                            className="inline-flex items-center gap-1"
+                            onMouseLeave={() => setHoverStars(0)}
+                          >
+                            {[1, 2, 3, 4, 5].map((star) => {
+                              const filled = star <= activeStarPreview;
+                              return (
+                                <button
+                                  key={star}
+                                  type="button"
+                                  onMouseEnter={() => setHoverStars(star)}
+                                  onClick={() => {
+                                    setReviewStars(star);
+                                    setReviewError(null);
+                                  }}
+                                  className="rounded-md p-1 transition-transform hover:scale-110 focus:outline-none focus:ring-2 focus:ring-amber-400"
+                                  aria-label={`Dar nota ${star} de 5 estrelas`}
+                                >
+                                  <Star
+                                    className={`h-6 w-6 transition-colors ${
+                                      filled
+                                        ? 'fill-amber-400 text-amber-500'
+                                        : 'text-slate-300 hover:text-amber-300'
+                                    }`}
+                                  />
+                                </button>
+                              );
+                            })}
+                          </div>
+                          <span className="text-xs font-semibold text-amber-800">
+                            {activeStarPreview >= 1 && activeStarPreview <= 5
+                              ? STAR_LABELS[activeStarPreview as 1 | 2 | 3 | 4 | 5]
+                              : 'Toque em uma estrela (1 a 5)'}
+                          </span>
+                        </div>
+
+                        <div>
+                          <label className="mb-1 block text-xs font-semibold text-slate-700">
+                            Comentário sobre o anúncio
+                          </label>
+                          <textarea
+                            rows={3}
+                            maxLength={1000}
+                            value={reviewComment}
+                            onChange={(e) => setReviewComment(e.target.value)}
+                            placeholder={
+                              detailItem.categoria === 'servico'
+                                ? 'Conte como foi a qualidade do serviço, prazo e atendimento...'
+                                : 'Deixe sua opinião sobre este terreno, obra ou casa...'
+                            }
+                            className="w-full rounded-lg border border-slate-200 bg-white px-3 py-2 text-xs text-slate-900 placeholder:text-slate-400 focus:border-blue-600 focus:outline-none"
+                          />
+                        </div>
+
+                        {reviewError && (
+                          <p className="text-xs font-medium text-red-700">{reviewError}</p>
+                        )}
+                        {reviewNotice && (
+                          <p className="inline-flex items-center gap-1.5 text-xs font-semibold text-emerald-700">
+                            <Check className="h-3.5 w-3.5" />
+                            {reviewNotice}
+                          </p>
+                        )}
+
+                        <div className="flex flex-wrap items-center justify-between gap-2 pt-1">
+                          <span className="text-[11px] text-slate-400">
+                            {reviewComment.length}/1000 caracteres
+                          </span>
+                          <div className="flex items-center gap-2">
+                            {existingUserReview && onDeleteAvaliacao && (
+                              <button
+                                type="button"
+                                onClick={() => {
+                                  onDeleteAvaliacao(detailItem.id, existingUserReview.id);
+                                  setReviewStars(0);
+                                  setReviewComment('');
+                                  setReviewNotice('Sua avaliação foi removida.');
+                                  window.setTimeout(() => setReviewNotice(null), 3000);
+                                }}
+                                className="inline-flex items-center gap-1.5 rounded-lg border border-red-200 bg-white px-3 py-2 text-xs font-semibold text-red-700 hover:bg-red-50"
+                              >
+                                <Trash2 className="h-3.5 w-3.5" />
+                                Excluir minha avaliação
+                              </button>
+                            )}
+                            <button
+                              type="submit"
+                              className="inline-flex items-center gap-1.5 rounded-lg bg-blue-700 px-4 py-2 text-xs font-semibold text-white hover:bg-blue-800"
+                            >
+                              <Send className="h-3.5 w-3.5" />
+                              {existingUserReview ? 'Atualizar Avaliação' : 'Publicar Avaliação'}
+                            </button>
+                          </div>
+                        </div>
+                      </form>
+                    ) : null}
+
+                    {/* Reviews List */}
+                    <div className="space-y-3">
+                      {reviews.length === 0 ? (
+                        <div className="rounded-lg border border-dashed border-slate-200 bg-slate-50/50 py-6 px-4 text-center text-xs text-slate-500">
+                          Ainda não há avaliações para este anúncio. Seja o primeiro a avaliar com estrelas e deixar um comentário!
+                        </div>
+                      ) : (
+                        reviews.map((av) => {
+                          const canDeleteReview =
+                            Boolean(onDeleteAvaliacao) && av.autorId === effectiveReviewerId;
+                          return (
+                            <article
+                              key={av.id}
+                              className="rounded-xl border border-slate-200 bg-white p-3.5 space-y-2"
+                            >
+                              <div className="flex flex-wrap items-start justify-between gap-2">
+                                <div className="min-w-0">
+                                  <div className="flex flex-wrap items-center gap-2">
+                                    <span className="text-xs font-bold text-slate-900">
+                                      {av.autorNome}
+                                    </span>
+                                    <span className="rounded-md border border-slate-200 bg-slate-50 px-1.5 py-0.5 text-[10px] font-semibold text-slate-600">
+                                      {REVIEW_ROLE_LABELS[av.autorPerfil] || 'Usuário'}
+                                    </span>
+                                    <span className="text-[11px] text-slate-400">
+                                      {formatDateBR(av.atualizadoEm || av.criadoEm)}
+                                    </span>
+                                  </div>
+                                  <div className="mt-1 flex items-center gap-0.5">
+                                    {[1, 2, 3, 4, 5].map((n) => (
+                                      <Star
+                                        key={n}
+                                        className={`h-3.5 w-3.5 ${
+                                          n <= av.estrelas
+                                            ? 'fill-amber-400 text-amber-400'
+                                            : 'text-slate-300'
+                                        }`}
+                                      />
+                                    ))}
+                                    <span className="ml-1.5 text-[11px] font-semibold text-amber-800">
+                                      {STAR_LABELS[av.estrelas]}
+                                    </span>
+                                  </div>
+                                </div>
+
+                                {canDeleteReview && (
+                                  <button
+                                    type="button"
+                                    onClick={() => onDeleteAvaliacao?.(detailItem.id, av.id)}
+                                    className="inline-flex h-7 w-7 items-center justify-center rounded-lg border border-slate-200 text-red-600 hover:bg-red-50"
+                                    title="Excluir meu comentário"
+                                  >
+                                    <Trash2 className="h-3.5 w-3.5" />
+                                  </button>
+                                )}
+                              </div>
+
+                              {av.comentario?.trim() && (
+                                <p className="whitespace-pre-line text-xs text-slate-700 leading-relaxed">
+                                  {av.comentario}
+                                </p>
+                              )}
+                            </article>
+                          );
+                        })
+                      )}
+                    </div>
+                  </section>
+                );
+              })()}
             </div>
           </div>
         </div>

@@ -85,7 +85,7 @@ export const PLAN_CONFIGS: Record<PaidPlanTier, PlanDefinition> = {
     highlights: [
       '03 obras ativas + 03 obras arquivadas (máx. 6 obras)',
       '1 Gestor, 2 Construtores, 3 Clientes e 1 Visitante',
-      'Portal do Visitante, Assinatura Digital e publicação nos Classificados',
+      'Portal do Visitante, Assinatura Digital e acesso à vitrine Classificados',
     ],
   },
   ouro: {
@@ -165,7 +165,7 @@ export const FEATURE_META: Record<
     label: 'Classificados',
     shortLabel: 'Classificados',
     description:
-      'Publicação de terrenos, reformas, construções e serviços na vitrine global da plataforma. Disponível para Gestores a partir do Plano Prata ou no Portal do Anunciante (R$ 39,90/mês).',
+      'Vitrine compartilhada entre todos os Gestores, Portais de Clientes e o Portal do Anunciante (independente do Portal do Visitante da obra). Publicação exclusiva para assinantes dos Classificados (R$ 39,90/mês).',
     minPlan: 'prata',
   },
 };

@@ -6,6 +6,7 @@ import {
   AuthAccount,
   AutoReportConfig,
   BugReportItem,
+  ClassificadoAvaliacao,
   ClassificadoItem,
   ColaboradorFalta,
   ColaboradorItem,
@@ -79,15 +80,18 @@ import {
   checkSupabaseHealth,
   claimInitialWorkspaceInSupabase,
   deleteGlobalClassificado,
+  deleteGlobalClassificadoAvaliacao,
   deleteGlobalFornecedorAnunciante,
   deleteObraFromSupabase,
   deleteObraViaRpcFromSupabase,
+  fetchGlobalClassificadoAvaliacoes,
   fetchGlobalClassificados,
   fetchGlobalFornecedorAnunciantes,
   fetchPortalSnapshotFromSupabase,
   fetchWorkspaceFromSupabase,
   subscribeFornecedorAnunciantesRealtime,
   upsertGlobalClassificado,
+  upsertGlobalClassificadoAvaliacao,
   upsertGlobalFornecedorAnunciante,
   flushObraKeepaliveToSupabase,
   flushWorkspaceKeepaliveToSupabase,
@@ -211,7 +215,7 @@ export const DEFAULT_PERMISSIONS: RolePermissions = {
     enviarRelatorios: false,
     assinarDocumentos: false,
     gerenciarEquipe: false,
-    verClassificados: true,
+    verClassificados: false,
     editarOrcamentos: false,
     gerenciarPermissoes: false,
   },
@@ -4152,37 +4156,58 @@ export function useObraStore() {
   }, [isAnunciantePortal, subscription.developerFullAccess, visitantePremium]);
 
   const canPublishClassificados = useMemo(() => {
-    if (
-      !isAnunciantePortal &&
-      (currentRole === 'construtor' || currentRole === 'cliente' || currentRole === 'visitante')
-    ) {
-      return false;
-    }
-    if (!PAYMENT_ENFORCEMENT_ENABLED) return true;
-    // Separate Anunciante portal requires the R$ 39,90/mês Classificados subscription
-    if (isAnunciantePortal) return isVisitantePremiumActive;
-    if (subscription.developerFullAccess) return true;
-    if (currentRole === 'gestor') return hasPlanFeature(subscription, 'classificados');
-    return false;
-  }, [isAnunciantePortal, currentRole, isVisitantePremiumActive, subscription]);
+    // Classificados are independent from obra roles (Gestor, Cliente, Construtor, Visitante).
+    // Only Classificados subscribers inside the Portal do Anunciante can publish/edit/delete ads.
+    return isAnunciantePortal ? isVisitantePremiumActive : false;
+  }, [isAnunciantePortal, isVisitantePremiumActive]);
 
-  // Fetch global classificados shared across all tenants
+  // Fetch global classificados and their ratings/comments shared across all tenants
   useEffect(() => {
     if (!isSupabaseConfigured) return;
     let active = true;
-    fetchGlobalClassificados().then((remoteAds) => {
-      if (!active || !remoteAds || remoteAds.length === 0) return;
+    Promise.all([
+      fetchGlobalClassificados(),
+      fetchGlobalClassificadoAvaliacoes(),
+    ]).then(([remoteAds, remoteReviews]) => {
+      if (!active) return;
+      if ((!remoteAds || remoteAds.length === 0) && !remoteReviews) return;
       setState((prev) => {
         const mergedMap = new Map<string, ClassificadoItem>();
-        remoteAds.forEach((ad) => mergedMap.set(ad.id, ad));
+        if (remoteAds && remoteAds.length > 0) {
+          remoteAds.forEach((ad) => mergedMap.set(ad.id, ad));
+        }
         (prev.classificados || []).forEach((localAd) => {
-          if (!mergedMap.has(localAd.id)) {
+          const existing = mergedMap.get(localAd.id);
+          if (!existing) {
             mergedMap.set(localAd.id, localAd);
+          } else if (
+            Array.isArray(localAd.avaliacoes) &&
+            localAd.avaliacoes.length > 0 &&
+            (!existing.avaliacoes || existing.avaliacoes.length === 0)
+          ) {
+            mergedMap.set(localAd.id, { ...existing, avaliacoes: localAd.avaliacoes });
           }
         });
-        const merged = Array.from(mergedMap.values()).sort((a, b) =>
-          (b.criadoEm || '').localeCompare(a.criadoEm || '')
-        );
+        const merged = Array.from(mergedMap.values())
+          .map((ad) => {
+            const fetchedForAd = remoteReviews?.[ad.id];
+            if (!fetchedForAd || fetchedForAd.length === 0) return ad;
+            const revMap = new Map<string, ClassificadoAvaliacao>();
+            fetchedForAd.forEach((r) => revMap.set(`${r.classificadoId}:${r.autorId}`, r));
+            (ad.avaliacoes || []).forEach((localRev) => {
+              const key = `${localRev.classificadoId}:${localRev.autorId}`;
+              if (!revMap.has(key)) {
+                revMap.set(key, localRev);
+              }
+            });
+            const mergedRevs = Array.from(revMap.values()).sort((a, b) =>
+              (b.atualizadoEm || b.criadoEm || '').localeCompare(
+                a.atualizadoEm || a.criadoEm || ''
+              )
+            );
+            return { ...ad, avaliacoes: mergedRevs };
+          })
+          .sort((a, b) => (b.criadoEm || '').localeCompare(a.criadoEm || ''));
         return { ...prev, classificados: merged };
       });
     });
@@ -4391,6 +4416,7 @@ export function useObraStore() {
     (item: Omit<ClassificadoItem, 'id' | 'criadoEm'>) => {
       const created: ClassificadoItem = {
         ...item,
+        anunciantePerfil: 'anunciante',
         anuncianteId: item.anuncianteId || activeAdvertiserKey,
         ownerWorkspaceId: item.ownerWorkspaceId || supabaseUserId || 'local',
         googleDriveFolderUrl: item.googleDriveFolderUrl || classificadosDriveConfig?.folderUrl,
@@ -4399,6 +4425,9 @@ export function useObraStore() {
         id: `cls_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
         criadoEm: new Date().toISOString(),
       };
+      if (!canPublishClassificados) {
+        return created;
+      }
       commitLocalState(
         (prev) => ({
           ...prev,
@@ -4411,11 +4440,18 @@ export function useObraStore() {
       }
       return created;
     },
-    [activeAdvertiserKey, classificadosDriveConfig?.folderUrl, commitLocalState, supabaseUserId]
+    [
+      activeAdvertiserKey,
+      canPublishClassificados,
+      classificadosDriveConfig?.folderUrl,
+      commitLocalState,
+      supabaseUserId,
+    ]
   );
 
   const updateClassificado = useCallback(
     (id: string, patch: Partial<ClassificadoItem>) => {
+      if (!canPublishClassificados) return;
       const safePatch: Partial<ClassificadoItem> = {
         ...patch,
         ...(patch.fotosUrls !== undefined
@@ -4441,11 +4477,12 @@ export function useObraStore() {
         void upsertGlobalClassificado(updatedForSync, supabaseUserId);
       }
     },
-    [commitLocalState, supabaseUserId]
+    [canPublishClassificados, commitLocalState, supabaseUserId]
   );
 
   const deleteClassificado = useCallback(
     (id: string) => {
+      if (!canPublishClassificados) return;
       commitLocalState(
         (prev) => ({
           ...prev,
@@ -4455,6 +4492,98 @@ export function useObraStore() {
       );
       if (isSupabaseConfigured) {
         void deleteGlobalClassificado(id);
+      }
+    },
+    [canPublishClassificados, commitLocalState]
+  );
+
+  const saveClassificadoAvaliacao = useCallback(
+    (
+      classificadoId: string,
+      input: {
+        autorId: string;
+        autorNome: string;
+        autorPerfil: ClassificadoAvaliacao['autorPerfil'];
+        estrelas: 1 | 2 | 3 | 4 | 5;
+        comentario: string;
+      }
+    ): ClassificadoAvaliacao => {
+      const nowIso = new Date().toISOString();
+      const clampedStars = Math.min(5, Math.max(1, Math.round(input.estrelas))) as
+        | 1
+        | 2
+        | 3
+        | 4
+        | 5;
+      const cleanComment = input.comentario.trim().slice(0, 1000);
+      let savedRecord: ClassificadoAvaliacao = {
+        id: `av_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
+        classificadoId,
+        autorId: input.autorId,
+        autorNome: input.autorNome.trim() || 'Usuário',
+        autorPerfil: input.autorPerfil,
+        estrelas: clampedStars,
+        comentario: cleanComment,
+        criadoEm: nowIso,
+        atualizadoEm: nowIso,
+      };
+      commitLocalState(
+        (prev) => ({
+          ...prev,
+          classificados: (prev.classificados || []).map((c) => {
+            if (c.id !== classificadoId) return c;
+            const currentList = c.avaliacoes || [];
+            const existingIdx = currentList.findIndex(
+              (av) => av.autorId === input.autorId
+            );
+            let nextList: ClassificadoAvaliacao[];
+            if (existingIdx >= 0) {
+              const existing = currentList[existingIdx];
+              savedRecord = {
+                ...existing,
+                autorNome: input.autorNome.trim() || existing.autorNome,
+                autorPerfil: input.autorPerfil,
+                estrelas: clampedStars,
+                comentario: cleanComment,
+                atualizadoEm: nowIso,
+              };
+              nextList = [
+                savedRecord,
+                ...currentList.filter((_, idx) => idx !== existingIdx),
+              ];
+            } else {
+              nextList = [savedRecord, ...currentList];
+            }
+            return { ...c, avaliacoes: nextList };
+          }),
+        }),
+        { workspace: true }
+      );
+      if (isSupabaseConfigured) {
+        void upsertGlobalClassificadoAvaliacao(savedRecord);
+      }
+      return savedRecord;
+    },
+    [commitLocalState]
+  );
+
+  const deleteClassificadoAvaliacao = useCallback(
+    (classificadoId: string, avaliacaoId: string) => {
+      commitLocalState(
+        (prev) => ({
+          ...prev,
+          classificados: (prev.classificados || []).map((c) => {
+            if (c.id !== classificadoId) return c;
+            return {
+              ...c,
+              avaliacoes: (c.avaliacoes || []).filter((av) => av.id !== avaliacaoId),
+            };
+          }),
+        }),
+        { workspace: true }
+      );
+      if (isSupabaseConfigured) {
+        void deleteGlobalClassificadoAvaliacao(avaliacaoId);
       }
     },
     [commitLocalState]
@@ -6764,6 +6893,8 @@ export function useObraStore() {
     addClassificado,
     updateClassificado,
     deleteClassificado,
+    saveClassificadoAvaliacao,
+    deleteClassificadoAvaliacao,
     addBugReport,
     deleteBugReport,
     addSuporteMensagem,

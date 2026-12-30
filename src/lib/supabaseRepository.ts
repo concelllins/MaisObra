@@ -12,6 +12,7 @@ import {
   AppSettings,
   AuthAccount,
   ClassificadoAuthorRole,
+  ClassificadoAvaliacao,
   ClassificadoItem,
   Fornecedor,
   ObraProject,
@@ -1108,6 +1109,7 @@ interface GlobalClassificadoRow {
   videos_urls?: unknown;
   google_drive_folder_url?: string | null;
   status?: ClassificadoItem['status'] | null;
+  avaliacoes?: unknown;
   criado_em?: string | null;
   atualizado_em?: string | null;
 }
@@ -1161,6 +1163,9 @@ export async function fetchGlobalClassificados(): Promise<ClassificadoItem[] | n
       ownerWorkspaceId: row.owner_workspace_id || undefined,
       googleDriveFolderUrl: row.google_drive_folder_url || undefined,
       status: row.status || 'disponivel',
+      avaliacoes: Array.isArray(row.avaliacoes)
+        ? (row.avaliacoes as ClassificadoAvaliacao[])
+        : undefined,
       criadoEm: row.criado_em || new Date().toISOString(),
       atualizadoEm: row.atualizado_em || undefined,
     }));
@@ -1230,6 +1235,100 @@ export async function deleteGlobalClassificado(id: string): Promise<boolean> {
   if (!supabase || !isSupabaseConfigured) return false;
   try {
     const { error } = await supabase.from('classificados_globais').delete().eq('id', id);
+    return !error;
+  } catch {
+    return false;
+  }
+}
+
+interface GlobalClassificadoAvaliacaoRow {
+  id: string;
+  classificado_id: string;
+  autor_id: string;
+  autor_nome: string;
+  autor_perfil: string;
+  estrelas: number;
+  comentario?: string | null;
+  criado_em?: string | null;
+  atualizado_em?: string | null;
+}
+
+export async function fetchGlobalClassificadoAvaliacoes(): Promise<
+  Record<string, ClassificadoAvaliacao[]> | null
+> {
+  if (!supabase || !isSupabaseConfigured) return null;
+  try {
+    const { data, error } = await supabase
+      .from('classificados_avaliacoes')
+      .select('*')
+      .order('criado_em', { ascending: false })
+      .limit(1000);
+    if (error || !Array.isArray(data)) return null;
+    const grouped: Record<string, ClassificadoAvaliacao[]> = {};
+    (data as GlobalClassificadoAvaliacaoRow[]).forEach((row) => {
+      const clamped = Math.min(5, Math.max(1, Math.round(Number(row.estrelas) || 5))) as
+        | 1
+        | 2
+        | 3
+        | 4
+        | 5;
+      const item: ClassificadoAvaliacao = {
+        id: row.id,
+        classificadoId: row.classificado_id,
+        autorId: row.autor_id,
+        autorNome: row.autor_nome || 'Usuário',
+        autorPerfil: (row.autor_perfil as ClassificadoAvaliacao['autorPerfil']) || 'gestor',
+        estrelas: clamped,
+        comentario: row.comentario || '',
+        criadoEm: row.criado_em || new Date().toISOString(),
+        atualizadoEm: row.atualizado_em || undefined,
+      };
+      if (!grouped[item.classificadoId]) {
+        grouped[item.classificadoId] = [];
+      }
+      grouped[item.classificadoId].push(item);
+    });
+    return grouped;
+  } catch {
+    return null;
+  }
+}
+
+export async function upsertGlobalClassificadoAvaliacao(
+  avaliacao: ClassificadoAvaliacao
+): Promise<boolean> {
+  if (!supabase || !isSupabaseConfigured) return false;
+  try {
+    const clamped = Math.min(5, Math.max(1, Math.round(avaliacao.estrelas))) as
+      | 1
+      | 2
+      | 3
+      | 4
+      | 5;
+    const { error } = await supabase.from('classificados_avaliacoes').upsert(
+      {
+        id: avaliacao.id,
+        classificado_id: avaliacao.classificadoId,
+        autor_id: avaliacao.autorId,
+        autor_nome: avaliacao.autorNome,
+        autor_perfil: avaliacao.autorPerfil,
+        estrelas: clamped,
+        comentario: avaliacao.comentario,
+        criado_em: avaliacao.criadoEm,
+        atualizado_em: avaliacao.atualizadoEm || new Date().toISOString(),
+      },
+      { onConflict: 'classificado_id,autor_id' }
+    );
+    return !error;
+  } catch {
+    return false;
+  }
+}
+
+export async function deleteGlobalClassificadoAvaliacao(id: string): Promise<boolean> {
+  if (!supabase || !isSupabaseConfigured) return false;
+  try {
+    const { error } = await supabase.from('classificados_avaliacoes').delete().eq('id', id);
     return !error;
   } catch {
     return false;

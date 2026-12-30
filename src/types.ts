@@ -173,6 +173,18 @@ export interface AnuncianteSession {
   loggedInAt: string;
 }
 
+export interface ClassificadoAvaliacao {
+  id: string;
+  classificadoId: string;
+  autorId: string;
+  autorNome: string;
+  autorPerfil: UserRole | 'anunciante';
+  estrelas: 1 | 2 | 3 | 4 | 5;
+  comentario: string;
+  criadoEm: string;
+  atualizadoEm?: string;
+}
+
 export interface ClassificadoItem {
   id: string;
   categoria: ClassificadoCategoria;
@@ -211,6 +223,7 @@ export interface ClassificadoItem {
   obraOrigemId?: string;
   obraOrigemNome?: string;
   status: ClassificadoStatus;
+  avaliacoes?: ClassificadoAvaliacao[];
   criadoEm: string;
   atualizadoEm?: string;
 }

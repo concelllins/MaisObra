@@ -995,27 +995,7 @@ export function getTabTopics(params: {
           actionType: 'view',
           actionValue: 'compra_contrato',
         },
-        {
-          id: 'sec:sec-classif-drive',
-          label: 'Meu Google Drive',
-          shortLabel: 'Drive',
-          actionType: 'section',
-          actionValue: 'drive',
-          sectionId: 'sec-classif-drive',
-        },
       ];
-      if (activeRole === 'gestor') {
-        items.push({
-          id: 'sec:sec-classif-acesso',
-          label: 'Login de Visitante',
-          shortLabel: 'Visitante',
-          meta: project.projectAccounts?.visitante?.ativo ? 'Ativo' : 'Off',
-          metaTone: project.projectAccounts?.visitante?.ativo ? 'emerald' : 'slate',
-          actionType: 'section',
-          actionValue: 'acesso',
-          sectionId: 'sec-classif-acesso',
-        });
-      }
       return [
         {
           heading: 'Classificados',

@@ -175,7 +175,6 @@ export function App() {
             item.id === 'dashboard' ||
             item.id === 'visitante_portal' ||
             item.id === 'fornecedores' ||
-            item.id === 'classificados' ||
             item.id === 'configuracoes'
         )
         .map((item) =>
@@ -304,6 +303,10 @@ export function App() {
       !store.hasFeature('visitante_portal')
     ) {
       store.openFeatureUpgradeModal('visitante_portal');
+      setMobileMenuOpen(false);
+      return;
+    }
+    if (store.activeRole === 'visitante' && tab === 'classificados') {
       setMobileMenuOpen(false);
       return;
     }
@@ -650,7 +653,8 @@ export function App() {
             onActivateFornecedorPremium={store.activateFornecedorPremium}
             onCancelFornecedorPremium={store.cancelFornecedorPremium}
             onOpenClassificados={
-              store.activeRole === 'construtor' && !store.hasPermission('verClassificados')
+              store.activeRole === 'visitante' ||
+              (store.activeRole === 'construtor' && !store.hasPermission('verClassificados'))
                 ? undefined
                 : (hint) => {
                     setClassificadosSearchHint(hint || '');
@@ -782,6 +786,9 @@ export function App() {
             onAddClassificado={store.addClassificado}
             onUpdateClassificado={store.updateClassificado}
             onDeleteClassificado={store.deleteClassificado}
+            currentReviewerId={`${store.supabaseUserId || store.activeProject.id}:${store.activeRole}:${(store.activeUserProfile.email || store.activeUserProfile.nome || store.activeRole).toLowerCase().trim()}`}
+            onSaveAvaliacao={store.saveClassificadoAvaliacao}
+            onDeleteAvaliacao={store.deleteClassificadoAvaliacao}
             onUpdateVisitanteAccount={(patch) =>
               store.updateProjectAuthAccount('visitante', patch)
             }
@@ -1401,6 +1408,8 @@ export function App() {
           onAddClassificado={store.addClassificado}
           onUpdateClassificado={store.updateClassificado}
           onDeleteClassificado={store.deleteClassificado}
+          onSaveAvaliacao={store.saveClassificadoAvaliacao}
+          onDeleteAvaliacao={store.deleteClassificadoAvaliacao}
           fornecedorAnunciantes={store.fornecedorAnunciantes}
           fornecedorDriveConfig={store.fornecedorDriveConfig}
           fornecedorPremium={store.fornecedorPremium}

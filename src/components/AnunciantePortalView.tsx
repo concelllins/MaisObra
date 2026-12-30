@@ -9,6 +9,7 @@ import {
 } from 'lucide-react';
 import {
   AnuncianteAccount,
+  ClassificadoAvaliacao,
   ClassificadoItem,
   Fornecedor,
   GoogleDriveProjectConfig,
@@ -38,6 +39,17 @@ interface AnunciantePortalViewProps {
   onAddClassificado: (item: Omit<ClassificadoItem, 'id' | 'criadoEm'>) => ClassificadoItem;
   onUpdateClassificado: (id: string, patch: Partial<ClassificadoItem>) => void;
   onDeleteClassificado: (id: string) => void;
+  onSaveAvaliacao?: (
+    classificadoId: string,
+    input: {
+      autorId: string;
+      autorNome: string;
+      autorPerfil: ClassificadoAvaliacao['autorPerfil'];
+      estrelas: 1 | 2 | 3 | 4 | 5;
+      comentario: string;
+    }
+  ) => ClassificadoAvaliacao;
+  onDeleteAvaliacao?: (classificadoId: string, avaliacaoId: string) => void;
   fornecedorAnunciantes: Fornecedor[];
   fornecedorDriveConfig?: GoogleDriveProjectConfig;
   fornecedorPremium?: VisitantePremiumSubscription;
@@ -68,6 +80,8 @@ export const AnunciantePortalView: React.FC<AnunciantePortalViewProps> = ({
   onAddClassificado,
   onUpdateClassificado,
   onDeleteClassificado,
+  onSaveAvaliacao,
+  onDeleteAvaliacao,
   fornecedorAnunciantes,
   fornecedorDriveConfig,
   fornecedorPremium,
@@ -220,6 +234,9 @@ export const AnunciantePortalView: React.FC<AnunciantePortalViewProps> = ({
             onAddClassificado={onAddClassificado}
             onUpdateClassificado={onUpdateClassificado}
             onDeleteClassificado={onDeleteClassificado}
+            currentReviewerId={activeAdvertiserKey}
+            onSaveAvaliacao={onSaveAvaliacao}
+            onDeleteAvaliacao={onDeleteAvaliacao}
             onUpdateVisitanteAccount={() => {}}
             onOpenConfigVisitante={() => {}}
             onOpenWhatsApp={onOpenWhatsApp}
