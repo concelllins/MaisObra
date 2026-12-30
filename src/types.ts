@@ -15,6 +15,7 @@ export type PermissionKey =
   | 'enviarRelatorios'
   | 'assinarDocumentos'
   | 'gerenciarEquipe'
+  | 'verClassificados'
   | 'editarOrcamentos'
   | 'gerenciarPermissoes';
 
@@ -277,7 +278,10 @@ export interface AppSettings {
   layoutMode: LayoutMode;
   propagandaHorizontal?: AdSlotConfig;
   propagandaHorizontal2?: AdSlotConfig;
+  propagandaHorizontal3?: AdSlotConfig;
+  propagandaHorizontal4?: AdSlotConfig;
   propagandaVertical?: AdSlotConfig;
+  propagandaVertical2?: AdSlotConfig;
 }
 
 export type UnitMeasure = 'm²' | 'm³' | 'm' | 'un' | 'vb' | 'kg' | 'sc' | 'L';
@@ -476,6 +480,7 @@ export interface ColaboradorItem {
   periodicidadePagamento?: ColaboradorPeriodicidade;
   pagamentos?: ColaboradorPagamento[];
   observacoes?: string;
+  fotoUrl?: string;
   status: ColaboradorStatus;
   faltas: ColaboradorFalta[];
   criadoEm: string;

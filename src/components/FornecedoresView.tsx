@@ -1012,10 +1012,10 @@ export const FornecedoresView: React.FC<FornecedoresViewProps> = ({
                         </>
                       )}
                     </p>
-                    {matchedClassif && (
+                    {matchedClassif && onOpenClassificados && (
                       <button
                         type="button"
-                        onClick={() => onOpenClassificados?.(matchedClassif.searchHint)}
+                        onClick={() => onOpenClassificados(matchedClassif.searchHint)}
                         className="mt-2 inline-flex items-center gap-1.5 rounded-md border border-violet-200 bg-violet-50 px-2.5 py-1 text-[11px] font-bold text-violet-800 hover:bg-violet-100 transition-colors"
                         title={`Ver ${matchedClassif.count} anúncio(s) deste anunciante nos Classificados`}
                       >

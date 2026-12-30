@@ -154,16 +154,17 @@ export const DEFAULT_PERMISSIONS: RolePermissions = {
     enviarRelatorios: true,
     assinarDocumentos: true,
     gerenciarEquipe: true,
+    verClassificados: true,
     editarOrcamentos: true,
     gerenciarPermissoes: true,
   },
   construtor: {
     verDashboard: false,
-    verCronograma: true,
+    verCronograma: false,
     editarEtapas: false,
     verFinanceiro: false,
     lancarFinanceiro: false,
-    verCompras: true,
+    verCompras: false,
     gerenciarFornecedores: true,
     gerenciarEstoque: true,
     registrarDiario: false,
@@ -171,7 +172,8 @@ export const DEFAULT_PERMISSIONS: RolePermissions = {
     verFotos: true,
     enviarRelatorios: true,
     assinarDocumentos: true,
-    gerenciarEquipe: true,
+    gerenciarEquipe: false,
+    verClassificados: false,
     editarOrcamentos: false,
     gerenciarPermissoes: false,
   },
@@ -190,6 +192,7 @@ export const DEFAULT_PERMISSIONS: RolePermissions = {
     enviarRelatorios: false,
     assinarDocumentos: true,
     gerenciarEquipe: false,
+    verClassificados: true,
     editarOrcamentos: false,
     gerenciarPermissoes: false,
   },
@@ -208,6 +211,7 @@ export const DEFAULT_PERMISSIONS: RolePermissions = {
     enviarRelatorios: false,
     assinarDocumentos: false,
     gerenciarEquipe: false,
+    verClassificados: true,
     editarOrcamentos: false,
     gerenciarPermissoes: false,
   },
@@ -629,11 +633,40 @@ export const DEFAULT_APP_SETTINGS: AppSettings = {
     linkUrl: '',
     imageDataUrl: '',
   },
+  propagandaHorizontal3: {
+    ativo: true,
+    badgeLabel: 'Publicidade',
+    titulo: 'Banner 3 — Espaço Horizontal',
+    descricao:
+      'Espaço de publicidade exibido no rodapé dos portais Cliente, Construtor e Visitante (recomendado: 728×90 px).',
+    ctaLabel: 'Saiba mais',
+    linkUrl: '',
+    imageDataUrl: '',
+  },
+  propagandaHorizontal4: {
+    ativo: true,
+    badgeLabel: 'Publicidade',
+    titulo: 'Banner 4 — Espaço Horizontal',
+    descricao:
+      'Quarto espaço promocional exibido nos portais Cliente, Construtor e Visitante (recomendado: 728×90 px).',
+    ctaLabel: 'Saiba mais',
+    linkUrl: '',
+    imageDataUrl: '',
+  },
   propagandaVertical: {
     ativo: true,
     badgeLabel: 'Publicidade',
-    titulo: 'Espaço Vertical',
+    titulo: 'Espaço Vertical 1',
     descricao: 'Anúncio lateral para parceiros e serviços (recomendado: 240×320 px).',
+    ctaLabel: 'Ver detalhes',
+    linkUrl: '',
+    imageDataUrl: '',
+  },
+  propagandaVertical2: {
+    ativo: true,
+    badgeLabel: 'Publicidade',
+    titulo: 'Espaço Vertical 2',
+    descricao: 'Segundo anúncio lateral para parceiros e fornecedores (recomendado: 240×320 px).',
     ctaLabel: 'Ver detalhes',
     linkUrl: '',
     imageDataUrl: '',
@@ -673,6 +706,8 @@ interface PersistedState {
   readAlertIds: string[];
   comprasClienteEnabledV2?: boolean;
   construtorRbacV2?: boolean;
+  construtorRbacV3?: boolean;
+  construtorRbacV4?: boolean;
   gestorProfile?: UserProfile;
   gestorAccount?: AuthAccount;
   // Legacy fields kept optional for clean localStorage migration
@@ -716,6 +751,8 @@ function loadInitialState(): PersistedState {
             loggedInProjectId: parsed.loggedInProjectId ?? null,
             comprasClienteEnabledV2: true,
             construtorRbacV2: true,
+            construtorRbacV3: true,
+            construtorRbacV4: true,
             projects: (() => {
               const usedCodes = new Set<string>();
               return parsed.projects.map((proj, idx) => {
@@ -799,20 +836,39 @@ function loadInitialState(): PersistedState {
             })(),
             permissions: {
               gestor: { ...DEFAULT_PERMISSIONS.gestor, ...parsed.permissions?.gestor, gerenciarPermissoes: true },
-              construtor: parsed.construtorRbacV2
+              construtor: parsed.construtorRbacV4
                 ? { ...DEFAULT_PERMISSIONS.construtor, ...parsed.permissions?.construtor }
-                : {
-                    ...DEFAULT_PERMISSIONS.construtor,
-                    ...parsed.permissions?.construtor,
-                    verDashboard: false,
-                    verFinanceiro: false,
-                    lancarFinanceiro: false,
-                    editarEtapas: false,
-                    registrarDiario: false,
-                    registrarPerdas: false,
-                    editarOrcamentos: false,
-                    gerenciarPermissoes: false,
-                  },
+                : parsed.construtorRbacV3
+                  ? {
+                      ...DEFAULT_PERMISSIONS.construtor,
+                      ...parsed.permissions?.construtor,
+                      verCompras: false,
+                    }
+                  : parsed.construtorRbacV2
+                    ? {
+                        ...DEFAULT_PERMISSIONS.construtor,
+                        ...parsed.permissions?.construtor,
+                        verCronograma: false,
+                        verCompras: false,
+                        gerenciarEquipe: false,
+                        verClassificados: false,
+                      }
+                    : {
+                        ...DEFAULT_PERMISSIONS.construtor,
+                        ...parsed.permissions?.construtor,
+                        verDashboard: false,
+                        verCronograma: false,
+                        verFinanceiro: false,
+                        lancarFinanceiro: false,
+                        editarEtapas: false,
+                        verCompras: false,
+                        registrarDiario: false,
+                        registrarPerdas: false,
+                        gerenciarEquipe: false,
+                        verClassificados: false,
+                        editarOrcamentos: false,
+                        gerenciarPermissoes: false,
+                      },
               cliente: {
                 ...DEFAULT_PERMISSIONS.cliente,
                 ...parsed.permissions?.cliente,
@@ -893,6 +949,8 @@ function loadInitialState(): PersistedState {
     readAlertIds: [],
     comprasClienteEnabledV2: true,
     construtorRbacV2: true,
+    construtorRbacV3: true,
+    construtorRbacV4: true,
     gestorProfile: DEFAULT_GESTOR_PROFILE,
     gestorAccount: DEFAULT_GESTOR_ACCOUNT,
     appSettings: DEFAULT_APP_SETTINGS,
@@ -1007,7 +1065,17 @@ function mergeRemoteSnapshot(
     permissions: remote.permissions
       ? {
           gestor: { ...DEFAULT_PERMISSIONS.gestor, ...remote.permissions.gestor, gerenciarPermissoes: true },
-          construtor: { ...DEFAULT_PERMISSIONS.construtor, ...remote.permissions.construtor },
+          construtor:
+            typeof remote.permissions.construtor?.verClassificados === 'boolean'
+              ? { ...DEFAULT_PERMISSIONS.construtor, ...remote.permissions.construtor }
+                : {
+                  ...DEFAULT_PERMISSIONS.construtor,
+                  ...remote.permissions.construtor,
+                  verCronograma: false,
+                  verCompras: false,
+                  gerenciarEquipe: false,
+                  verClassificados: false,
+                },
           cliente: { ...DEFAULT_PERMISSIONS.cliente, ...remote.permissions.cliente },
           visitante: { ...DEFAULT_PERMISSIONS.visitante, ...remote.permissions.visitante },
         }
@@ -1104,10 +1172,28 @@ function sanitizeStateForLocalStorage(
                 imageDataUrl: sanitizeImageField(state.appSettings.propagandaHorizontal2.imageDataUrl, stripHeavyMedia),
               }
             : undefined,
+          propagandaHorizontal3: state.appSettings.propagandaHorizontal3
+            ? {
+                ...state.appSettings.propagandaHorizontal3,
+                imageDataUrl: sanitizeImageField(state.appSettings.propagandaHorizontal3.imageDataUrl, stripHeavyMedia),
+              }
+            : undefined,
+          propagandaHorizontal4: state.appSettings.propagandaHorizontal4
+            ? {
+                ...state.appSettings.propagandaHorizontal4,
+                imageDataUrl: sanitizeImageField(state.appSettings.propagandaHorizontal4.imageDataUrl, stripHeavyMedia),
+              }
+            : undefined,
           propagandaVertical: state.appSettings.propagandaVertical
             ? {
                 ...state.appSettings.propagandaVertical,
                 imageDataUrl: sanitizeImageField(state.appSettings.propagandaVertical.imageDataUrl, stripHeavyMedia),
+              }
+            : undefined,
+          propagandaVertical2: state.appSettings.propagandaVertical2
+            ? {
+                ...state.appSettings.propagandaVertical2,
+                imageDataUrl: sanitizeImageField(state.appSettings.propagandaVertical2.imageDataUrl, stripHeavyMedia),
               }
             : undefined,
         }
@@ -1145,6 +1231,10 @@ function sanitizeStateForLocalStorage(
       assinaturas: stripHeavyMedia
         ? p.assinaturas.map((a) => ({ ...a, assinaturaDataUrl: stripHeavyDataUri(a.assinaturaDataUrl) }))
         : p.assinaturas,
+      colaboradores: (p.colaboradores || []).map((c) => ({
+        ...c,
+        fotoUrl: c.fotoUrl ? sanitizeImageField(c.fotoUrl, stripHeavyMedia) || undefined : undefined,
+      })),
       visitanteEnvios: (p.visitanteEnvios || []).map((v) => ({
         ...v,
         arquivoDataUrl: v.arquivoDataUrl
@@ -4437,11 +4527,35 @@ export function useObraStore() {
               },
             }
           : {}),
+        ...(patch.propagandaHorizontal3
+          ? {
+              propagandaHorizontal3: {
+                ...patch.propagandaHorizontal3,
+                imageDataUrl: rejectEmbeddedPhotoDataUri(patch.propagandaHorizontal3.imageDataUrl),
+              },
+            }
+          : {}),
+        ...(patch.propagandaHorizontal4
+          ? {
+              propagandaHorizontal4: {
+                ...patch.propagandaHorizontal4,
+                imageDataUrl: rejectEmbeddedPhotoDataUri(patch.propagandaHorizontal4.imageDataUrl),
+              },
+            }
+          : {}),
         ...(patch.propagandaVertical
           ? {
               propagandaVertical: {
                 ...patch.propagandaVertical,
                 imageDataUrl: rejectEmbeddedPhotoDataUri(patch.propagandaVertical.imageDataUrl),
+              },
+            }
+          : {}),
+        ...(patch.propagandaVertical2
+          ? {
+              propagandaVertical2: {
+                ...patch.propagandaVertical2,
+                imageDataUrl: rejectEmbeddedPhotoDataUri(patch.propagandaVertical2.imageDataUrl),
               },
             }
           : {}),
@@ -5883,6 +5997,7 @@ export function useObraStore() {
     ) => {
       const created: ColaboradorItem = {
         ...item,
+        fotoUrl: item.fotoUrl ? rejectEmbeddedPhotoDataUri(item.fotoUrl) || undefined : undefined,
         id: `col_${Date.now()}_${Math.random().toString(36).slice(2, 5)}`,
         faltas: Array.isArray(item.faltas) ? item.faltas : [],
         criadoEm: new Date().toISOString(),
@@ -5901,11 +6016,18 @@ export function useObraStore() {
 
   const updateColaborador = useCallback(
     (id: string, patch: Partial<ColaboradorItem>) => {
+      const safePatch: Partial<ColaboradorItem> =
+        'fotoUrl' in patch
+          ? {
+              ...patch,
+              fotoUrl: patch.fotoUrl ? rejectEmbeddedPhotoDataUri(patch.fotoUrl) || undefined : undefined,
+            }
+          : patch;
       updateActiveProject(
         (p) => ({
           ...p,
           colaboradores: (p.colaboradores || []).map((c) =>
-            c.id === id ? { ...c, ...patch, id: c.id } : c
+            c.id === id ? { ...c, ...safePatch, id: c.id } : c
           ),
         }),
         ['colaboradores']

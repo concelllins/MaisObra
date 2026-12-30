@@ -64,7 +64,10 @@ export const PropagandaSlot: React.FC<PropagandaSlotProps> = ({
           ...DEFAULT_HORIZONTAL,
           ...(slotLabel ? { titulo: `Espaço para ${slotLabel}` } : {}),
         }
-      : DEFAULT_VERTICAL;
+      : {
+          ...DEFAULT_VERTICAL,
+          ...(slotLabel ? { titulo: `Espaço para ${slotLabel}` } : {}),
+        };
   const resolved: AdSlotConfig = {
     ...baseDefault,
     ...(ad || {}),
@@ -132,8 +135,8 @@ export const PropagandaSlot: React.FC<PropagandaSlotProps> = ({
             <div>
               <h3 className="font-display text-sm font-bold">
                 {variant === 'horizontal'
-                  ? `Configurar ${slotLabel || 'Banner Horizontal'} (Painel Geral)`
-                  : 'Configurar Propaganda Vertical (Abas Laterais)'}
+                  ? `Configurar ${slotLabel || 'Banner Horizontal'}`
+                  : `Configurar ${slotLabel || 'Propaganda Vertical'} (Abas Laterais)`}
               </h3>
               <p className="text-[11px] text-slate-300">
                 {variant === 'horizontal'
@@ -494,7 +497,7 @@ export const PropagandaSlot: React.FC<PropagandaSlotProps> = ({
                     type="button"
                     onClick={openEditor}
                     className="inline-flex items-center gap-1 rounded-md border border-slate-700 bg-slate-800/90 px-1.5 py-0.5 text-[10px] font-semibold text-slate-200 hover:bg-slate-700"
-                    title="Configurar propaganda vertical"
+                    title={`Configurar ${slotLabel || 'propaganda vertical'}`}
                   >
                     <Edit3 className="h-2.5 w-2.5 text-blue-300" />
                     Editar

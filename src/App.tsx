@@ -95,7 +95,7 @@ const NAV_ITEM_DEFS: NavItemDef[] = [
   { id: 'requisicoes', icon: ClipboardCheck, permission: 'gerenciarEstoque' },
   { id: 'estoque', icon: Package, permission: 'gerenciarEstoque' },
   { id: 'perdas', icon: BarChart3, permission: 'registrarPerdas' },
-  { id: 'classificados', icon: Tag, permission: 'verDashboard' },
+  { id: 'classificados', icon: Tag, permission: 'verClassificados' },
   { id: 'planos', icon: CreditCard, permission: 'verDashboard' },
   { id: 'configuracoes', icon: Settings, permission: 'verDashboard' },
 ];
@@ -187,17 +187,28 @@ export function App() {
 
     if (store.activeRole === 'construtor') {
       const construtorAllowed: TabId[] = [
-        'cronograma',
         'diario',
-        'colaboradores',
-        'compras',
         'fornecedores',
         'orcamentos',
         'requisicoes',
         'estoque',
-        'classificados',
         'configuracoes',
       ];
+      if (store.hasPermission('verCronograma')) {
+        construtorAllowed.unshift('cronograma');
+      }
+      if (store.hasPermission('gerenciarEquipe')) {
+        const diarioIdx = construtorAllowed.indexOf('diario');
+        construtorAllowed.splice(diarioIdx >= 0 ? diarioIdx + 1 : 0, 0, 'colaboradores');
+      }
+      if (store.hasPermission('verCompras')) {
+        const fornIdx = construtorAllowed.indexOf('fornecedores');
+        construtorAllowed.splice(fornIdx >= 0 ? fornIdx : construtorAllowed.length, 0, 'compras');
+      }
+      if (store.hasPermission('verClassificados')) {
+        const cfgIdx = construtorAllowed.indexOf('configuracoes');
+        construtorAllowed.splice(cfgIdx >= 0 ? cfgIdx : construtorAllowed.length, 0, 'classificados');
+      }
       return navItems.filter((item) => construtorAllowed.includes(item.id));
     }
 
@@ -211,8 +222,11 @@ export function App() {
       if (item.id === 'orcamentos') {
         return store.hasPermission('verCompras') || store.hasPermission('assinarDocumentos');
       }
-      if (item.id === 'fornecedores' || item.id === 'classificados' || item.id === 'configuracoes') {
+      if (item.id === 'fornecedores' || item.id === 'configuracoes') {
         return true;
+      }
+      if (item.id === 'classificados') {
+        return store.hasPermission('verClassificados');
       }
       return store.hasPermission(item.permission);
     });
@@ -292,6 +306,24 @@ export function App() {
       store.openFeatureUpgradeModal('visitante_portal');
       setMobileMenuOpen(false);
       return;
+    }
+    if (store.activeRole === 'construtor') {
+      if (tab === 'cronograma' && !store.hasPermission('verCronograma')) {
+        setMobileMenuOpen(false);
+        return;
+      }
+      if (tab === 'colaboradores' && !store.hasPermission('gerenciarEquipe')) {
+        setMobileMenuOpen(false);
+        return;
+      }
+      if (tab === 'compras' && !store.hasPermission('verCompras')) {
+        setMobileMenuOpen(false);
+        return;
+      }
+      if (tab === 'classificados' && !store.hasPermission('verClassificados')) {
+        setMobileMenuOpen(false);
+        return;
+      }
     }
 
     const isHubModule = tab === 'viabilidade' || tab === 'resumo';
@@ -617,10 +649,14 @@ export function App() {
             onUpdateFornecedorDriveConfig={store.updateFornecedorDriveConfig}
             onActivateFornecedorPremium={store.activateFornecedorPremium}
             onCancelFornecedorPremium={store.cancelFornecedorPremium}
-            onOpenClassificados={(hint) => {
-              setClassificadosSearchHint(hint || '');
-              setActiveTab('classificados');
-            }}
+            onOpenClassificados={
+              store.activeRole === 'construtor' && !store.hasPermission('verClassificados')
+                ? undefined
+                : (hint) => {
+                    setClassificadosSearchHint(hint || '');
+                    setActiveTab('classificados');
+                  }
+            }
             navSignal={activeNavSignal}
             onTopicSync={topicSyncHandlers.fornecedores}
             onAddManual={store.addFornecedor}
@@ -934,13 +970,22 @@ export function App() {
               ))}
             </nav>
 
-            <div className="border-t border-slate-800 p-3 shrink-0">
+            <div className="border-t border-slate-800 p-3 shrink-0 space-y-2.5 max-h-[46%] overflow-y-auto">
               <PropagandaSlot
                 variant="vertical"
                 project={store.activeProject}
+                slotLabel="Banner Vertical 1"
                 ad={store.appSettings.propagandaVertical}
                 canEdit={store.activeRole === 'gestor'}
                 onSave={(propagandaVertical) => store.updateAppSettings({ propagandaVertical })}
+              />
+              <PropagandaSlot
+                variant="vertical"
+                project={store.activeProject}
+                slotLabel="Banner Vertical 2"
+                ad={store.appSettings.propagandaVertical2}
+                canEdit={store.activeRole === 'gestor'}
+                onSave={(propagandaVertical2) => store.updateAppSettings({ propagandaVertical2 })}
               />
             </div>
           </div>
@@ -1254,14 +1299,23 @@ export function App() {
         ))}
       </nav>
 
-      {/* Campo Vertical de Propaganda nas abas laterais secundárias */}
-      <div className="border-t border-slate-800 p-3 shrink-0">
+      {/* Campos Verticais de Propaganda nas abas laterais secundárias */}
+      <div className="border-t border-slate-800 p-3 shrink-0 space-y-2.5 max-h-[46%] overflow-y-auto">
         <PropagandaSlot
           variant="vertical"
           project={store.activeProject}
+          slotLabel="Banner Vertical 1"
           ad={store.appSettings.propagandaVertical}
           canEdit={store.activeRole === 'gestor'}
           onSave={(propagandaVertical) => store.updateAppSettings({ propagandaVertical })}
+        />
+        <PropagandaSlot
+          variant="vertical"
+          project={store.activeProject}
+          slotLabel="Banner Vertical 2"
+          ad={store.appSettings.propagandaVertical2}
+          canEdit={store.activeRole === 'gestor'}
+          onSave={(propagandaVertical2) => store.updateAppSettings({ propagandaVertical2 })}
         />
       </div>
     </div>
@@ -1914,12 +1968,74 @@ export function App() {
               className={
                 effectiveDevice === 'desktop'
                   ? deviceProfile.resolutionTier === 'ultrawide_4k'
-                    ? 'mx-auto w-full min-w-0 max-w-[1920px]'
-                    : 'mx-auto w-full min-w-0 max-w-[1680px]'
-                  : 'w-full min-w-0'
+                    ? 'mx-auto w-full min-w-0 max-w-[1920px] space-y-5'
+                    : 'mx-auto w-full min-w-0 max-w-[1680px] space-y-5'
+                  : 'w-full min-w-0 space-y-4'
               }
             >
+              {/* Top Advertising Banners on non-dashboard tabs for Cliente, Construtor and Visitante */}
+              {store.activeRole !== 'gestor' &&
+                currentTabItem.id !== 'dashboard' &&
+                (store.appSettings.propagandaHorizontal?.ativo !== false ||
+                  store.appSettings.propagandaHorizontal2?.ativo !== false) && (
+                  <section
+                    aria-label="Banners de publicidade no topo do portal"
+                    className="maisobra-rail border-b-accent no-print overflow-hidden rounded-2xl border border-slate-800 p-3 sm:p-4 shadow-sm"
+                  >
+                    <div className="grid grid-cols-1 gap-3 lg:grid-cols-2">
+                      <PropagandaSlot
+                        variant="horizontal"
+                        project={store.activeProject}
+                        slotLabel="Banner 1"
+                        ad={store.appSettings.propagandaHorizontal}
+                        canEdit={false}
+                      />
+                      <PropagandaSlot
+                        variant="horizontal"
+                        project={store.activeProject}
+                        slotLabel="Banner 2"
+                        ad={store.appSettings.propagandaHorizontal2}
+                        canEdit={false}
+                      />
+                    </div>
+                  </section>
+                )}
+
               {renderContent()}
+
+              {/* Bottom Advertising Banners (all tabs for Cliente/Construtor/Visitante; Painel Geral for Gestor to edit) */}
+              {(store.activeRole !== 'gestor'
+                ? store.appSettings.propagandaHorizontal3?.ativo !== false ||
+                  store.appSettings.propagandaHorizontal4?.ativo !== false
+                : currentTabItem.id === 'dashboard') && (
+                <section
+                  aria-label="Banners de publicidade no rodapé do portal"
+                  className="maisobra-rail border-b-accent no-print overflow-hidden rounded-2xl border border-slate-800 p-3 sm:p-4 shadow-sm"
+                >
+                  <div className="grid grid-cols-1 gap-3 lg:grid-cols-2">
+                    <PropagandaSlot
+                      variant="horizontal"
+                      project={store.activeProject}
+                      slotLabel="Banner 3"
+                      ad={store.appSettings.propagandaHorizontal3}
+                      canEdit={store.activeRole === 'gestor'}
+                      onSave={(propagandaHorizontal3) =>
+                        store.updateAppSettings({ propagandaHorizontal3 })
+                      }
+                    />
+                    <PropagandaSlot
+                      variant="horizontal"
+                      project={store.activeProject}
+                      slotLabel="Banner 4"
+                      ad={store.appSettings.propagandaHorizontal4}
+                      canEdit={store.activeRole === 'gestor'}
+                      onSave={(propagandaHorizontal4) =>
+                        store.updateAppSettings({ propagandaHorizontal4 })
+                      }
+                    />
+                  </div>
+                </section>
+              )}
             </div>
           </main>
 

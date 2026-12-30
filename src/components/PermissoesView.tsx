@@ -48,6 +48,11 @@ const PERMISSION_LABELS: { key: PermissionKey; label: string; desc: string }[] =
     desc: 'Cadastrar equipe, modalidades (contratado/diarista/empreita), horários e faltas',
   },
   {
+    key: 'verClassificados',
+    label: 'Classificados',
+    desc: 'Visualizar anúncios e serviços publicados nos Classificados',
+  },
+  {
     key: 'editarOrcamentos',
     label: 'Editar Orçamentos & Propostas',
     desc: 'Autoriza o Construtor a editar, incluir ou excluir orçamentos e propostas',

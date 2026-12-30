@@ -126,6 +126,10 @@ function stripEmbeddedPhotosFromObra(obra: ObraProject): ObraProject {
       arquivoDataUrl: v.arquivoDataUrl ? rejectEmbeddedPhotoDataUri(v.arquivoDataUrl) || undefined : undefined,
       fotosUrls: v.fotosUrls ? v.fotosUrls.map(rejectEmbeddedPhotoDataUri).filter(Boolean) : undefined,
     })),
+    colaboradores: (obra.colaboradores || []).map((c) => ({
+      ...c,
+      fotoUrl: c.fotoUrl ? rejectEmbeddedPhotoDataUri(c.fotoUrl) || undefined : undefined,
+    })),
     projectProfiles: {
       construtor: {
         ...obra.projectProfiles.construtor,
@@ -184,10 +188,28 @@ function stripEmbeddedPhotosFromWorkspacePayload<
                   imageDataUrl: rejectEmbeddedPhotoDataUri(payload.appSettings.propagandaHorizontal2.imageDataUrl),
                 }
               : undefined,
+            propagandaHorizontal3: payload.appSettings.propagandaHorizontal3
+              ? {
+                  ...payload.appSettings.propagandaHorizontal3,
+                  imageDataUrl: rejectEmbeddedPhotoDataUri(payload.appSettings.propagandaHorizontal3.imageDataUrl),
+                }
+              : undefined,
+            propagandaHorizontal4: payload.appSettings.propagandaHorizontal4
+              ? {
+                  ...payload.appSettings.propagandaHorizontal4,
+                  imageDataUrl: rejectEmbeddedPhotoDataUri(payload.appSettings.propagandaHorizontal4.imageDataUrl),
+                }
+              : undefined,
             propagandaVertical: payload.appSettings.propagandaVertical
               ? {
                   ...payload.appSettings.propagandaVertical,
                   imageDataUrl: rejectEmbeddedPhotoDataUri(payload.appSettings.propagandaVertical.imageDataUrl),
+                }
+              : undefined,
+            propagandaVertical2: payload.appSettings.propagandaVertical2
+              ? {
+                  ...payload.appSettings.propagandaVertical2,
+                  imageDataUrl: rejectEmbeddedPhotoDataUri(payload.appSettings.propagandaVertical2.imageDataUrl),
                 }
               : undefined,
           },
